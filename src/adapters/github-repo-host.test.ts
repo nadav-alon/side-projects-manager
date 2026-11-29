@@ -3275,3 +3275,37 @@ describe("reading a repo's default branch at an instant", () => {
     assert.equal(await githubRepoHost().readDefaultBranchCommitAt(PILOT, AT), undefined);
   });
 });
+
+describe("comparing a repo's default branch with a base", () => {
+  const BASE = commitSha("1111111111111111111111111111111111111111");
+
+  it("lists each changed file with its patch, and a file with none without one", async (t) => {
+    const gh = await recordingGh(
+      t,
+      [
+        `case "$2" in`,
+        `  repos/nadav-alon/pilot) echo main ;;`,
+        `  *) printf '%s\\n' '{"path":"a.tsx","patch":"@@ -1 +1 @@"}' '{"path":"b.css","patch":null}' ;;`,
+        `esac`,
+      ].join("\n"),
+    );
+
+    assert.deepEqual(await githubRepoHost().compareFilesSince(PILOT, BASE), {
+      files: [{ path: "a.tsx", patch: "@@ -1 +1 @@" }, { path: "b.css" }],
+      cutOff: false,
+    });
+    assert.ok((await gh.calls()).some((call) => call[1]?.startsWith(`repos/nadav-alon/pilot/compare/${BASE}...main`)));
+  });
+
+  it("says a comparison listing 300 files was cut off", async (t) => {
+    await recordingGh(
+      t,
+      [
+        `if [ "$2" = repos/nadav-alon/pilot ]; then echo main; exit 0; fi`,
+        `for i in $(seq 1 300); do echo "{\\"path\\":\\"f$i.tsx\\",\\"patch\\":\\"x\\"}"; done`,
+      ].join("\n"),
+    );
+
+    assert.equal((await githubRepoHost().compareFilesSince(PILOT, BASE)).cutOff, true);
+  });
+});

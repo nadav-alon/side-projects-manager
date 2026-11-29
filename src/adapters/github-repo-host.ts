@@ -16,6 +16,8 @@ import type {
   FailingWorkflow,
   ClosingIssue,
   ClosingPullRequest,
+  CommitComparison,
+  ComparedFile,
   DraftPullRequestOpening,
   IssueNumber,
   MergeStatus,
@@ -36,6 +38,7 @@ import type {
   Visibility,
 } from "../ports/index.ts";
 import {
+  COMPARE_FILE_LIMIT,
   branch,
   checkout,
   commitSha,
@@ -860,6 +863,30 @@ export function githubRepoHost(
         return undefined;
       }
       return commitShaOfListing(stdout, repo);
+    },
+
+    async compareFilesSince(repo: RepoSlug, base: CommitSha): Promise<CommitComparison> {
+      const { stdout: branch } = await run("gh", ["api", `repos/${repo}`, "--jq", ".default_branch"]);
+      // `--paginate`, one object a line: a comparison's files come a page at a
+      // time, up to the host's own limit.
+      const { stdout } = await run("gh", [
+        "api",
+        `repos/${repo}/compare/${base}...${branch.trim()}?per_page=100`,
+        "--paginate",
+        "--jq",
+        ".files[] | {path: .filename, patch}",
+      ]);
+      const files = stdout
+        .split("\n")
+        .filter((line) => line.trim().length > 0)
+        .map((line): ComparedFile => {
+          const { path, patch } = objectAt(jsonIn(line, `compare of ${repo}`), `compare of ${repo}`);
+          if (typeof path !== "string") {
+            throw new Error(`compare of ${repo}: a file has no path.`);
+          }
+          return typeof patch === "string" ? { path, patch } : { path };
+        });
+      return { files, cutOff: files.length >= COMPARE_FILE_LIMIT };
     },
 
     async readPullRequestPaths(pullRequest: PullRequestUrl): Promise<string[]> {

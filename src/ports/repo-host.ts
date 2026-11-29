@@ -352,6 +352,28 @@ export interface PullRequestFile {
 export type ClosingIssue = Pick<Ticket, "repo" | "number">;
 
 /**
+ * How many files GitHub's compare answers for at most. A comparison that
+ * lists this many may have more.
+ */
+export const COMPARE_FILE_LIMIT = 300;
+
+/**
+ * One file a comparison changes. `patch` is absent where GitHub gives none:
+ * a file too large to diff, or a binary one.
+ */
+export interface ComparedFile {
+  path: string;
+  patch?: string;
+}
+
+/** What {@link RepoHost.compareFilesSince} answers. */
+export interface CommitComparison {
+  files: ComparedFile[];
+  /** Whether the listing stopped at {@link COMPARE_FILE_LIMIT} files. */
+  cutOff: boolean;
+}
+
+/**
  * One pull request of any state, as {@link RepoHost.listPullRequestsClosingIssues}
  * lists it: its own number, its state, its own branch, and the issues its
  * body closes — every one of them, since a pull request can close more than
@@ -954,6 +976,16 @@ export interface RepoHost {
    * review of a kind has closed: the code that review could have seen.
    */
   readDefaultBranchCommitAt(repo: RepoSlug, instant: Date): Promise<CommitSha | undefined>;
+  /**
+   * The files `repo`'s default branch changed since `base`, each with its
+   * patch where GitHub gave one, and whether the comparison was cut off at
+   * {@link COMPARE_FILE_LIMIT} files — GitHub answers no more than that, so a
+   * cut-off listing is a lower bound, not the whole change.
+   *
+   * What the UI changes gatherer (`ui-changes.ts`) reads the changes since a
+   * review from.
+   */
+  compareFilesSince(repo: RepoSlug, base: CommitSha): Promise<CommitComparison>;
   /**
    * Lists `repo`'s pull requests of any state — open, merged or closed
    * without merging — up to {@link CLOSING_PULL_REQUEST_LIMIT}, newest first:

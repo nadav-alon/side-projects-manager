@@ -5,6 +5,7 @@ import type {
   Branch,
   Checkout,
   CommitSha,
+  CommitComparison,
   ChecksStatus,
   FailingCheck,
   FailingWorkflow,
@@ -658,6 +659,18 @@ export class FakeRepoHost implements RepoHost {
     return (this.#defaultBranchCommits.get(repo) ?? [])
       .filter(({ at }) => at.getTime() <= instant.getTime())
       .sort((a, b) => b.at.getTime() - a.at.getTime())[0]?.sha;
+  }
+
+  readonly #comparisons = new Map<string, CommitComparison>();
+
+  /** Sets what `compareFilesSince` answers for `repo` from `base`. */
+  setComparison(repo: RepoSlug, base: CommitSha, comparison: CommitComparison): void {
+    this.#comparisons.set(`${repo}@${base}`, comparison);
+  }
+
+  /** The comparison set for `repo` from `base`; no change where none was set. */
+  async compareFilesSince(repo: RepoSlug, base: CommitSha): Promise<CommitComparison> {
+    return this.#comparisons.get(`${repo}@${base}`) ?? { files: [], cutOff: false };
   }
 
   readonly #closingPullRequests = new Map<RepoSlug, ClosingPullRequest[]>();

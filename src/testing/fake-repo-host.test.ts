@@ -359,3 +359,19 @@ describe("FakeRepoHost.readDefaultBranchCommitAt", () => {
     assert.equal(await host.readDefaultBranchCommitAt(pilot, new Date("2026-10-31T00:00:00Z")), undefined);
   });
 });
+
+describe("FakeRepoHost.compareFilesSince", () => {
+  it("answers the comparison set for the base, and no change for another", async () => {
+    const host = new FakeRepoHost();
+    const pilot = repoSlug("nadav-alon/pilot");
+    const base = commitSha("1111111111111111111111111111111111111111");
+    const comparison = { files: [{ path: "a.tsx", patch: "x" }], cutOff: false };
+    host.setComparison(pilot, base, comparison);
+
+    assert.deepEqual(await host.compareFilesSince(pilot, base), comparison);
+    assert.deepEqual(
+      await host.compareFilesSince(pilot, commitSha("2222222222222222222222222222222222222222")),
+      { files: [], cutOff: false },
+    );
+  });
+});
