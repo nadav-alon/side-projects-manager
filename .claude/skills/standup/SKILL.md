@@ -11,7 +11,7 @@ For every repo in `registry.json`:
 
 - Open pull requests: draft or ready, `mergeable`, labels.
 - Open issues with labels.
-- Blockers of every `ready-for-agent` ticket the last `Passed over` line of `trigger.log` names (straight after a rotation the line may be only in `trigger.log.1`, so look there when the live log has none):
+- Blockers of every `ready-for-agent` ticket the last `Passed over` line of `trigger.log` names (`trigger.log` rotates into `trigger.log.1`, `.2` and `.3`, newest first; straight after a rotation the line may be only in a rotated file, so when the live log has none look in `trigger.log.1`, then `.2`, then `.3`, and stop at the first that has one):
 
   ```sh
   gh api graphql -f query='{repository(owner:"O",name:"R"){issue(number:N){blockedBy(first:10){nodes{number state repository{name}}}}}}'
@@ -30,7 +30,7 @@ For every repo in `registry.json`:
 
   Read the patches and summarise which screens changed, one summary per kind from that kind's own diff, so the design offer never reuses the UX offer's. A bump with no UI file in the diff is summarised from the kit's release notes between the two tags (`gh release list -R nadav-alon/household-ui` finds the tags in range, then `gh release view <tag> -R nadav-alon/household-ui --json body` for each), or reported as a bump with its screens unknown. No UI file and no household-ui pin change in the diff means no change to offer a review for.
 
-- Latest `journal.json` records and the `trigger.log` tail: what the loop last worked, and whether it is idling on a dry queue.
+- Latest `journal.json` records and the `trigger.log` tail (when the live log is too short to show it, read on into `trigger.log.1`, then `.2`, then `.3`, newest first, until there is enough): what the loop last worked, and whether it is idling on a dry queue.
 - The newest loop summary issue in the manager repo: its **Waiting on you** and **Discoveries** sections.
 
 Check against what the report will claim: a PR rebased an hour ago may conflict again after a merge since; a blocker may have closed since the log line.
