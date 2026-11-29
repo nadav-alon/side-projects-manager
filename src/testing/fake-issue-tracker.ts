@@ -18,7 +18,9 @@ import type {
   ReviewTicket,
   GrantRecord,
   RunSpan,
+  UiReviewTicketRecord,
   SubIssue,
+  UiReviewKind,
   Ticket,
   GrantLabel,
   GrantConsent,
@@ -170,6 +172,8 @@ interface Stored {
    * the entry could never get that wrong.
    */
   closed?: boolean;
+  /** When `closed` was set, as the test said. */
+  closedAt?: Date;
 }
 
 /**
@@ -370,8 +374,8 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
    * `handBack` must leave alone: a ticket already closed by the time the loop
    * gets back to it.
    */
-  closeOutOfBand(ticket: Ticket): void {
-    this.#close(ticket);
+  closeOutOfBand(ticket: Ticket, at: Date = new Date()): void {
+    this.#close(ticket, at);
   }
 
   /**
@@ -563,6 +567,20 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       },
     );
     return [...sameRepo, ...linked];
+  }
+
+  /**
+   * Every entry in `repo` carrying `kind`'s label, open or closed, in the
+   * order each was added — with the instant `closeOutOfBand` gave where it
+   * is closed.
+   */
+  async listUiReviewTickets(repo: RepoSlug, kind: UiReviewKind): Promise<UiReviewTicketRecord[]> {
+    return (this.#issues.get(repo) ?? [])
+      .filter((entry) => entry.labels.has(kind))
+      .map((entry) => ({
+        ticket: this.#ticketOf(entry),
+        ...(entry.closed === true && entry.closedAt !== undefined && { closedAt: entry.closedAt }),
+      }));
   }
 
   /**
@@ -953,10 +971,11 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     this.#close(ticket);
   }
 
-  #close(ticket: Ticket): void {
+  #close(ticket: Ticket, at: Date = new Date()): void {
     const entry = this.#find(ticket);
     if (entry !== undefined) {
       entry.closed = true;
+      entry.closedAt = at;
     }
   }
 }

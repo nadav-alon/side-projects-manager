@@ -662,6 +662,18 @@ export interface SubIssue {
   closed: boolean;
 }
 
+/** The two kinds of review of a project's UI, named by the label their tickets carry. */
+export type UiReviewKind = typeof UX_REVIEW_LABEL | typeof DESIGN_REVIEW_LABEL;
+
+/**
+ * One review ticket of a {@link UiReviewKind}, open or closed. `closedAt` is
+ * the instant it closed, absent while it is open.
+ */
+export interface UiReviewTicketRecord {
+  ticket: Ticket;
+  closedAt?: Date;
+}
+
 /**
  * One open issue in a project, eligible or not, and the facts ticket priority
  * is worked out from.
@@ -1047,10 +1059,21 @@ export interface IssueTracker {
    * with before opening a spec review for it: the guard that fires at most
    * once per supertask, ever, and the sub-issues its body names. Unlike
    * {@link listOpenIssues}, which only ever sees a project's open issues, this
-   * is the one read that reaches a closed one — per `CONTEXT.md`'s "Spec
-   * review ticket", nothing else in the loop needs to.
+   * is the read that reaches a closed one for a supertask's sub-issues — per
+   * `CONTEXT.md`'s "Spec review ticket", nothing else about them needs to.
+   * {@link listUiReviewTickets} reaches a closed one of a UI review kind.
    */
   listSubIssues(ticket: Ticket): Promise<SubIssue[]>;
+  /**
+   * Every ticket in `repo` carrying `kind`'s label, open or closed alike, in
+   * no particular order and no more than the adapter's own limit on them,
+   * each with the instant it closed where it has.
+   *
+   * What the UI changes gatherer (`ui-changes.ts`) reads a project's last
+   * review of a kind from: the closed one with the largest `closedAt`, and
+   * whether one is open.
+   */
+  listUiReviewTickets(repo: RepoSlug, kind: UiReviewKind): Promise<UiReviewTicketRecord[]>;
   /**
    * The open issues in `ticket`'s repo whose body carries the line
    * `discoveredBody` writes for `ticket` — the discoveries already filed

@@ -16,6 +16,8 @@ import type {
   FailingWorkflow,
   ClosingIssue,
   ClosingPullRequest,
+  CommitComparison,
+  ComparedFile,
   DraftPullRequestOpening,
   IssueNumber,
   MergeStatus,
@@ -36,6 +38,7 @@ import type {
   Visibility,
 } from "../ports/index.ts";
 import {
+  COMPARE_FILE_LIMIT,
   branch,
   checkout,
   commitSha,
@@ -828,6 +831,74 @@ export function githubRepoHost(
       return commitSha(stdout.trim());
     },
 
+    async readFirstCommit(repo: RepoSlug): Promise<CommitSha> {
+      // One commit to a page, so the `last` page the `Link` header names is
+      // the oldest commit. A repo with a single commit has no `Link` header,
+      // and its only page is the first.
+      const { stdout } = await run("gh", [
+        "api",
+        "--include",
+        `repos/${repo}/commits?per_page=1`,
+      ]);
+      const last = /<[^>]*[?&]page=(\d+)[^>]*>;\s*rel="last"/i.exec(stdout)?.[1];
+      if (last === undefined) {
+        return commitShaOfListing(stdout, repo);
+      }
+      const { stdout: oldest } = await run("gh", [
+        "api",
+        `repos/${repo}/commits?per_page=1&page=${last}`,
+      ]);
+      return commitShaOfListing(oldest, repo);
+    },
+
+    async readDefaultBranchCommitAt(repo: RepoSlug, instant: Date): Promise<CommitSha | undefined> {
+      // No `sha` parameter, so the listing is the default branch's, newest
+      // first and cut off at `until`. That is the newest commit reachable
+      // from the branch's tip now whose commit date is before the instant,
+      // which is the tip at that instant only for a history without merge
+      // commits: a pull request's commit dated before the instant but merged
+      // after it is listed first.
+      const { stdout } = await run("gh", [
+        "api",
+        `repos/${repo}/commits?until=${instant.toISOString()}&per_page=1`,
+      ]);
+      const listed: unknown = jsonIn(stdout, `commits of ${repo}`);
+      if (!Array.isArray(listed) || listed.length === 0) {
+        return undefined;
+      }
+      return firstCommitShaIn(listed, repo);
+    },
+
+    async compareFilesSince(repo: RepoSlug, base: CommitSha): Promise<CommitComparison> {
+      const defaultBranch = await defaultBranchOf(repo);
+      // The first page only, one object a line: GitHub paginates a
+      // comparison's commits, not its files. The files come on that first
+      // page alone, up to the host's own limit; later pages carry none.
+      const { stdout } = await run("gh", [
+        "api",
+        `repos/${repo}/compare/${base}...${defaultBranch}`,
+        "--jq",
+        ".files[]? | {path: .filename, status, previous: .previous_filename, changes, patch}",
+      ]);
+      const files = stdout
+        .split("\n")
+        .filter((line) => line.trim().length > 0)
+        .map((line): ComparedFile => {
+          const { path, status, previous, changes, patch } = objectAt(jsonIn(line, `compare of ${repo}`), `compare of ${repo}`);
+          if (typeof path !== "string") {
+            throw new Error(`compare of ${repo}: a file has no path.`);
+          }
+          return {
+            path,
+            ...(typeof status === "string" && { status }),
+            ...(typeof previous === "string" && { previous }),
+            ...(typeof changes === "number" && { changes }),
+            ...(typeof patch === "string" && { patch }),
+          };
+        });
+      return { files, cutOff: files.length >= COMPARE_FILE_LIMIT };
+    },
+
     async readPullRequestPaths(pullRequest: PullRequestUrl): Promise<string[]> {
       const listed = await listPullRequestFiles(pullRequest);
       return listed.flatMap(({ path, previous }) => (previous === undefined ? [path] : [previous, path]));
@@ -884,22 +955,14 @@ export function githubRepoHost(
     },
 
     async listFailingWorkflows(repo: RepoSlug): Promise<FailingWorkflow[]> {
-      const { stdout: defaultBranch } = await run("gh", [
-        "repo",
-        "view",
-        repo,
-        "--json",
-        "defaultBranchRef",
-        "--jq",
-        ".defaultBranchRef.name",
-      ]);
+      const defaultBranch = await defaultBranchOf(repo);
       const { stdout } = await run("gh", [
         "run",
         "list",
         "--repo",
         repo,
         "--branch",
-        defaultBranch.trim(),
+        defaultBranch,
         "--limit",
         String(WORKFLOW_RUN_LIMIT),
         "--json",
@@ -2150,4 +2213,33 @@ function stderrOf(error: unknown): string {
   return typeof error === "object" && error !== null && "stderr" in error
     ? String(error.stderr)
     : "";
+}
+
+/**
+ * The sha of the one commit a `repos/<repo>/commits?per_page=1` answer lists,
+ * whether or not response headers precede its JSON.
+ */
+function commitShaOfListing(stdout: string, repo: RepoSlug): CommitSha {
+  const body = stdout.slice(stdout.indexOf("["));
+  return firstCommitShaIn(jsonIn(body, `commits of ${repo}`), repo);
+}
+
+/** `repo`'s default branch, as `gh repo view` names it. */
+async function defaultBranchOf(repo: RepoSlug): Promise<Branch> {
+  const { stdout } = await run("gh", ["repo", "view", repo, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"]);
+  const name = stdout.trim();
+  if (!isBranch(name)) {
+    throw new Error(`${repo}: its default branch is not a branch name git would accept: ${name}`);
+  }
+  return branch(name);
+}
+
+/** The sha of the first commit in an already parsed listing. */
+function firstCommitShaIn(listed: unknown, repo: RepoSlug): CommitSha {
+  const first: unknown = Array.isArray(listed) ? listed[0] : undefined;
+  const sha = objectAt(first, `first commit of ${repo}`).sha;
+  if (typeof sha !== "string") {
+    throw new Error(`commits of ${repo}: the commit has no sha.`);
+  }
+  return commitSha(sha);
 }

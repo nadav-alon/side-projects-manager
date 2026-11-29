@@ -3199,3 +3199,41 @@ describe("ghIssueTracker.createUxScriptTicket", () => {
     assert.match(body, /emulators/);
   });
 });
+
+describe("ghIssueTracker.listUiReviewTickets", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+
+  const listing = (issues: unknown[]) => `echo '${JSON.stringify(issues)}'`;
+
+  it("lists open and closed reviews of a kind, with when each closed", async (t) => {
+    const gh = await recordingGh(
+      t,
+      listing([
+        { number: 5, title: "Review", body: "", labels: [{ name: "ux-review" }], state: "OPEN", closedAt: "0001-01-01T00:00:00Z" },
+        { number: 3, title: "Earlier", body: "", labels: [{ name: "ux-review" }], state: "CLOSED", closedAt: "2026-11-01T10:00:00Z" },
+      ]),
+    );
+
+    const reviews = await ghIssueTracker().listUiReviewTickets(PILOT, "ux-review");
+
+    assert.deepEqual(reviews, [
+      { ticket: { repo: PILOT, number: 5, title: "Review", uxReview: true } },
+      {
+        ticket: { repo: PILOT, number: 3, title: "Earlier", uxReview: true },
+        closedAt: new Date("2026-11-01T10:00:00Z"),
+      },
+    ]);
+    const call = (await gh.calls())[0] ?? [];
+    assert.ok(call.includes("all"));
+    assert.equal(call[call.indexOf("--label") + 1], "ux-review");
+  });
+
+  it("refuses a closed review that reports no date", async (t) => {
+    await recordingGh(
+      t,
+      listing([{ number: 3, title: "x", body: "", labels: [], state: "CLOSED", closedAt: "nope" }]),
+    );
+
+    await assert.rejects(ghIssueTracker().listUiReviewTickets(PILOT, "design-review"), /closedAt/);
+  });
+});

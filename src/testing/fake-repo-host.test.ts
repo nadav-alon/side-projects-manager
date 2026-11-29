@@ -9,6 +9,7 @@ import {
   issueNumber,
   MergeabilityUnknown,
   pullRequestUrl,
+  commitSha,
   repoSlug,
   REVIEWED_LABEL,
   type MergeStatus,
@@ -329,5 +330,48 @@ describe("FakeRepoHost readChecksPending", () => {
 
     host.checksPending = () => true;
     assert.equal(await host.readChecksPending(PULL_REQUEST, FakeRepoHost.HEAD), true);
+  });
+});
+
+describe("FakeRepoHost.readFirstCommit", () => {
+  it("answers the commit set for the repo, and throws for one never set", async () => {
+    const host = new FakeRepoHost();
+    const sha = commitSha("1111111111111111111111111111111111111111");
+    host.setFirstCommit(repoSlug("nadav-alon/pilot"), sha);
+
+    assert.equal(await host.readFirstCommit(repoSlug("nadav-alon/pilot")), sha);
+    await assert.rejects(host.readFirstCommit(repoSlug("nadav-alon/other")), /no first commit/);
+  });
+});
+
+describe("FakeRepoHost.readDefaultBranchCommitAt", () => {
+  it("answers the newest commit at or before the instant, whatever order they were added", async () => {
+    const host = new FakeRepoHost();
+    const pilot = repoSlug("nadav-alon/pilot");
+    const early = commitSha("1111111111111111111111111111111111111111");
+    const middle = commitSha("2222222222222222222222222222222222222222");
+    const late = commitSha("3333333333333333333333333333333333333333");
+    host.addDefaultBranchCommit(pilot, new Date("2026-11-03T00:00:00Z"), late);
+    host.addDefaultBranchCommit(pilot, new Date("2026-11-01T00:00:00Z"), early);
+    host.addDefaultBranchCommit(pilot, new Date("2026-11-02T00:00:00Z"), middle);
+
+    assert.equal(await host.readDefaultBranchCommitAt(pilot, new Date("2026-11-02T00:00:00Z")), middle);
+    assert.equal(await host.readDefaultBranchCommitAt(pilot, new Date("2026-10-31T00:00:00Z")), undefined);
+  });
+});
+
+describe("FakeRepoHost.compareFilesSince", () => {
+  it("answers the comparison set for the base, and no change for another", async () => {
+    const host = new FakeRepoHost();
+    const pilot = repoSlug("nadav-alon/pilot");
+    const base = commitSha("1111111111111111111111111111111111111111");
+    const comparison = { files: [{ path: "a.tsx", patch: "x" }], cutOff: false };
+    host.setComparison(pilot, base, comparison);
+
+    assert.deepEqual(await host.compareFilesSince(pilot, base), comparison);
+    assert.deepEqual(
+      await host.compareFilesSince(pilot, commitSha("2222222222222222222222222222222222222222")),
+      { files: [], cutOff: false },
+    );
   });
 });

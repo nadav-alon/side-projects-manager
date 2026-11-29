@@ -5,6 +5,7 @@ import type {
   Branch,
   Checkout,
   CommitSha,
+  CommitComparison,
   ChecksStatus,
   FailingCheck,
   FailingWorkflow,
@@ -627,6 +628,49 @@ export class FakeRepoHost implements RepoHost {
 
   async readPullRequestHead(pullRequest: PullRequestUrl): Promise<CommitSha> {
     return this.pullRequestHead(pullRequest);
+  }
+
+  readonly #firstCommits = new Map<RepoSlug, CommitSha>();
+
+  /** Sets what `readFirstCommit` answers for `repo`. */
+  setFirstCommit(repo: RepoSlug, sha: CommitSha): void {
+    this.#firstCommits.set(repo, sha);
+  }
+
+  async readFirstCommit(repo: RepoSlug): Promise<CommitSha> {
+    const sha = this.#firstCommits.get(repo);
+    if (sha === undefined) {
+      throw new Error(`FakeRepoHost: no first commit set for ${repo}.`);
+    }
+    return sha;
+  }
+
+  readonly #defaultBranchCommits = new Map<RepoSlug, { at: Date; sha: CommitSha }[]>();
+
+  /**
+   * Adds a commit `repo`'s default branch gained at `at`, for
+   * `readDefaultBranchCommitAt` to find, in whatever order a test adds them.
+   */
+  addDefaultBranchCommit(repo: RepoSlug, at: Date, sha: CommitSha): void {
+    this.#defaultBranchCommits.set(repo, [...(this.#defaultBranchCommits.get(repo) ?? []), { at, sha }]);
+  }
+
+  async readDefaultBranchCommitAt(repo: RepoSlug, instant: Date): Promise<CommitSha | undefined> {
+    return (this.#defaultBranchCommits.get(repo) ?? [])
+      .filter(({ at }) => at.getTime() <= instant.getTime())
+      .sort((a, b) => b.at.getTime() - a.at.getTime())[0]?.sha;
+  }
+
+  readonly #comparisons = new Map<string, CommitComparison>();
+
+  /** Sets what `compareFilesSince` answers for `repo` from `base`. */
+  setComparison(repo: RepoSlug, base: CommitSha, comparison: CommitComparison): void {
+    this.#comparisons.set(`${repo}@${base}`, comparison);
+  }
+
+  /** The comparison set for `repo` from `base`; no change where none was set. */
+  async compareFilesSince(repo: RepoSlug, base: CommitSha): Promise<CommitComparison> {
+    return this.#comparisons.get(`${repo}@${base}`) ?? { files: [], cutOff: false };
   }
 
   readonly #closingPullRequests = new Map<RepoSlug, ClosingPullRequest[]>();

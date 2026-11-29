@@ -3224,3 +3224,104 @@ describe("githubRepoHost.hasNpmScript", () => {
     await assert.rejects(githubRepoHost().hasNpmScript(PILOT, "ux"));
   });
 });
+
+describe("reading a repo's first commit", () => {
+  const FIRST = "1111111111111111111111111111111111111111";
+  const LATEST = "2222222222222222222222222222222222222222";
+
+  it("reads the last page of a one-commit-a-page listing", async (t) => {
+    const gh = await recordingGh(
+      t,
+      [
+        `case "$*" in`,
+        `  *page=9*) echo '[{"sha":"${FIRST}"}]' ;;`,
+        `  *) printf 'HTTP/2.0 200 OK\\nLink: <https://api.github.com/repositories/1/commits?per_page=1&page=2>; rel="next", <https://api.github.com/repositories/1/commits?per_page=1&page=9>; rel="last"\\n\\n[{"sha":"${LATEST}"}]\\n' ;;`,
+        `esac`,
+      ].join("\n"),
+    );
+
+    assert.equal(await githubRepoHost().readFirstCommit(PILOT), FIRST);
+    assert.equal((await gh.calls()).length, 2);
+  });
+
+  it("reads the only commit of a repo with a single page", async (t) => {
+    await recordingGh(
+      t,
+      `printf 'HTTP/2.0 200 OK\\nContent-Type: application/json\\n\\n[{"sha":"${FIRST}"}]\\n'`,
+    );
+
+    assert.equal(await githubRepoHost().readFirstCommit(PILOT), FIRST);
+  });
+});
+
+describe("reading a repo's default branch at an instant", () => {
+  const AT = new Date("2026-11-01T10:00:00Z");
+
+  it("asks for the newest commit until the instant", async (t) => {
+    const gh = await recordingGh(t, `echo '[{"sha":"3333333333333333333333333333333333333333"}]'`);
+
+    assert.equal(
+      await githubRepoHost().readDefaultBranchCommitAt(PILOT, AT),
+      "3333333333333333333333333333333333333333",
+    );
+    assert.deepEqual(await gh.calls(), [
+      ["api", "repos/nadav-alon/pilot/commits?until=2026-11-01T10:00:00.000Z&per_page=1"],
+    ]);
+  });
+
+  it("answers nothing where the branch had no commit by then", async (t) => {
+    await recordingGh(t, `echo '[]'`);
+
+    assert.equal(await githubRepoHost().readDefaultBranchCommitAt(PILOT, AT), undefined);
+  });
+});
+
+describe("comparing a repo's default branch with a base", () => {
+  const BASE = commitSha("1111111111111111111111111111111111111111");
+
+  it("lists each changed file with its patch, and a file with none without one", async (t) => {
+    const gh = await recordingGh(
+      t,
+      [
+        `case "$1" in`,
+        `  repo) echo main ;;`,
+        `  *) printf '%s\\n' '{"path":"a.tsx","patch":"@@ -1 +1 @@"}' '{"path":"b.css","patch":null}' ;;`,
+        `esac`,
+      ].join("\n"),
+    );
+
+    assert.deepEqual(await githubRepoHost().compareFilesSince(PILOT, BASE), {
+      files: [{ path: "a.tsx", patch: "@@ -1 +1 @@" }, { path: "b.css" }],
+      cutOff: false,
+    });
+    assert.ok((await gh.calls()).some((call) => call[1]?.startsWith(`repos/nadav-alon/pilot/compare/${BASE}...main`)));
+  });
+
+  it("reads the first page only and so never iterates a page without files", async (t) => {
+    const gh = await recordingGh(
+      t,
+      [
+        `if [ "$1" = repo ]; then echo main; exit 0; fi`,
+        `printf '%s\\n' '{"path":"a.tsx","patch":"x"}'`,
+      ].join("\n"),
+    );
+
+    await githubRepoHost().compareFilesSince(PILOT, BASE);
+
+    const compare = (await gh.calls()).find((call) => call[1]?.includes("/compare/"));
+    assert.ok(compare !== undefined && !compare.includes("--paginate"));
+    assert.ok(compare.some((arg) => arg.includes(".files[]?")));
+  });
+
+  it("says a comparison listing 300 files was cut off", async (t) => {
+    await recordingGh(
+      t,
+      [
+        `if [ "$1" = repo ]; then echo main; exit 0; fi`,
+        `for i in $(seq 1 300); do echo "{\\"path\\":\\"f$i.tsx\\",\\"patch\\":\\"x\\"}"; done`,
+      ].join("\n"),
+    );
+
+    assert.equal((await githubRepoHost().compareFilesSince(PILOT, BASE)).cutOff, true);
+  });
+});

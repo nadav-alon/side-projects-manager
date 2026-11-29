@@ -1191,3 +1191,19 @@ describe("FakeIssueTracker bump tickets", () => {
     );
   });
 });
+
+describe("FakeIssueTracker.listUiReviewTickets", () => {
+  it("lists reviews of one kind, open or closed, with when each closed", async () => {
+    const tracker = new FakeIssueTracker();
+    const open = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Open" });
+    const closed = tracker.addUxReviewTicket(PILOT, { number: issueNumber(2), title: "Closed" });
+    tracker.addDesignReviewTicket(PILOT, { number: issueNumber(3), title: "Other kind" });
+    const at = new Date("2026-11-01T10:00:00Z");
+    tracker.closeOutOfBand(closed, at);
+
+    assert.deepEqual(await tracker.listUiReviewTickets(PILOT, "ux-review"), [
+      { ticket: { ...open, uxReview: true } },
+      { ticket: { ...closed, uxReview: true }, closedAt: at },
+    ]);
+  });
+});

@@ -352,6 +352,34 @@ export interface PullRequestFile {
 export type ClosingIssue = Pick<Ticket, "repo" | "number">;
 
 /**
+ * How many files GitHub's compare answers for at most. A comparison that
+ * lists this many may have more.
+ */
+export const COMPARE_FILE_LIMIT = 300;
+
+/**
+ * One file a comparison changes. `patch` is absent where GitHub gives none:
+ * a file too large to diff, a binary one, or one renamed with no change to
+ * its content. `status` is GitHub's own word for what happened to it
+ * (`added`, `removed`, `renamed`, ...), `previous` the path a renamed file
+ * left, `changes` the number of lines added and deleted in it.
+ */
+export interface ComparedFile {
+  path: string;
+  status?: string;
+  previous?: string;
+  changes?: number;
+  patch?: string;
+}
+
+/** What {@link RepoHost.compareFilesSince} answers. */
+export interface CommitComparison {
+  files: ComparedFile[];
+  /** Whether the listing stopped at {@link COMPARE_FILE_LIMIT} files. */
+  cutOff: boolean;
+}
+
+/**
  * One pull request of any state, as {@link RepoHost.listPullRequestsClosingIssues}
  * lists it: its own number, its state, its own branch, and the issues its
  * body closes — every one of them, since a pull request can close more than
@@ -937,6 +965,33 @@ export interface RepoHost {
    * after the read cannot ride along unchecked.
    */
   readPullRequestHead(pullRequest: PullRequestUrl): Promise<CommitSha>;
+  /**
+   * The first commit of `repo`'s default branch — the root its history grows
+   * from, read from the host rather than a checkout.
+   *
+   * What the UI changes gatherer (`ui-changes.ts`) takes as the base for a
+   * project that has never had a review of a kind: every UI file it ever
+   * wrote is a change since.
+   */
+  readFirstCommit(repo: RepoSlug): Promise<CommitSha>;
+  /**
+   * The newest commit on `repo`'s default branch made at or before `instant`,
+   * or `undefined` where none was — the branch as it stood then.
+   *
+   * What the UI changes gatherer (`ui-changes.ts`) takes as the base once a
+   * review of a kind has closed: the code that review could have seen.
+   */
+  readDefaultBranchCommitAt(repo: RepoSlug, instant: Date): Promise<CommitSha | undefined>;
+  /**
+   * The files `repo`'s default branch changed since `base`, each with its
+   * patch where GitHub gave one, and whether the comparison was cut off at
+   * {@link COMPARE_FILE_LIMIT} files — GitHub answers no more than that, so a
+   * cut-off listing is a lower bound, not the whole change.
+   *
+   * What the UI changes gatherer (`ui-changes.ts`) reads the changes since a
+   * review from.
+   */
+  compareFilesSince(repo: RepoSlug, base: CommitSha): Promise<CommitComparison>;
   /**
    * Lists `repo`'s pull requests of any state — open, merged or closed
    * without merging — up to {@link CLOSING_PULL_REQUEST_LIMIT}, newest first:
