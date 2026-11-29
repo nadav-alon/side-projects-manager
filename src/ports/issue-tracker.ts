@@ -674,6 +674,10 @@ export interface SubIssue {
  *
  * `labels` are the names of every label it carries, as listed.
  *
+ * `openBlockers` are the still-open issues blocking it, each by repo and
+ * number, in this repo or another, in the order the tracker lists them. Unlike
+ * `openBlockerNumbers`, the ones elsewhere are named too.
+ *
  * `openBlockerNumbers` are the numbers of the still-open issues blocking it in
  * the same repo, in the order the tracker lists them. Closed blockers and
  * blockers in other repos are left out; `openBlockers` still counts an open
@@ -684,6 +688,7 @@ export interface OpenIssue {
   eligible: boolean;
   parent?: IssueNumber;
   labels: readonly string[];
+  openBlockers: readonly IssueReference[];
   openBlockerNumbers: readonly IssueNumber[];
 }
 

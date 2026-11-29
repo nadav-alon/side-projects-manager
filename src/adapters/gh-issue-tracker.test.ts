@@ -1912,6 +1912,33 @@ describe("ghIssueTracker.listOpenIssues — blockers", () => {
     assert.deepEqual(issues[0]?.labels, ["needs-triage", "enhancement"]);
   });
 
+  it("names every open blocker with its repo, closed ones left out", async (t) => {
+    await recordingGh(
+      t,
+      listing([
+        {
+          number: 56,
+          title: "Waits on others",
+          blockedBy: {
+            nodes: [
+              linkedIssue("nadav-alon/pilot", 55),
+              linkedIssue("nadav-alon/pilot", 53, "CLOSED"),
+              linkedIssue("nadav-alon/elsewhere", 54),
+            ],
+            totalCount: 3,
+          },
+        },
+      ]),
+    );
+
+    const { issues } = await ghIssueTracker().listOpenIssues(PILOT);
+
+    assert.deepEqual(issues[0]?.openBlockers, [
+      { repo: "nadav-alon/pilot", number: 55 },
+      { repo: "nadav-alon/elsewhere", number: 54 },
+    ]);
+  });
+
   it("reports no blocker numbers for an issue nothing open blocks", async (t) => {
     await recordingGh(t, listing([{ number: 7, title: "Add the thing" }]));
 

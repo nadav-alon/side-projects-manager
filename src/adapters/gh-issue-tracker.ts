@@ -141,6 +141,10 @@ export function ghIssueTracker(
             },
             eligible: carriesReadyForAgent(labels),
             labels,
+            openBlockers: stillBlocking.map((blocker) => ({
+              repo: repoOfUrl(blocker.url),
+              number: blocker.number,
+            })),
             openBlockerNumbers,
             ...(parent !== null &&
               isInRepo(parent.url, repo) && { parent: parent.number }),
@@ -1122,6 +1126,20 @@ function priorityLabelIn(labels: string[]): TicketPriority | undefined {
 function isInRepo(url: string, repo: RepoSlug): boolean {
   const [owner, name] = parseUrlPath(url) ?? [];
   return sameRepo(`${owner}/${name}`, repo);
+}
+
+/**
+ * The repo of the issue at `url`, read from the URL as `isInRepo` does.
+ * Throws naming `url` when it does not name one, since a blocker with no repo
+ * cannot be named.
+ */
+function repoOfUrl(url: string): RepoSlug {
+  const [owner, name] = parseUrlPath(url) ?? [];
+  const repo = `${owner}/${name}`;
+  if (!isRepoSlug(repo)) {
+    throw new Error(`Not an issue URL naming its repo: ${JSON.stringify(url)}`);
+  }
+  return repo;
 }
 
 /**

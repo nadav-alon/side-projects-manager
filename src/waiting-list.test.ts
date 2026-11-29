@@ -62,4 +62,35 @@ describe("gatherWaitingList", () => {
     });
     assert.deepEqual(waiting[1]?.issuesByLabel["ready-for-agent"]?.map(({ title }) => title), ["Elsewhere"]);
   });
+
+  it("names the open blockers of each ready-for-agent ticket, with their repo, and not a closed one", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const open = tracker.addIneligibleTicket(PILOT, { number: issueNumber(1), title: "Open" });
+    const closed = tracker.addIneligibleTicket(PILOT, { number: issueNumber(2), title: "Closed" });
+    const elsewhere = tracker.addIneligibleTicket(ATLAS, { number: issueNumber(7), title: "Elsewhere" });
+    const blocked = tracker.addEligibleTicket(PILOT, {
+      number: issueNumber(3),
+      title: "Blocked",
+      openBlockerNumbers: [open.number, closed.number],
+    });
+    await tracker.blockOnIfOpen(blocked, elsewhere);
+    tracker.addEligibleTicket(PILOT, { number: issueNumber(4), title: "Free" });
+    tracker.closeOutOfBand(closed);
+
+    const [waiting] = await gatherWaitingList({ tracker, repoHost }, [PILOT]);
+
+    assert.deepEqual(
+      waiting?.blockedTickets.map(({ ticket, blockers }) => ({ number: ticket.number, blockers })),
+      [
+        {
+          number: blocked.number,
+          blockers: [
+            { repo: PILOT, number: open.number },
+            { repo: ATLAS, number: elsewhere.number },
+          ],
+        },
+      ],
+    );
+  });
 });

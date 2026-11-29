@@ -66,6 +66,7 @@ function openIssue(
     },
     eligible: true,
     labels: [],
+    openBlockers: (facts.blockers ?? []).map((number) => ({ repo: PILOT, number: issueNumber(number) })),
     openBlockerNumbers: (facts.blockers ?? []).map(issueNumber),
     ...(facts.parent === undefined
       ? {}

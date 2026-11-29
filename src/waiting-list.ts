@@ -4,6 +4,7 @@ import type {
   PullRequestLabel,
   PullRequestUrl,
   RepoHost,
+  IssueReference,
   RepoSlug,
   Ticket,
 } from "./ports/index.ts";
@@ -48,6 +49,13 @@ export interface WaitingPullRequest {
   labels: readonly PullRequestLabel[];
 }
 
+/** A `ready-for-agent` ticket held back by tickets still open. */
+export interface BlockedTicket {
+  ticket: Ticket;
+  /** Each still-open blocker, by repo and number, whichever repo it lives in. */
+  blockers: readonly IssueReference[];
+}
+
 /** What one project waits on the developer for. */
 export interface ProjectWaiting {
   repo: RepoSlug;
@@ -58,6 +66,8 @@ export interface ProjectWaiting {
    * listed under both.
    */
   issuesByLabel: Record<WaitingTriageLabel, Ticket[]>;
+  /** The `ready-for-agent` tickets with an open blocker, newest first. */
+  blockedTickets: BlockedTicket[];
 }
 
 /**
@@ -90,7 +100,10 @@ export async function gatherWaitingList(
         [READY_FOR_AGENT_LABEL]: carrying(READY_FOR_AGENT_LABEL),
         [READY_FOR_HUMAN_LABEL]: carrying(READY_FOR_HUMAN_LABEL),
       };
-      return { repo, pullRequests, issuesByLabel };
+      const blockedTickets = issues
+        .filter((issue) => issue.eligible && issue.openBlockers.length > 0)
+        .map((issue) => ({ ticket: issue.ticket, blockers: issue.openBlockers }));
+      return { repo, pullRequests, issuesByLabel, blockedTickets };
     }),
   );
 }
