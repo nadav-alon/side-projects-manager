@@ -48,9 +48,15 @@ export interface UiChanges {
 export async function gatherUiChanges(
   ports: UiChangesPorts,
   repo: RepoSlug,
-  _kind: UiReviewKind,
+  kind: UiReviewKind,
 ): Promise<UiChanges> {
-  const base = await ports.repoHost.readFirstCommit(repo);
+  const reviews = await ports.tracker.listReviews(repo, kind);
+  const lastClosedAt = reviews
+    .flatMap(({ closedAt }) => (closedAt === undefined ? [] : [closedAt]))
+    .sort((a, b) => b.getTime() - a.getTime())[0];
+  const base =
+    (lastClosedAt && (await ports.repoHost.readDefaultBranchCommitAt(repo, lastClosedAt))) ??
+    (await ports.repoHost.readFirstCommit(repo));
   const { files } = await ports.repoHost.compareFilesSince(repo, base);
   const uiFiles = files.filter(({ path }) => UI_EXTENSIONS.some((extension) => path.endsWith(extension)));
   return { base, files: uiFiles, tooBig: false };
