@@ -184,6 +184,15 @@ describe('the trigger log', () => {
     assert.deepEqual(await reader({ [log]: 'one\n' }).recentTriggerLog(0), [])
   })
 
+  it('reaches into the rotated files when the live log is short, newest first', async () => {
+    const lines = await reader({ [log]: 'five\n', [`${log}.1`]: 'three\nfour\n', [`${log}.2`]: 'one\ntwo\n' }).recentTriggerLog(4)
+    assert.deepEqual(lines, ['two', 'three', 'four', 'five'])
+  })
+
+  it('is still nothing known when only rotated files exist', async () => {
+    assert.equal(await reader({ [`${log}.1`]: 'one\n' }).recentTriggerLog(), undefined)
+  })
+
   it('is nothing known when the log or the home is missing', async () => {
     assert.equal(await reader().recentTriggerLog(), undefined)
   })
