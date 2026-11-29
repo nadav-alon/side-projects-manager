@@ -118,6 +118,24 @@ describe("gatherUiChanges", () => {
     assert.equal((await changes(tracker, repoHost, "ux-review")).tooBig, false);
   });
 
+  it("does not count a pure rename of a UI file as too big, and keeps a file renamed out of a UI name", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [
+        { path: "b.tsx", status: "renamed", previous: "a.tsx", changes: 0 },
+        { path: "c.ts", status: "renamed", previous: "c.tsx", changes: 0 },
+      ],
+      cutOff: false,
+    });
+
+    const result = await changes(tracker, repoHost, "ux-review");
+
+    assert.equal(result.tooBig, false);
+    assert.deepEqual(result.files.map(({ path }) => path), ["b.tsx", "c.ts"]);
+  });
+
   it("reports an open review of the kind, so no offer is made", async () => {
     const tracker = new FakeIssueTracker();
     const repoHost = new FakeRepoHost();

@@ -17,7 +17,7 @@ import type {
   PullRequestBinding,
   PullRequestUrl,
   RebaseTicket,
-  ReviewRecord,
+  UiReviewTicketRecord,
   UiReviewKind,
   RepoSlug,
   ReviewTicket,
@@ -79,6 +79,9 @@ const execFileAsync = promisify(execFile);
  * cap on eligible tickets alone would need to be.
  */
 const OPEN_ISSUE_READ_LIMIT = 300;
+
+/** How many issues of one UI review kind, open and closed, a read lists at most. */
+const UI_REVIEW_TICKET_READ_LIMIT = 300;
 
 /**
  * The tracker port backed by the `gh` CLI, per `docs/agents/issue-tracker.md`.
@@ -324,7 +327,7 @@ export function ghIssueTracker(
       return subIssuesIn(stdout, ticket);
     },
 
-    async listReviews(repo: RepoSlug, kind: UiReviewKind): Promise<ReviewRecord[]> {
+    async listUiReviewTickets(repo: RepoSlug, kind: UiReviewKind): Promise<UiReviewTicketRecord[]> {
       // `--state all`: a closed review is the whole point. `gh` answers
       // newest first, so a project with more reviews than the limit loses
       // its oldest, which are never the last.
@@ -338,11 +341,11 @@ export function ghIssueTracker(
         "--label",
         kind,
         "--limit",
-        String(OPEN_ISSUE_READ_LIMIT),
+        String(UI_REVIEW_TICKET_READ_LIMIT),
         "--json",
         "number,title,body,labels,state,closedAt",
       ]);
-      return reviewsIn(stdout, repo, kind);
+      return uiReviewTicketsIn(stdout, repo, kind);
     },
 
     async listOpenDiscoveredTickets(ticket: Ticket): Promise<DiscoveredTicketSummary[]> {
@@ -1296,7 +1299,7 @@ interface RawSubIssue {
  * carries the `closedAt` it reports; an open one none, since `gh` answers an
  * open issue's `closedAt` with the zero time rather than leaving it out.
  */
-function reviewsIn(stdout: string, repo: RepoSlug, kind: UiReviewKind): ReviewRecord[] {
+function uiReviewTicketsIn(stdout: string, repo: RepoSlug, kind: UiReviewKind): UiReviewTicketRecord[] {
   const where = `gh issue list --repo ${repo} --label ${kind} --state all`;
   let issues: unknown;
   try {

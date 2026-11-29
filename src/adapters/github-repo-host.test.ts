@@ -3283,8 +3283,8 @@ describe("comparing a repo's default branch with a base", () => {
     const gh = await recordingGh(
       t,
       [
-        `case "$2" in`,
-        `  repos/nadav-alon/pilot) echo main ;;`,
+        `case "$1" in`,
+        `  repo) echo main ;;`,
         `  *) printf '%s\\n' '{"path":"a.tsx","patch":"@@ -1 +1 @@"}' '{"path":"b.css","patch":null}' ;;`,
         `esac`,
       ].join("\n"),
@@ -3297,11 +3297,27 @@ describe("comparing a repo's default branch with a base", () => {
     assert.ok((await gh.calls()).some((call) => call[1]?.startsWith(`repos/nadav-alon/pilot/compare/${BASE}...main`)));
   });
 
+  it("reads the first page only and so never iterates a page without files", async (t) => {
+    const gh = await recordingGh(
+      t,
+      [
+        `if [ "$1" = repo ]; then echo main; exit 0; fi`,
+        `printf '%s\\n' '{"path":"a.tsx","patch":"x"}'`,
+      ].join("\n"),
+    );
+
+    await githubRepoHost().compareFilesSince(PILOT, BASE);
+
+    const compare = (await gh.calls()).find((call) => call[1]?.includes("/compare/"));
+    assert.ok(compare !== undefined && !compare.includes("--paginate"));
+    assert.ok(compare.some((arg) => arg.includes(".files[]?")));
+  });
+
   it("says a comparison listing 300 files was cut off", async (t) => {
     await recordingGh(
       t,
       [
-        `if [ "$2" = repos/nadav-alon/pilot ]; then echo main; exit 0; fi`,
+        `if [ "$1" = repo ]; then echo main; exit 0; fi`,
         `for i in $(seq 1 300); do echo "{\\"path\\":\\"f$i.tsx\\",\\"patch\\":\\"x\\"}"; done`,
       ].join("\n"),
     );

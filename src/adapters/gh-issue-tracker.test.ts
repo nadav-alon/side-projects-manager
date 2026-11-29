@@ -3200,7 +3200,7 @@ describe("ghIssueTracker.createUxScriptTicket", () => {
   });
 });
 
-describe("ghIssueTracker.listReviews", () => {
+describe("ghIssueTracker.listUiReviewTickets", () => {
   const PILOT = repoSlug("nadav-alon/pilot");
 
   const listing = (issues: unknown[]) => `echo '${JSON.stringify(issues)}'`;
@@ -3214,7 +3214,7 @@ describe("ghIssueTracker.listReviews", () => {
       ]),
     );
 
-    const reviews = await ghIssueTracker().listReviews(PILOT, "ux-review");
+    const reviews = await ghIssueTracker().listUiReviewTickets(PILOT, "ux-review");
 
     assert.deepEqual(reviews, [
       { ticket: { repo: PILOT, number: 5, title: "Review", uxReview: true } },
@@ -3234,6 +3234,6 @@ describe("ghIssueTracker.listReviews", () => {
       listing([{ number: 3, title: "x", body: "", labels: [], state: "CLOSED", closedAt: "nope" }]),
     );
 
-    await assert.rejects(ghIssueTracker().listReviews(PILOT, "design-review"), /closedAt/);
+    await assert.rejects(ghIssueTracker().listUiReviewTickets(PILOT, "design-review"), /closedAt/);
   });
 });

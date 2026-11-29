@@ -18,7 +18,7 @@ import type {
   ReviewTicket,
   GrantRecord,
   RunSpan,
-  ReviewRecord,
+  UiReviewTicketRecord,
   SubIssue,
   UiReviewKind,
   Ticket,
@@ -574,12 +574,12 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
    * order each was added — with the instant `closeOutOfBand` gave where it
    * is closed.
    */
-  async listReviews(repo: RepoSlug, kind: UiReviewKind): Promise<ReviewRecord[]> {
+  async listUiReviewTickets(repo: RepoSlug, kind: UiReviewKind): Promise<UiReviewTicketRecord[]> {
     return (this.#issues.get(repo) ?? [])
       .filter((entry) => entry.labels.has(kind))
       .map((entry) => ({
         ticket: this.#ticketOf(entry),
-        ...(entry.closed === true && { closedAt: entry.closedAt ?? new Date() }),
+        ...(entry.closed === true && entry.closedAt !== undefined && { closedAt: entry.closedAt }),
       }));
   }
 

@@ -1,5 +1,6 @@
 import type {
   CommitSha,
+  ComparedFile,
   IssueTracker,
   RepoHost,
   RepoSlug,
@@ -9,7 +10,7 @@ import type {
 
 /** The verbs a gather calls, narrowed to what it needs. */
 export interface UiChangesPorts {
-  tracker: Pick<IssueTracker, "listReviews">;
+  tracker: Pick<IssueTracker, "listUiReviewTickets">;
   repoHost: Pick<RepoHost, "readFirstCommit" | "readDefaultBranchCommitAt" | "compareFilesSince">;
 }
 
@@ -17,10 +18,7 @@ export interface UiChangesPorts {
 const UI_EXTENSIONS = [".tsx", ".css", ".html"] as const;
 
 /** One UI file changed since the base, with its patch where there is one. */
-export interface UiFile {
-  path: string;
-  patch?: string;
-}
+export type UiFile = ComparedFile;
 
 /**
  * The UI changes since a project's last review of a kind: the commit they are
@@ -61,7 +59,7 @@ export async function gatherUiChanges(
   repo: RepoSlug,
   kind: UiReviewKind,
 ): Promise<UiChanges | OpenReview> {
-  const reviews = await ports.tracker.listReviews(repo, kind);
+  const reviews = await ports.tracker.listUiReviewTickets(repo, kind);
   const open = reviews.find(({ closedAt }) => closedAt === undefined);
   if (open !== undefined) {
     return { outcome: "open-review", review: open.ticket };
@@ -73,6 +71,16 @@ export async function gatherUiChanges(
     (lastClosedAt && (await ports.repoHost.readDefaultBranchCommitAt(repo, lastClosedAt))) ??
     (await ports.repoHost.readFirstCommit(repo));
   const { files, cutOff } = await ports.repoHost.compareFilesSince(repo, base);
-  const uiFiles = files.filter(({ path }) => UI_EXTENSIONS.some((extension) => path.endsWith(extension)));
-  return { outcome: "changes", base, files: uiFiles, tooBig: cutOff || uiFiles.some(({ patch }) => patch === undefined) };
+  const isUi = (path: string): boolean => UI_EXTENSIONS.some((extension) => path.endsWith(extension));
+  // A file renamed out of a UI name counts too: the UI lost a file.
+  const uiFiles = files.filter(({ path, previous }) => isUi(path) || (previous !== undefined && isUi(previous)));
+  return { outcome: "changes", base, files: uiFiles, tooBig: cutOff || uiFiles.some(lacksPatchForSize) };
+}
+
+/**
+ * Whether a file has no patch because it is too big to diff. A pure rename
+ * has none either, with nothing changed in it, and is not too big.
+ */
+function lacksPatchForSize({ patch, status, changes }: UiFile): boolean {
+  return patch === undefined && !(status === "renamed" && changes === 0);
 }

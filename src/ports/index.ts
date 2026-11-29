@@ -129,7 +129,7 @@ export type {
   PullRequestBinding,
   PullRequestTicket,
   RebaseTicket,
-  ReviewRecord,
+  UiReviewTicketRecord,
   ReviewTicket,
   UiReviewKind,
   SizeLabel,

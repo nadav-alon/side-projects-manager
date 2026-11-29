@@ -1192,7 +1192,7 @@ describe("FakeIssueTracker bump tickets", () => {
   });
 });
 
-describe("FakeIssueTracker.listReviews", () => {
+describe("FakeIssueTracker.listUiReviewTickets", () => {
   it("lists reviews of one kind, open or closed, with when each closed", async () => {
     const tracker = new FakeIssueTracker();
     const open = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Open" });
@@ -1201,7 +1201,7 @@ describe("FakeIssueTracker.listReviews", () => {
     const at = new Date("2026-11-01T10:00:00Z");
     tracker.closeOutOfBand(closed, at);
 
-    assert.deepEqual(await tracker.listReviews(PILOT, "ux-review"), [
+    assert.deepEqual(await tracker.listUiReviewTickets(PILOT, "ux-review"), [
       { ticket: { ...open, uxReview: true } },
       { ticket: { ...closed, uxReview: true }, closedAt: at },
     ]);
