@@ -3253,3 +3253,25 @@ describe("reading a repo's first commit", () => {
     assert.equal(await githubRepoHost().readFirstCommit(PILOT), FIRST);
   });
 });
+
+describe("reading a repo's default branch at an instant", () => {
+  const AT = new Date("2026-11-01T10:00:00Z");
+
+  it("asks for the newest commit until the instant", async (t) => {
+    const gh = await recordingGh(t, `echo '[{"sha":"3333333333333333333333333333333333333333"}]'`);
+
+    assert.equal(
+      await githubRepoHost().readDefaultBranchCommitAt(PILOT, AT),
+      "3333333333333333333333333333333333333333",
+    );
+    assert.deepEqual(await gh.calls(), [
+      ["api", "repos/nadav-alon/pilot/commits?until=2026-11-01T10:00:00.000Z&per_page=1"],
+    ]);
+  });
+
+  it("answers nothing where the branch had no commit by then", async (t) => {
+    await recordingGh(t, `echo '[]'`);
+
+    assert.equal(await githubRepoHost().readDefaultBranchCommitAt(PILOT, AT), undefined);
+  });
+});

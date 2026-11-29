@@ -644,6 +644,22 @@ export class FakeRepoHost implements RepoHost {
     return sha;
   }
 
+  readonly #defaultBranchCommits = new Map<RepoSlug, { at: Date; sha: CommitSha }[]>();
+
+  /**
+   * Adds a commit `repo`'s default branch gained at `at`, for
+   * `readDefaultBranchCommitAt` to find, in whatever order a test adds them.
+   */
+  addDefaultBranchCommit(repo: RepoSlug, at: Date, sha: CommitSha): void {
+    this.#defaultBranchCommits.set(repo, [...(this.#defaultBranchCommits.get(repo) ?? []), { at, sha }]);
+  }
+
+  async readDefaultBranchCommitAt(repo: RepoSlug, instant: Date): Promise<CommitSha | undefined> {
+    return (this.#defaultBranchCommits.get(repo) ?? [])
+      .filter(({ at }) => at.getTime() <= instant.getTime())
+      .sort((a, b) => b.at.getTime() - a.at.getTime())[0]?.sha;
+  }
+
   readonly #closingPullRequests = new Map<RepoSlug, ClosingPullRequest[]>();
 
   /**

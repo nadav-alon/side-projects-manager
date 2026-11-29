@@ -848,6 +848,20 @@ export function githubRepoHost(
       return commitShaOfListing(oldest, repo);
     },
 
+    async readDefaultBranchCommitAt(repo: RepoSlug, instant: Date): Promise<CommitSha | undefined> {
+      // No `sha` parameter, so the listing is the default branch's, newest
+      // first and cut off at `until`.
+      const { stdout } = await run("gh", [
+        "api",
+        `repos/${repo}/commits?until=${instant.toISOString()}&per_page=1`,
+      ]);
+      const listed: unknown = jsonIn(stdout, `commits of ${repo}`);
+      if (!Array.isArray(listed) || listed.length === 0) {
+        return undefined;
+      }
+      return commitShaOfListing(stdout, repo);
+    },
+
     async readPullRequestPaths(pullRequest: PullRequestUrl): Promise<string[]> {
       const listed = await listPullRequestFiles(pullRequest);
       return listed.flatMap(({ path, previous }) => (previous === undefined ? [path] : [previous, path]));

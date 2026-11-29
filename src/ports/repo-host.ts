@@ -947,6 +947,14 @@ export interface RepoHost {
    */
   readFirstCommit(repo: RepoSlug): Promise<CommitSha>;
   /**
+   * The newest commit on `repo`'s default branch made at or before `instant`,
+   * or `undefined` where none was — the branch as it stood then.
+   *
+   * What the UI changes gatherer (`ui-changes.ts`) takes as the base once a
+   * review of a kind has closed: the code that review could have seen.
+   */
+  readDefaultBranchCommitAt(repo: RepoSlug, instant: Date): Promise<CommitSha | undefined>;
+  /**
    * Lists `repo`'s pull requests of any state — open, merged or closed
    * without merging — up to {@link CLOSING_PULL_REQUEST_LIMIT}, newest first:
    * each one's state, its own branch, and the issues its body closes.

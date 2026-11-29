@@ -343,3 +343,19 @@ describe("FakeRepoHost.readFirstCommit", () => {
     await assert.rejects(host.readFirstCommit(repoSlug("nadav-alon/other")), /no first commit/);
   });
 });
+
+describe("FakeRepoHost.readDefaultBranchCommitAt", () => {
+  it("answers the newest commit at or before the instant, whatever order they were added", async () => {
+    const host = new FakeRepoHost();
+    const pilot = repoSlug("nadav-alon/pilot");
+    const early = commitSha("1111111111111111111111111111111111111111");
+    const middle = commitSha("2222222222222222222222222222222222222222");
+    const late = commitSha("3333333333333333333333333333333333333333");
+    host.addDefaultBranchCommit(pilot, new Date("2026-11-03T00:00:00Z"), late);
+    host.addDefaultBranchCommit(pilot, new Date("2026-11-01T00:00:00Z"), early);
+    host.addDefaultBranchCommit(pilot, new Date("2026-11-02T00:00:00Z"), middle);
+
+    assert.equal(await host.readDefaultBranchCommitAt(pilot, new Date("2026-11-02T00:00:00Z")), middle);
+    assert.equal(await host.readDefaultBranchCommitAt(pilot, new Date("2026-10-31T00:00:00Z")), undefined);
+  });
+});
