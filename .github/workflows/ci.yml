@@ -1,6 +1,7 @@
 # Verifies correctness on a pull request and on a push to master: the loop
-# only reads a draft pull request's diff, never whether these checks passed,
-# so this workflow informs a human reviewer rather than gating a merge.
+# reads these checks before it marks a pull request ready for review (ADR 0016)
+# and again before a turbo merge (ADR 0009), so a run that isn't green holds the
+# pull request back.
 name: CI
 
 on:
