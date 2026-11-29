@@ -17,6 +17,8 @@ import type {
   PullRequestBinding,
   PullRequestUrl,
   RebaseTicket,
+  ReviewRecord,
+  UiReviewKind,
   RepoSlug,
   ReviewTicket,
   GrantRecord,
@@ -320,6 +322,27 @@ export function ghIssueTracker(
         ".[] | {number, title, body, state, labels: [.labels[].name], repository_url}",
       ]);
       return subIssuesIn(stdout, ticket);
+    },
+
+    async listReviews(repo: RepoSlug, kind: UiReviewKind): Promise<ReviewRecord[]> {
+      // `--state all`: a closed review is the whole point. `gh` answers
+      // newest first, so a project with more reviews than the limit loses
+      // its oldest, which are never the last.
+      const { stdout } = await execFileAsync("gh", [
+        "issue",
+        "list",
+        "--repo",
+        repo,
+        "--state",
+        "all",
+        "--label",
+        kind,
+        "--limit",
+        String(OPEN_ISSUE_READ_LIMIT),
+        "--json",
+        "number,title,body,labels,state,closedAt",
+      ]);
+      return reviewsIn(stdout, repo, kind);
     },
 
     async listOpenDiscoveredTickets(ticket: Ticket): Promise<DiscoveredTicketSummary[]> {
@@ -1266,6 +1289,53 @@ interface RawSubIssue {
   state: string;
   labels: string[];
   repositoryUrl: string;
+}
+
+/**
+ * The reviews `gh issue list --state all --json …` lists. A closed one
+ * carries the `closedAt` it reports; an open one none, since `gh` answers an
+ * open issue's `closedAt` with the zero time rather than leaving it out.
+ */
+function reviewsIn(stdout: string, repo: RepoSlug, kind: UiReviewKind): ReviewRecord[] {
+  const where = `gh issue list --repo ${repo} --label ${kind} --state all`;
+  let issues: unknown;
+  try {
+    issues = JSON.parse(stdout);
+  } catch (error) {
+    throw new Error(`${where}: did not return JSON: ${errorMessage(error)}`);
+  }
+  if (!Array.isArray(issues)) {
+    throw new Error(`${where}: expected a JSON array of issues.`);
+  }
+  return issues.map((issue, index) => {
+    const at = `${where}: issue ${index + 1}`;
+    if (typeof issue !== "object" || issue === null) {
+      throw new Error(`${at}: expected an object.`);
+    }
+    const { number, title, body, labels, state, closedAt } = issue as Record<string, unknown>;
+    const ticket: Ticket = {
+      repo,
+      number: expectIssueNumber(number, "number", at),
+      title: expectField(title, "string", "title", at),
+      ...labelDerivedTicketFields(
+        expectField(body, "string", "body", at),
+        parseLabels(labels, at),
+      ),
+    };
+    switch (expectField(state, "string", "state", at)) {
+      case "OPEN":
+        return { ticket };
+      case "CLOSED": {
+        const closed = new Date(expectField(closedAt, "string", "closedAt", at));
+        if (Number.isNaN(closed.getTime())) {
+          throw new Error(`${at}: "closedAt" was not a date: ${JSON.stringify(closedAt)}`);
+        }
+        return { ticket, closedAt: closed };
+      }
+      default:
+        throw new Error(`${at}: "state" was neither "OPEN" nor "CLOSED": ${JSON.stringify(state)}`);
+    }
+  });
 }
 
 /**
