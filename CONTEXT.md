@@ -29,10 +29,10 @@ _Avoid_: job, session, execution, task
 
 **Selection**:
 Choosing which project and ticket an iteration works: rebase tickets first, then apply-review
-tickets, then review tickets, then spec review tickets, then UX review tickets, then
-implementations, then explicit priority, then least recently worked. Within the chosen project:
+tickets, then review tickets, then spec review tickets, then UX review and design review tickets,
+then implementations, then explicit priority, then least recently worked. Within the chosen project:
 rebase tickets first, then apply-review tickets, then review tickets, then spec review tickets,
-then UX review tickets, then ticket priority, then the oldest ticket.
+then UX review and design review tickets, then ticket priority, then the oldest ticket.
 _Avoid_: picking, scheduling, prioritisation
 
 **Dry queue**:
@@ -784,7 +784,9 @@ expected, not a conflict: labels are only added, never removed.
 _Avoid_: apply-review tag, done label
 
 **Turboable**:
-Per-ticket consent, the `turboable` label set by a human on an implementation ticket (or granted by standup on a `ux-review` or `design-review` ticket it files), letting the
+Per-ticket consent, the `turboable` label set by a human on an implementation ticket (or granted
+by standup on a `ux-review` or `design-review` ticket it files). The **Package bump sweep** and the
+**Ux-script sweep** also open their tickets carrying it. It lets the
 manager merge its pull request once its apply-review ticket finishes — whether that ticket followed
 from turbo or from the developer typing `/apply-review` by hand. Only on a turbo project (see
 **Turbo**); on any other project the label grants nothing: the manager never checks for it there.

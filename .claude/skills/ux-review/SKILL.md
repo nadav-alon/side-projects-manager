@@ -68,7 +68,9 @@ Judge against this rubric, and nothing else:
   acknowledged.
 - **Flow friction**: steps that could be fewer, dead ends, information asked for twice.
 - **Copy**: wording that is unclear, inconsistent, or wrong in tone.
-- **Visual consistency**: colours, spacing and type that stray from the theme tokens.
+- **Visual consistency**: the same element looking different from one screen to the next.
+  Whether the look conforms to Material 3, its colour roles, type scale and spacing, is
+  `design-review`'s, not this one's: not a finding here.
 
 A functional bug — something that is broken rather than awkward — is not a finding. File it as a
 `suggestion` discovery instead: it is work the ticket doesn't cover, and it rides alongside the
