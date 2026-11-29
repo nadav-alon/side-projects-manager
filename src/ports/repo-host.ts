@@ -938,6 +938,15 @@ export interface RepoHost {
    */
   readPullRequestHead(pullRequest: PullRequestUrl): Promise<CommitSha>;
   /**
+   * The first commit of `repo`'s default branch — the root its history grows
+   * from, read from the host rather than a checkout.
+   *
+   * What the UI changes gatherer (`ui-changes.ts`) takes as the base for a
+   * project that has never had a review of a kind: every UI file it ever
+   * wrote is a change since.
+   */
+  readFirstCommit(repo: RepoSlug): Promise<CommitSha>;
+  /**
    * Lists `repo`'s pull requests of any state — open, merged or closed
    * without merging — up to {@link CLOSING_PULL_REQUEST_LIMIT}, newest first:
    * each one's state, its own branch, and the issues its body closes.

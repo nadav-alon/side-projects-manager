@@ -629,6 +629,21 @@ export class FakeRepoHost implements RepoHost {
     return this.pullRequestHead(pullRequest);
   }
 
+  readonly #firstCommits = new Map<RepoSlug, CommitSha>();
+
+  /** Sets what `readFirstCommit` answers for `repo`. */
+  setFirstCommit(repo: RepoSlug, sha: CommitSha): void {
+    this.#firstCommits.set(repo, sha);
+  }
+
+  async readFirstCommit(repo: RepoSlug): Promise<CommitSha> {
+    const sha = this.#firstCommits.get(repo);
+    if (sha === undefined) {
+      throw new Error(`FakeRepoHost: no first commit set for ${repo}.`);
+    }
+    return sha;
+  }
+
   readonly #closingPullRequests = new Map<RepoSlug, ClosingPullRequest[]>();
 
   /**

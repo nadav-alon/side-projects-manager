@@ -9,6 +9,7 @@ import {
   issueNumber,
   MergeabilityUnknown,
   pullRequestUrl,
+  commitSha,
   repoSlug,
   REVIEWED_LABEL,
   type MergeStatus,
@@ -329,5 +330,16 @@ describe("FakeRepoHost readChecksPending", () => {
 
     host.checksPending = () => true;
     assert.equal(await host.readChecksPending(PULL_REQUEST, FakeRepoHost.HEAD), true);
+  });
+});
+
+describe("FakeRepoHost.readFirstCommit", () => {
+  it("answers the commit set for the repo, and throws for one never set", async () => {
+    const host = new FakeRepoHost();
+    const sha = commitSha("1111111111111111111111111111111111111111");
+    host.setFirstCommit(repoSlug("nadav-alon/pilot"), sha);
+
+    assert.equal(await host.readFirstCommit(repoSlug("nadav-alon/pilot")), sha);
+    await assert.rejects(host.readFirstCommit(repoSlug("nadav-alon/other")), /no first commit/);
   });
 });

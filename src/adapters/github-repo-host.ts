@@ -828,6 +828,26 @@ export function githubRepoHost(
       return commitSha(stdout.trim());
     },
 
+    async readFirstCommit(repo: RepoSlug): Promise<CommitSha> {
+      // One commit to a page, so the `last` page the `Link` header names is
+      // the oldest commit. A repo with a single commit has no `Link` header,
+      // and its only page is the first.
+      const { stdout } = await run("gh", [
+        "api",
+        "--include",
+        `repos/${repo}/commits?per_page=1`,
+      ]);
+      const last = /<[^>]*[?&]page=(\d+)[^>]*>;\s*rel="last"/i.exec(stdout)?.[1];
+      if (last === undefined) {
+        return commitShaOfListing(stdout, repo);
+      }
+      const { stdout: oldest } = await run("gh", [
+        "api",
+        `repos/${repo}/commits?per_page=1&page=${last}`,
+      ]);
+      return commitShaOfListing(oldest, repo);
+    },
+
     async readPullRequestPaths(pullRequest: PullRequestUrl): Promise<string[]> {
       const listed = await listPullRequestFiles(pullRequest);
       return listed.flatMap(({ path, previous }) => (previous === undefined ? [path] : [previous, path]));
@@ -2150,4 +2170,19 @@ function stderrOf(error: unknown): string {
   return typeof error === "object" && error !== null && "stderr" in error
     ? String(error.stderr)
     : "";
+}
+
+/**
+ * The sha of the one commit a `repos/<repo>/commits?per_page=1` answer lists,
+ * whether or not response headers precede its JSON.
+ */
+function commitShaOfListing(stdout: string, repo: RepoSlug): CommitSha {
+  const body = stdout.slice(stdout.indexOf("["));
+  const listed: unknown = jsonIn(body, `commits of ${repo}`);
+  const first: unknown = Array.isArray(listed) ? listed[0] : undefined;
+  const sha = objectAt(first, `first commit of ${repo}`).sha;
+  if (typeof sha !== "string") {
+    throw new Error(`commits of ${repo}: the commit has no sha.`);
+  }
+  return commitSha(sha);
 }

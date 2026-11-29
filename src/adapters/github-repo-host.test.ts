@@ -3224,3 +3224,32 @@ describe("githubRepoHost.hasNpmScript", () => {
     await assert.rejects(githubRepoHost().hasNpmScript(PILOT, "ux"));
   });
 });
+
+describe("reading a repo's first commit", () => {
+  const FIRST = "1111111111111111111111111111111111111111";
+  const LATEST = "2222222222222222222222222222222222222222";
+
+  it("reads the last page of a one-commit-a-page listing", async (t) => {
+    const gh = await recordingGh(
+      t,
+      [
+        `case "$*" in`,
+        `  *page=9*) echo '[{"sha":"${FIRST}"}]' ;;`,
+        `  *) printf 'HTTP/2.0 200 OK\\nLink: <https://api.github.com/repositories/1/commits?per_page=1&page=2>; rel="next", <https://api.github.com/repositories/1/commits?per_page=1&page=9>; rel="last"\\n\\n[{"sha":"${LATEST}"}]\\n' ;;`,
+        `esac`,
+      ].join("\n"),
+    );
+
+    assert.equal(await githubRepoHost().readFirstCommit(PILOT), FIRST);
+    assert.equal((await gh.calls()).length, 2);
+  });
+
+  it("reads the only commit of a repo with a single page", async (t) => {
+    await recordingGh(
+      t,
+      `printf 'HTTP/2.0 200 OK\\nContent-Type: application/json\\n\\n[{"sha":"${FIRST}"}]\\n'`,
+    );
+
+    assert.equal(await githubRepoHost().readFirstCommit(PILOT), FIRST);
+  });
+});
