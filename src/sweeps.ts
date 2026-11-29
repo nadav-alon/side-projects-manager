@@ -9,9 +9,20 @@ import { uxScriptSweep } from "./ux-script-sweep.ts";
 import { uniformSyncSweep, type UniformSyncSweepOutcome } from "./uniform-sync-sweep.ts";
 
 /** What a sweep contributes to the summary's facts: nothing, or the fields it owns. */
-export type SweepReport = Partial<
-  Pick<SummaryFacts, "uniformSyncSweeps" | "packageBumpSweeps" | "failingWorkflows">
+export type SweepFacts = Pick<
+  SummaryFacts,
+  "uniformSyncSweeps" | "packageBumpSweeps" | "failingWorkflows"
 >;
+export type SweepReport = Partial<SweepFacts>;
+
+/** Every field the sweeps own, whole: what a sweep did not report is none. */
+export function sweepFacts(report: SweepReport): SweepFacts {
+  return {
+    uniformSyncSweeps: report.uniformSyncSweeps ?? [],
+    packageBumpSweeps: report.packageBumpSweeps ?? [],
+    failingWorkflows: report.failingWorkflows ?? [],
+  };
+}
 
 /** What a sweep runs over: the invocation's ports and its live view of the state document. */
 export interface SweepContext {
@@ -26,21 +37,25 @@ export interface Sweep {
 }
 
 /**
- * The invocation's once-per-invocation sweeps, in the order they run. Each
- * is ahead of selection, so what a sweep files is a ticket this very
- * invocation can pick. Adding a sweep is one entry here.
+ * The invocation's once-per-invocation sweeps, in the order they run, all
+ * ahead of the first iteration. A sweep that adds nothing to the summary is
+ * one entry here; one that adds a fact also names its field in `SweepFacts`
+ * and `sweepFacts`.
  */
 export const SWEEPS: readonly Sweep[] = [
   {
-    name: "uniform sync",
+    // A registered project's uniform files are either stale or they are not,
+    // regardless of which ticket, if any, this invocation goes on to select.
+    name: "uniform sync sweep",
     run: async ({ ports }) => ({ uniformSyncSweeps: await uniformSyncSweepAll(ports) }),
   },
   {
-    name: "package bump",
+    name: "package bump sweep",
     run: async ({ ports }) => ({ packageBumpSweeps: await packageBumpSweepAll(ports) }),
   },
   {
-    name: "ux script",
+    // Before selection, so the ticket it files is one this very invocation can pick.
+    name: "ux-script sweep",
     run: async ({ ports }) => {
       await uxScriptSweepAll(ports);
       return {};
@@ -51,6 +66,8 @@ export const SWEEPS: readonly Sweep[] = [
     run: async ({ ports }) => ({ failingWorkflows: await failingWorkflowsAll(ports) }),
   },
   {
+    // Pruned on the same once-per-invocation footing: a closed ticket's grant
+    // record says nothing about which ticket is selected next.
     name: "grant",
     run: async ({ ports, state }) => {
       await grantSweep(ports.tracker, state);
@@ -58,6 +75,8 @@ export const SWEEPS: readonly Sweep[] = [
     },
   },
   {
+    // The same footing: whether a ticket still waits on the developer says
+    // nothing about which ticket is selected next.
     name: "recorded discovery",
     run: async ({ ports }) => {
       await recordedDiscoverySweep(ports.tracker, ports.store);

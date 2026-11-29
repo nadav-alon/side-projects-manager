@@ -189,7 +189,7 @@ import type { ConflictSweepOutcome } from "./conflict-sweep.ts";
 import type { SpecReviewSweepOutcome } from "./spec-review-sweep.ts";
 import { postFailingCheckThreads } from "./failing-check-threads.ts";
 import { settledChecks } from "./settled-checks.ts";
-import { SWEEPS, runSweeps, type SweepReport } from "./sweeps.ts";
+import { SWEEPS, runSweeps, sweepFacts, type SweepReport } from "./sweeps.ts";
 import { SANDBOX_DIRECTORY } from "./sandbox-directory.ts";
 
 /**
@@ -414,9 +414,8 @@ export async function morningLoop(
     // run recorded between two consultations is exactly what the next one
     // counts.
     const gate = invocationBudgetGate(ports, state.projectStates());
-    // Run once, ahead of the first iteration: a registered project's uniform
-    // files are either stale or they are not, regardless of which ticket, if
-    // any, this invocation goes on to select.
+    // Run once, ahead of the first iteration; why each sweep sits where it
+    // does is on its entry in `SWEEPS`.
     await runSweeps(SWEEPS, { ports, state }, sweepReport);
     // Keyed by each iteration's own completion, so the tickets an in-progress
     // consultation names are exactly the ones still running when it asks —
@@ -657,12 +656,10 @@ export async function morningLoop(
     invocationFailure,
     conflictSweeps: sweepOutcomes,
     specReviewSweeps: specReviewSweepOutcomes,
-    uniformSyncSweeps: sweepReport.uniformSyncSweeps ?? [],
-    packageBumpSweeps: sweepReport.packageBumpSweeps ?? [],
+    ...sweepFacts(sweepReport),
     settledMerges,
     settledReadies,
     freedFromDeadInvocation: freedTickets,
-    failingWorkflows: sweepReport.failingWorkflows ?? [],
     selfUpdateFailure,
   };
 

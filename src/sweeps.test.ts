@@ -46,7 +46,14 @@ describe("SWEEPS", () => {
   it("lists the once-per-invocation sweeps in their running order", () => {
     assert.deepEqual(
       SWEEPS.map((sweep) => sweep.name),
-      ["uniform sync", "package bump", "ux script", "failing workflows", "grant", "recorded discovery"],
+      [
+        "uniform sync sweep",
+        "package bump sweep",
+        "ux-script sweep",
+        "failing workflows",
+        "grant",
+        "recorded discovery",
+      ],
     );
   });
 });
