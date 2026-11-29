@@ -196,8 +196,55 @@ export function inFlight(opened: OpenInvocation, journal: Journal): boolean {
 }
 
 /**
- * How many records the journal keeps. Trimmed to this many, oldest dropped
- * first, every time it is written — a record is a few dozen bytes, so being
- * generous here costs nothing but keeps the document from growing forever.
+ * How many records that worked, failed, never reported or are still open the
+ * journal keeps. Trimmed oldest first, every time the journal is written — a
+ * record is a few dozen bytes, so being generous here costs nothing but keeps
+ * the document from growing forever.
  */
 export const JOURNAL_LIMIT = 50;
+
+/**
+ * How many closed `dry-queue` or `stood-down` records the journal keeps
+ * beside them. They are the bulk of a quiet day, so they get a limit of their
+ * own rather than pushing the records that did something out of the journal.
+ */
+export const QUIET_JOURNAL_LIMIT = 50;
+
+function isQuietClosed(record: InvocationRecord): boolean {
+  return (
+    isClosedInvocation(record) &&
+    (record.outcome === "dry-queue" || record.outcome === "stood-down")
+  );
+}
+
+/**
+ * `records` trimmed to what the journal keeps, oldest first: the last
+ * `JOURNAL_LIMIT` records that are open or closed with any outcome but
+ * `dry-queue` and `stood-down`, and the last `QUIET_JOURNAL_LIMIT` of those
+ * two. Should an open record fall past the first limit, no quiet record is
+ * kept at all: an open record is never trimmed ahead of a closed quiet one.
+ * Order is kept. Shared by every store implementation, so none redecides it.
+ */
+export function trimJournal(
+  records: readonly InvocationRecord[],
+): InvocationRecord[] {
+  let quiet = 0;
+  let busy = 0;
+  let openTrimmed = false;
+  const keepBusy = new Set<InvocationRecord>();
+  const keepQuiet = new Set<InvocationRecord>();
+  for (let i = records.length - 1; i >= 0; i--) {
+    const record = records[i]!;
+    if (isQuietClosed(record)) {
+      if (++quiet <= QUIET_JOURNAL_LIMIT) keepQuiet.add(record);
+    } else if (++busy <= JOURNAL_LIMIT) {
+      keepBusy.add(record);
+    } else if (!isClosedInvocation(record)) {
+      openTrimmed = true;
+    }
+  }
+  return records.filter(
+    (record) =>
+      keepBusy.has(record) || (!openTrimmed && keepQuiet.has(record)),
+  );
+}

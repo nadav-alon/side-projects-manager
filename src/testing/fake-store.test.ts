@@ -262,3 +262,28 @@ describe("FakeStore journal", () => {
     );
   });
 });
+
+describe("FakeStore journal trimming", () => {
+  it("trims as trimJournal does: dry-queue records do not push out records that worked", async () => {
+    const store = new FakeStore();
+    const process = processId(1);
+    const run = async (n: number, outcome: "dry-queue" | "work-selected") => {
+      const opened = await store.openInvocation({
+        openedAt: new Date(Date.UTC(2026, 0, 1) + n * 60_000),
+        process,
+      });
+      await store.closeInvocation(opened, {
+        closedAt: new Date(opened.openedAt.getTime() + 1000),
+        outcome,
+        projects: [],
+        freed: [],
+      });
+    };
+    await run(0, "work-selected");
+    for (let n = 1; n <= 120; n++) await run(n, "dry-queue");
+
+    const { records } = await store.loadJournal();
+    assert.equal(records[0]?.outcome, "work-selected");
+    assert.equal(records.length, 51);
+  });
+});
