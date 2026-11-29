@@ -4,10 +4,22 @@ import { describe, it } from "node:test";
 import { commitSha, issueNumber, repoSlug } from "./ports/index.ts";
 import { FakeIssueTracker } from "./testing/fake-issue-tracker.ts";
 import { FakeRepoHost } from "./testing/fake-repo-host.ts";
-import { gatherUiChanges } from "./ui-changes.ts";
+import { gatherUiChanges, type UiChanges } from "./ui-changes.ts";
+import type { UiReviewKind } from "./ports/index.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
 const FIRST = commitSha("1111111111111111111111111111111111111111");
+
+/** The gather where no review is open, narrowed to the changes it found. */
+async function changes(
+  tracker: FakeIssueTracker,
+  repoHost: FakeRepoHost,
+  kind: UiReviewKind,
+): Promise<UiChanges> {
+  const gathered = await gatherUiChanges({ tracker, repoHost }, PILOT, kind);
+  assert.equal(gathered.outcome, "changes");
+  return gathered;
+}
 
 describe("gatherUiChanges", () => {
   it("counts from the repo's first commit when no review of the kind closed", async () => {
@@ -26,6 +38,7 @@ describe("gatherUiChanges", () => {
     });
 
     assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review"), {
+      outcome: "changes",
       base: FIRST,
       files: [
         { path: "src/app.tsx", patch: "a" },
@@ -52,6 +65,7 @@ describe("gatherUiChanges", () => {
     repoHost.setComparison(PILOT, atLatest, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
 
     assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review"), {
+      outcome: "changes",
       base: atLatest,
       files: [{ path: "a.tsx", patch: "x" }],
       tooBig: false,
@@ -66,7 +80,7 @@ describe("gatherUiChanges", () => {
     repoHost.setFirstCommit(PILOT, FIRST);
     repoHost.addDefaultBranchCommit(PILOT, new Date("2026-11-03T00:00:00Z"), commitSha("3333333333333333333333333333333333333333"));
 
-    assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review")).base, FIRST);
+    assert.equal((await changes(tracker, repoHost, "ux-review")).base, FIRST);
   });
 
   it("reports a UI file without a patch as too big, still listing it", async () => {
@@ -79,6 +93,7 @@ describe("gatherUiChanges", () => {
     });
 
     assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "design-review"), {
+      outcome: "changes",
       base: FIRST,
       files: [{ path: "a.tsx", patch: "x" }, { path: "huge.css" }],
       tooBig: true,
@@ -91,7 +106,7 @@ describe("gatherUiChanges", () => {
     repoHost.setFirstCommit(PILOT, FIRST);
     repoHost.setComparison(PILOT, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: true });
 
-    assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review")).tooBig, true);
+    assert.equal((await changes(tracker, repoHost, "ux-review")).tooBig, true);
   });
 
   it("does not count a non-UI file without a patch as too big", async () => {
@@ -100,6 +115,29 @@ describe("gatherUiChanges", () => {
     repoHost.setFirstCommit(PILOT, FIRST);
     repoHost.setComparison(PILOT, FIRST, { files: [{ path: "logo.png" }], cutOff: false });
 
-    assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review")).tooBig, false);
+    assert.equal((await changes(tracker, repoHost, "ux-review")).tooBig, false);
+  });
+
+  it("reports an open review of the kind, so no offer is made", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const open = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Open" });
+    const closed = tracker.addUxReviewTicket(PILOT, { number: issueNumber(2), title: "Closed" });
+    tracker.closeOutOfBand(closed, new Date("2026-11-03T00:00:00Z"));
+    repoHost.setFirstCommit(PILOT, FIRST);
+
+    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review"), {
+      outcome: "open-review",
+      review: { ...open, uxReview: true },
+    });
+  });
+
+  it("is not held up by an open review of the other kind", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    tracker.addDesignReviewTicket(PILOT, { number: issueNumber(1), title: "Open design" });
+    repoHost.setFirstCommit(PILOT, FIRST);
+
+    assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review")).outcome, "changes");
   });
 });

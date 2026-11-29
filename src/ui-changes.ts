@@ -3,6 +3,7 @@ import type {
   IssueTracker,
   RepoHost,
   RepoSlug,
+  Ticket,
   UiReviewKind,
 } from "./ports/index.ts";
 
@@ -27,6 +28,7 @@ export interface UiFile {
  * them.
  */
 export interface UiChanges {
+  outcome: "changes";
   base: CommitSha;
   files: UiFile[];
   /**
@@ -35,6 +37,15 @@ export interface UiChanges {
    * files that came are all still listed.
    */
   tooBig: boolean;
+}
+
+/**
+ * A review of the kind is open, so the project is not offered another: there
+ * is nothing to count the changes since until it closes.
+ */
+export interface OpenReview {
+  outcome: "open-review";
+  review: Ticket;
 }
 
 /**
@@ -49,8 +60,12 @@ export async function gatherUiChanges(
   ports: UiChangesPorts,
   repo: RepoSlug,
   kind: UiReviewKind,
-): Promise<UiChanges> {
+): Promise<UiChanges | OpenReview> {
   const reviews = await ports.tracker.listReviews(repo, kind);
+  const open = reviews.find(({ closedAt }) => closedAt === undefined);
+  if (open !== undefined) {
+    return { outcome: "open-review", review: open.ticket };
+  }
   const lastClosedAt = reviews
     .flatMap(({ closedAt }) => (closedAt === undefined ? [] : [closedAt]))
     .sort((a, b) => b.getTime() - a.getTime())[0];
@@ -59,5 +74,5 @@ export async function gatherUiChanges(
     (await ports.repoHost.readFirstCommit(repo));
   const { files, cutOff } = await ports.repoHost.compareFilesSince(repo, base);
   const uiFiles = files.filter(({ path }) => UI_EXTENSIONS.some((extension) => path.endsWith(extension)));
-  return { base, files: uiFiles, tooBig: cutOff || uiFiles.some(({ patch }) => patch === undefined) };
+  return { outcome: "changes", base, files: uiFiles, tooBig: cutOff || uiFiles.some(({ patch }) => patch === undefined) };
 }
