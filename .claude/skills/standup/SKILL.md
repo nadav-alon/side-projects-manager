@@ -11,7 +11,7 @@ For every repo in `registry.json`:
 
 - Open pull requests: draft or ready, `mergeable`, labels.
 - Open issues with labels.
-- Blockers of every `ready-for-agent` ticket the last `Passed over` line of `trigger.log` names:
+- Blockers of every `ready-for-agent` ticket the last `Passed over` line of `trigger.log` names (straight after a rotation the line may be only in `trigger.log.1`, so look there when the live log has none):
 
   ```sh
   gh api graphql -f query='{repository(owner:"O",name:"R"){issue(number:N){blockedBy(first:10){nodes{number state repository{name}}}}}}'

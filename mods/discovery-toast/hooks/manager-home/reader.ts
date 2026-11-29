@@ -121,6 +121,12 @@ const OUTPUT_WEIGHT = 5
 /** How many lines of the trigger log `recentTriggerLog` returns unless told otherwise. */
 export const DEFAULT_TRIGGER_LOG_LINES = 20
 
+/** How many rotated files (`trigger.log.1` newest) the trigger rotation keeps; scripts/self-update.sh keeps the same number. */
+const ROTATED_TRIGGER_LOGS = 3
+
+/** The live trigger log's name under the manager home; its rotated files are this with `.1`, `.2` ... appended. */
+const TRIGGER_LOG = 'trigger.log'
+
 export interface ManagerHomeReader {
   /** The newest journal record with no `closedAt`, or `undefined` when none is open or the journal is unreadable. */
   inFlightInvocation(): Promise<InFlightInvocation | undefined>
@@ -130,7 +136,7 @@ export interface ManagerHomeReader {
    * a mod cannot tell that from a home it cannot see, and should stay blank.
    */
   fiveHourUsage(now: Date): Promise<FiveHourUsage | undefined>
-  /** The last `limit` non-empty lines of the trigger log, oldest first; `undefined` when there is no log. */
+  /** The last `limit` non-empty lines of the trigger log, oldest first, reaching into the rotated files when the live log is short; `undefined` when there is no log. */
   recentTriggerLog(limit?: number): Promise<string[] | undefined>
   /**
    * The discovery files of the runs with a discoveries directory open, as `<run directory>/<file>`,
@@ -212,9 +218,14 @@ export function managerHomeReader(fs: HomeFs, home: string, sessionLogs?: string
     },
 
     async recentTriggerLog(limit = DEFAULT_TRIGGER_LOG_LINES) {
-      const text = await attempt(() => fs.read(at('trigger.log')))
+      const text = await attempt(() => fs.read(at(TRIGGER_LOG)))
       if (text === undefined) return undefined
-      const lines = text.split('\n').filter(line => line.trim() !== '')
+      const lines = nonEmptyLines(text)
+      // Straight after a rotation the live log is nearly empty; the newest rotated files make up the rest.
+      for (let generation = 1; generation <= ROTATED_TRIGGER_LOGS && lines.length < limit; generation++) {
+        const rotatedText = await attempt(() => fs.read(at(`${TRIGGER_LOG}.${generation}`)))
+        if (rotatedText !== undefined) lines.unshift(...nonEmptyLines(rotatedText))
+      }
       return limit > 0 ? lines.slice(-limit) : []
     },
 
@@ -470,6 +481,10 @@ async function attempt<T>(read: () => Promise<T>): Promise<T | undefined> {
   } catch {
     return undefined
   }
+}
+
+function nonEmptyLines(text: string): string[] {
+  return text.split('\n').filter(line => line.trim() !== '')
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

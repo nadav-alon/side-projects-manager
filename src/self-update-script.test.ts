@@ -93,3 +93,60 @@ describe("scripts/self-update.sh", () => {
     }
   });
 });
+
+describe("scripts/self-update.sh rotating trigger.log", () => {
+  /** The cron line's shape: the shell opens the log by name before the script runs. */
+  function fire(checkout: string, maxBytes: number): void {
+    spawnSync("bash", ["-c", `"${SCRIPT}" "${checkout}" >> "${checkout}/trigger.log" 2>&1`], {
+      env: { ...GIT_ENV, SIDE_PROJECTS_MANAGER_HOME: checkout, SIDE_PROJECTS_MANAGER_LOG_MAX_BYTES: String(maxBytes) },
+    });
+  }
+
+  it("renames a log past the threshold, keeps at most three old files, and keeps the firing's own output in the fresh one", async () => {
+    const { checkout, cleanup } = await conflictedCheckout();
+    try {
+      const log = path.join(checkout, "trigger.log");
+      await writeFile(log, "small\n");
+      fire(checkout, 100);
+      assert.ok(!(await readdir(checkout)).includes("trigger.log.1"), "under the threshold nothing rotates");
+
+      for (const generation of ["a", "b", "c", "d"]) {
+        await writeFile(log, `${generation}${"x".repeat(200)}\n`);
+        fire(checkout, 100);
+      }
+      const files = (await readdir(checkout)).filter((name) => name.startsWith("trigger.log")).sort();
+      assert.deepEqual(files, ["trigger.log", "trigger.log.1", "trigger.log.2", "trigger.log.3"]);
+      assert.match(await readFile(`${log}.1`, "utf8"), /^dx/);
+      assert.match(await readFile(`${log}.3`, "utf8"), /^bx/);
+      // The failed pull's reason, written by the rotating firing itself, is in the fresh log.
+      assert.match(await readFile(log, "utf8"), /registry\.json/);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("leaves the log alone while a live invocation holds the lease, and rotates once the holder is gone", async () => {
+    const { checkout, cleanup } = await conflictedCheckout();
+    try {
+      const log = path.join(checkout, "trigger.log");
+      await writeFile(log, `${"x".repeat(200)}\n`);
+      await writeFile(path.join(checkout, "invocation.lease"), String(process.pid));
+      fire(checkout, 100);
+      assert.ok(!(await readdir(checkout)).includes("trigger.log.1"), "a live holder's log is not renamed under it");
+
+      await writeFile(path.join(checkout, "invocation.lease"), "2147483646");
+      fire(checkout, 100);
+      assert.ok((await readdir(checkout)).includes("trigger.log.1"), "a dead holder's lease does not block rotation");
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("keeps as many old files as the readers reach into", async () => {
+    const script = await readFile(SCRIPT, "utf8");
+    const reader = await readFile(path.resolve(import.meta.dirname, "../mods/manager-home/reader.ts"), "utf8");
+    const kept = /^\s*keep=(\d+)$/m.exec(script)?.[1];
+    const reached = /ROTATED_TRIGGER_LOGS = (\d+)/.exec(reader)?.[1];
+    assert.ok(kept !== undefined && kept === reached, `script keeps ${kept}, reader reaches ${reached}`);
+  });
+});

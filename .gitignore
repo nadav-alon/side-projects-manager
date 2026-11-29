@@ -6,6 +6,7 @@ dist/
 /self-update-failure.txt
 /self-update-failure.announced
 /trigger.log
+/trigger.log.*
 /summary-*.txt
 /transcripts/
 /state.json
