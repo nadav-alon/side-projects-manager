@@ -57,7 +57,7 @@ export async function gatherUiChanges(
   const base =
     (lastClosedAt && (await ports.repoHost.readDefaultBranchCommitAt(repo, lastClosedAt))) ??
     (await ports.repoHost.readFirstCommit(repo));
-  const { files } = await ports.repoHost.compareFilesSince(repo, base);
+  const { files, cutOff } = await ports.repoHost.compareFilesSince(repo, base);
   const uiFiles = files.filter(({ path }) => UI_EXTENSIONS.some((extension) => path.endsWith(extension)));
-  return { base, files: uiFiles, tooBig: false };
+  return { base, files: uiFiles, tooBig: cutOff || uiFiles.some(({ patch }) => patch === undefined) };
 }

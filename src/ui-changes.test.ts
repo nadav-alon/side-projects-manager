@@ -68,4 +68,38 @@ describe("gatherUiChanges", () => {
 
     assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review")).base, FIRST);
   });
+
+  it("reports a UI file without a patch as too big, still listing it", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [{ path: "a.tsx", patch: "x" }, { path: "huge.css" }],
+      cutOff: false,
+    });
+
+    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "design-review"), {
+      base: FIRST,
+      files: [{ path: "a.tsx", patch: "x" }, { path: "huge.css" }],
+      tooBig: true,
+    });
+  });
+
+  it("reports a comparison cut off at the host's limit as too big", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: true });
+
+    assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review")).tooBig, true);
+  });
+
+  it("does not count a non-UI file without a patch as too big", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [{ path: "logo.png" }], cutOff: false });
+
+    assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review")).tooBig, false);
+  });
 });
