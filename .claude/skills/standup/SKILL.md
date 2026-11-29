@@ -26,7 +26,9 @@ For every repo in `registry.json`:
 
   The SHA the first command prints is `<base>`. Page the compare until a page returns fewer than 100 files. A file without a `patch`, or a compare that reaches 300 files, is too big to summarise: offer the review anyway, naming the file or the cut-off.
 
-  Read the patches and summarise which screens changed, one summary per kind from that kind's own diff, so the design offer never reuses the UX offer's. No UI file in the diff means no change to offer a review for.
+  The same compare decides a household-ui bump: read the `package.json` patch for the project's `github:nadav-alon/household-ui#v…` pin. A pin whose tag differs between `<base>` and `<default>`, whatever the release (patch included), counts as a UI change for this kind, since the kit's theme and components restyle the app without touching a UI file. Note the old and new tag; a pin added or removed counts the same, naming the tag it has on one side only.
+
+  Read the patches and summarise which screens changed, one summary per kind from that kind's own diff, so the design offer never reuses the UX offer's. A bump with no UI file in the diff is summarised from the kit's release notes between the two tags, or reported as a bump with its screens unknown. No UI file and no household-ui pin change in the diff means no change to offer a review for.
 
 - Latest `journal.json` records and the `trigger.log` tail: what the loop last worked, and whether it is idling on a dry queue.
 - The newest loop summary issue in the manager repo: its **Waiting on you** and **Discoveries** sections.
@@ -45,7 +47,7 @@ Three buckets, each item a link-worthy `repo#n` with the one fact that makes it 
 
 Rounds of `AskUserQuestion`, up to four questions each, ordered by how much each answer unblocks. Every option is a concrete action with the recommended one first, marked `(Rec)`. Covers `needs-triage`, `ready-for-human` that an agent could take, discovery questions, duplicates, and housekeeping (closing read summaries). `needs-grilling` issues get offered to the `grilling` skill instead: they are trees, not one question.
 
-For each `ui: true` project with any UI-file change since its last UX review, offer a UX review: show the diff of the UI files and your summary of which screens changed, and let the developer decide. Offer a design review the same way, from the diff since its last design review; the two are separate offers, each answered on its own. A question carrying both is `multiSelect` (UX review / design review, none ticked = neither); otherwise ask one question per kind. Only a UI-file change triggers an offer, so a project with none gets none. Offer no UX review while a `ux-review` ticket is open, and no design review while a `design-review` ticket is open.
+For each `ui: true` project with any UI-file or household-ui pin change since its last UX review, offer a UX review: show the diff of the UI files, the pin's old and new tag when it changed, and your summary of which screens changed, and let the developer decide. Offer a design review the same way, from the diff since its last design review; the two are separate offers, each answered on its own. A question carrying both is `multiSelect` (UX review / design review, none ticked = neither); otherwise ask one question per kind. Only a UI-file change or a household-ui pin change triggers an offer, so a project with neither gets none. Offer no UX review while a `ux-review` ticket is open, and no design review while a `design-review` ticket is open.
 
 Before asking, read the whole issue and verify its premise is still live. A ticket may already record its decision (a `## Decision` section), or the release it waits on may already exist; then the question dissolves into an action and is never asked.
 
