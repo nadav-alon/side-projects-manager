@@ -2,6 +2,7 @@ import {
   DESIGN_REVIEW_LABEL,
   ENHANCEMENT_LABEL,
   LIVE_WRITE_LABEL,
+  NEEDS_INFO_LABEL,
   NEEDS_TRIAGE_LABEL,
   READY_DISCOVERY_LABEL,
   READY_FOR_AGENT_LABEL,
@@ -29,7 +30,7 @@ export interface ProjectLabel {
  */
 export const LABEL_DESCRIPTIONS = {
   [NEEDS_TRIAGE_LABEL]: "Maintainer needs to evaluate this issue",
-  "needs-info": "Waiting on reporter for more information",
+  [NEEDS_INFO_LABEL]: "Waiting on reporter for more information",
   [READY_FOR_AGENT_LABEL]: "Fully specified, ready for an AFK agent",
   [READY_FOR_HUMAN_LABEL]: "Requires human implementation",
   wontfix: "Will not be actioned",

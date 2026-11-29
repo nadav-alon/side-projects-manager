@@ -2,7 +2,7 @@ import { isIssueNumber, type IssueNumber } from "./issue-number.ts";
 import { isModelName, type ModelName } from "./model-name.ts";
 import { isReleaseTag, type ReleaseTag } from "./release-tag.ts";
 import { pullRequestNumber, type PullRequestUrl } from "./pull-request-url.ts";
-import { isRepoSlug, type RepoSlug } from "./repo-slug.ts";
+import { isRepoSlug, sameRepo, type RepoSlug } from "./repo-slug.ts";
 import { isSize, largerSize, type Size } from "./size.ts";
 import {
   type GrantLabel,
@@ -22,7 +22,7 @@ export { LIVE_WRITE_LABEL, TURBOABLE_LABEL };
  * matches label names. What `carriesReadyForAgent` and `carriesSupertaskLabel`
  * both check, so the case rule is said once.
  */
-function carriesLabel(labels: Iterable<string>, name: string): boolean {
+export function carriesLabel(labels: Iterable<string>, name: string): boolean {
   for (const label of labels) {
     if (label.toLowerCase() === name) {
       return true;
@@ -64,6 +64,12 @@ export type HandBackOutcome = "handed-back" | "already-closed";
  * decides whether it ever becomes ready-for-agent.
  */
 export const NEEDS_TRIAGE_LABEL = "needs-triage";
+
+/**
+ * The triage label that waits on the reporter, as `docs/agents/triage-labels.md`
+ * spells it. The one place the literal lives.
+ */
+export const NEEDS_INFO_LABEL = "needs-info";
 
 /**
  * The label a freshly discovered ticket is born with, beside
@@ -690,6 +696,19 @@ export interface OpenIssue {
   labels: readonly string[];
   openBlockers: readonly IssueReference[];
   openBlockerNumbers: readonly IssueNumber[];
+}
+
+/**
+ * The numbers of the blockers in `repo` among `openBlockers`: how an adapter
+ * fills `OpenIssue.openBlockerNumbers`, so it cannot drift from `openBlockers`.
+ */
+export function openBlockerNumbersIn(
+  repo: RepoSlug,
+  openBlockers: readonly IssueReference[],
+): IssueNumber[] {
+  return openBlockers
+    .filter((blocker) => sameRepo(blocker.repo, repo))
+    .map((blocker) => blocker.number);
 }
 
 /**

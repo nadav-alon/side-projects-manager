@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 
 import { issueNumber, pullRequestLabel, pullRequestUrl, repoSlug } from "./ports/index.ts";
 import { FakeIssueTracker } from "./testing/fake-issue-tracker.ts";
@@ -92,5 +92,33 @@ describe("gatherWaitingList", () => {
         },
       ],
     );
+  });
+
+  it("says when a project's open issues were read only in part", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    tracker.truncateBacklog(PILOT);
+
+    const waiting = await gatherWaitingList({ tracker, repoHost }, [PILOT, ATLAS]);
+
+    assert.deepEqual(waiting.map(({ truncated }) => truncated), [true, false]);
+  });
+
+  it("leaves out a project whose gather fails, and carries on with the rest", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.mergeStatus = () => {
+      throw new Error("refused");
+    };
+    repoHost.setOpenPullRequests(PILOT, [
+      { url: pullRequestUrl("https://github.com/nadav-alon/pilot/pull/3"), labels: [] },
+    ]);
+    const warn = mock.method(console, "warn", () => {});
+
+    const waiting = await gatherWaitingList({ tracker, repoHost }, [PILOT, ATLAS]);
+
+    assert.deepEqual(waiting.map(({ repo }) => repo), [ATLAS]);
+    assert.equal(warn.mock.callCount(), 1);
+    warn.mock.restore();
   });
 });

@@ -57,6 +57,7 @@ import {
   reviewTitle,
   applyReviewTitle,
   applyReviewBody,
+  openBlockerNumbersIn,
   sameRepo,
   sizeLabelOf,
   specReviewTitle,
@@ -129,9 +130,10 @@ export function ghIssueTracker(
             (blocker) => blocker.state === "OPEN",
           );
           const openBlockers = stillBlocking.length;
-          const openBlockerNumbers = stillBlocking
-            .filter((blocker) => isInRepo(blocker.url, repo))
-            .map((blocker) => blocker.number);
+          const namedBlockers = stillBlocking.map((blocker) => ({
+            repo: repoOfUrl(blocker.url),
+            number: blocker.number,
+          }));
           return {
             ticket: {
               repo,
@@ -141,11 +143,8 @@ export function ghIssueTracker(
             },
             eligible: carriesReadyForAgent(labels),
             labels,
-            openBlockers: stillBlocking.map((blocker) => ({
-              repo: repoOfUrl(blocker.url),
-              number: blocker.number,
-            })),
-            openBlockerNumbers,
+            openBlockers: namedBlockers,
+            openBlockerNumbers: openBlockerNumbersIn(repo, namedBlockers),
             ...(parent !== null &&
               isInRepo(parent.url, repo) && { parent: parent.number }),
           };
@@ -1124,8 +1123,13 @@ function priorityLabelIn(labels: string[]): TicketPriority | undefined {
  * matched without regard to case, as GitHub matches them.
  */
 function isInRepo(url: string, repo: RepoSlug): boolean {
+  return sameRepo(repoPathOf(url), repo);
+}
+
+/** The `owner/name` the issue URL `url` names, as the one parse both repo readers share. */
+function repoPathOf(url: string): string {
   const [owner, name] = parseUrlPath(url) ?? [];
-  return sameRepo(`${owner}/${name}`, repo);
+  return `${owner}/${name}`;
 }
 
 /**
@@ -1134,8 +1138,7 @@ function isInRepo(url: string, repo: RepoSlug): boolean {
  * cannot be named.
  */
 function repoOfUrl(url: string): RepoSlug {
-  const [owner, name] = parseUrlPath(url) ?? [];
-  const repo = `${owner}/${name}`;
+  const repo = repoPathOf(url);
   if (!isRepoSlug(repo)) {
     throw new Error(`Not an issue URL naming its repo: ${JSON.stringify(url)}`);
   }

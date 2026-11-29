@@ -523,6 +523,8 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
         },
         eligible: carriesReadyForAgent(entry.labels),
         labels: [...entry.labels],
+        // `addBlockedTicket`'s bare count (`staticBlockers`) names no blocker,
+        // so it counts towards `ticket.openBlockers` but is absent here.
         openBlockers: [
           ...allOpenBlockerNumbers.map((number) => ({ repo, number })),
           ...openNamedCrossRepo,

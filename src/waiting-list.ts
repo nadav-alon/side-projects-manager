@@ -8,14 +8,14 @@ import type {
   RepoSlug,
   Ticket,
 } from "./ports/index.ts";
+import { errorMessage } from "./error-message.ts";
 import {
+  carriesLabel,
+  NEEDS_INFO_LABEL,
   NEEDS_TRIAGE_LABEL,
   READY_FOR_AGENT_LABEL,
   READY_FOR_HUMAN_LABEL,
 } from "./ports/index.ts";
-
-/** `needs-info`, as `docs/agents/triage-labels.md` spells it. */
-const NEEDS_INFO_LABEL = "needs-info";
 
 /**
  * The triage labels the waiting list groups open issues by, as
@@ -63,9 +63,16 @@ export interface ProjectWaiting {
   /**
    * The open issues carrying each triage label, newest first. Every label is
    * present, with none where no issue carries it; an issue carrying two is
-   * listed under both.
+   * listed under both. Each is a `Ticket` only as the shape the port lists an
+   * open issue in: a `needs-triage` or `needs-info` one is not yet work the
+   * loop may take.
    */
   issuesByLabel: Record<WaitingTriageLabel, Ticket[]>;
+  /**
+   * Whether the project has more open issues than the tracker reads, so
+   * `issuesByLabel` and `blockedTickets` hold only the newest of them.
+   */
+  truncated: boolean;
   /** The `ready-for-agent` tickets with an open blocker, newest first. */
   blockedTickets: BlockedTicket[];
 }
@@ -73,37 +80,49 @@ export interface ProjectWaiting {
 /**
  * Gathers, per project, what it waits on the developer for. Pure data: no
  * rendering, and no judgment of which of it needs the developer first.
+ *
+ * The caller supplies `repos`: the registered, unpaused projects. This reads
+ * neither the registry nor a project's paused state. A project whose gather
+ * fails is warned about and left out, so one refusal does not blank the rest.
  */
 export async function gatherWaitingList(
   ports: WaitingListPorts,
   repos: readonly RepoSlug[],
 ): Promise<ProjectWaiting[]> {
-  return Promise.all(
-    repos.map(async (repo) => {
-      const open = await ports.repoHost.listOpenPullRequests(repo);
-      const pullRequests = await Promise.all(
-        open.map(async ({ url, labels }) => ({
-          url,
-          draft: await ports.repoHost.isPullRequestDraft(url),
-          merge: await ports.repoHost.readMergeStatus(url),
-          labels,
-        })),
-      );
-      const { issues } = await ports.tracker.listOpenIssues(repo);
-      const carrying = (label: WaitingTriageLabel): Ticket[] =>
-        issues
-          .filter((issue) => issue.labels.some((name) => name.toLowerCase() === label))
-          .map((issue) => issue.ticket);
-      const issuesByLabel = {
-        [NEEDS_TRIAGE_LABEL]: carrying(NEEDS_TRIAGE_LABEL),
-        [NEEDS_INFO_LABEL]: carrying(NEEDS_INFO_LABEL),
-        [READY_FOR_AGENT_LABEL]: carrying(READY_FOR_AGENT_LABEL),
-        [READY_FOR_HUMAN_LABEL]: carrying(READY_FOR_HUMAN_LABEL),
-      };
-      const blockedTickets = issues
-        .filter((issue) => issue.eligible && issue.openBlockers.length > 0)
-        .map((issue) => ({ ticket: issue.ticket, blockers: issue.openBlockers }));
-      return { repo, pullRequests, issuesByLabel, blockedTickets };
+  const gathered = await Promise.all(
+    repos.map(async (repo): Promise<ProjectWaiting | undefined> => {
+      try {
+        return await gatherProject(ports, repo);
+      } catch (error) {
+        console.warn(`Could not gather ${repo}'s waiting list: ${errorMessage(error)}`);
+        return undefined;
+      }
     }),
   );
+  return gathered.filter((waiting) => waiting !== undefined);
+}
+
+async function gatherProject(ports: WaitingListPorts, repo: RepoSlug): Promise<ProjectWaiting> {
+  const open = await ports.repoHost.listOpenPullRequests(repo);
+  const pullRequests = await Promise.all(
+    open.map(async ({ url, labels }) => ({
+      url,
+      draft: await ports.repoHost.isPullRequestDraft(url),
+      merge: await ports.repoHost.readMergeStatus(url),
+      labels,
+    })),
+  );
+  const { issues, truncated } = await ports.tracker.listOpenIssues(repo);
+  const issuesByLabel = Object.fromEntries(
+    WAITING_TRIAGE_LABELS.map((label) => [
+      label,
+      issues
+        .filter((issue) => carriesLabel(issue.labels, label))
+        .map((issue) => issue.ticket),
+    ]),
+  ) as Record<WaitingTriageLabel, Ticket[]>;
+  const blockedTickets = issues
+    .filter((issue) => issue.eligible && issue.openBlockers.length > 0)
+    .map((issue) => ({ ticket: issue.ticket, blockers: issue.openBlockers }));
+  return { repo, pullRequests, issuesByLabel, truncated, blockedTickets };
 }
