@@ -65,6 +65,7 @@ function openIssue(
         : { priority: ticketPriority(facts.priority) }),
     },
     eligible: true,
+    labels: [],
     openBlockerNumbers: (facts.blockers ?? []).map(issueNumber),
     ...(facts.parent === undefined
       ? {}

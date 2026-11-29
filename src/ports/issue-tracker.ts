@@ -672,6 +672,8 @@ export interface SubIssue {
  * parent is in the same repo. Absent for an issue that is no one's sub-issue
  * and for one whose parent lives elsewhere, since neither passes anything on.
  *
+ * `labels` are the names of every label it carries, as listed.
+ *
  * `openBlockerNumbers` are the numbers of the still-open issues blocking it in
  * the same repo, in the order the tracker lists them. Closed blockers and
  * blockers in other repos are left out; `openBlockers` still counts an open
@@ -681,6 +683,7 @@ export interface OpenIssue {
   ticket: Ticket;
   eligible: boolean;
   parent?: IssueNumber;
+  labels: readonly string[];
   openBlockerNumbers: readonly IssueNumber[];
 }
 

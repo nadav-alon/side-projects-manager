@@ -522,6 +522,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
           ...(openBlockers > 0 && { openBlockers }),
         },
         eligible: carriesReadyForAgent(entry.labels),
+        labels: [...entry.labels],
         openBlockerNumbers: allOpenBlockerNumbers,
         ...(parent !== undefined && { parent }),
       };

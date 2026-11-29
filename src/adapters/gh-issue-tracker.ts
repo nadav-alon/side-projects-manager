@@ -140,6 +140,7 @@ export function ghIssueTracker(
               ...(openBlockers > 0 && { openBlockers }),
             },
             eligible: carriesReadyForAgent(labels),
+            labels,
             openBlockerNumbers,
             ...(parent !== null &&
               isInRepo(parent.url, repo) && { parent: parent.number }),

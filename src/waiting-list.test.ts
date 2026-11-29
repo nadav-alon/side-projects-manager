@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { pullRequestLabel, pullRequestUrl, repoSlug } from "./ports/index.ts";
+import { issueNumber, pullRequestLabel, pullRequestUrl, repoSlug } from "./ports/index.ts";
+import { FakeIssueTracker } from "./testing/fake-issue-tracker.ts";
 import { FakeRepoHost } from "./testing/fake-repo-host.ts";
 import { gatherWaitingList } from "./waiting-list.ts";
 
@@ -10,6 +11,7 @@ const ATLAS = repoSlug("nadav-alon/atlas");
 
 describe("gatherWaitingList", () => {
   it("reports each project's open pull requests, with draft, mergeability and labels", async () => {
+    const tracker = new FakeIssueTracker();
     const repoHost = new FakeRepoHost();
     const draft = pullRequestUrl("https://github.com/nadav-alon/pilot/pull/3");
     const ready = pullRequestUrl("https://github.com/nadav-alon/pilot/pull/4");
@@ -23,9 +25,9 @@ describe("gatherWaitingList", () => {
     repoHost.setPullRequestDraft(draft, true);
     repoHost.mergeStatus = (pullRequest) => (pullRequest === ready ? "conflicting" : "clean");
 
-    const waiting = await gatherWaitingList({ repoHost }, [PILOT, ATLAS]);
+    const waiting = await gatherWaitingList({ tracker, repoHost }, [PILOT, ATLAS]);
 
-    assert.deepEqual(waiting, [
+    assert.deepEqual(waiting.map(({ repo, pullRequests }) => ({ repo, pullRequests })), [
       {
         repo: PILOT,
         pullRequests: [
@@ -38,5 +40,26 @@ describe("gatherWaitingList", () => {
         pullRequests: [{ url: other, draft: false, merge: "clean", labels: [] }],
       },
     ]);
+  });
+
+  it("reports each project's open issues under the triage label they carry", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const ready = tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "Ready" });
+    const human = tracker.addIneligibleTicket(PILOT, { number: issueNumber(2), title: "Human" });
+    const triage = tracker.addIneligibleTicket(PILOT, { number: issueNumber(3), title: "Triage" });
+    tracker.removeLabel(triage, "ready-for-human");
+    tracker.addLabel(triage, "needs-triage");
+    tracker.addEligibleTicket(ATLAS, { number: issueNumber(1), title: "Elsewhere" });
+
+    const waiting = await gatherWaitingList({ tracker, repoHost }, [PILOT, ATLAS]);
+
+    assert.deepEqual(waiting[0]?.issuesByLabel, {
+      "needs-triage": [triage],
+      "needs-info": [],
+      "ready-for-agent": [ready],
+      "ready-for-human": [human],
+    });
+    assert.deepEqual(waiting[1]?.issuesByLabel["ready-for-agent"]?.map(({ title }) => title), ["Elsewhere"]);
   });
 });
