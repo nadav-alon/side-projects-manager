@@ -182,7 +182,6 @@ import {
   discoveryReportOf,
   type InvocationReport,
   type InvocationStandDown,
-  type ProjectFailingWorkflow,
   type SummaryFacts,
   type SummaryTracker,
 } from "./summary.ts";
@@ -190,11 +189,7 @@ import type { ConflictSweepOutcome } from "./conflict-sweep.ts";
 import type { SpecReviewSweepOutcome } from "./spec-review-sweep.ts";
 import { postFailingCheckThreads } from "./failing-check-threads.ts";
 import { settledChecks } from "./settled-checks.ts";
-import { grantSweep } from "./grant-sweep.ts";
-import { recordedDiscoverySweep } from "./recorded-discovery-sweep.ts";
-import { packageBumpSweep, type PackageBumpOutcome } from "./package-bump-sweep.ts";
-import { uxScriptSweep } from "./ux-script-sweep.ts";
-import { uniformSyncSweep, type UniformSyncSweepOutcome } from "./uniform-sync-sweep.ts";
+import { SWEEPS, runSweeps, sweepFacts, type SweepReport } from "./sweeps.ts";
 import { SANDBOX_DIRECTORY } from "./sandbox-directory.ts";
 
 /**
@@ -354,18 +349,10 @@ export async function morningLoop(
   // review sweep the invocation ran, one per non-paused project per
   // selection.
   let specReviewSweepOutcomes: SpecReviewSweepOutcome[] = [];
-  // Populated from `uniformSyncSweepAll` below: one uniform sync sweep per
-  // non-paused, non-manager registered project, run once for the whole
-  // invocation rather than once per scan — whether a project's uniform files
-  // are stale says nothing about ticket selection, and a clone is too heavy a
-  // thing to repeat on every scan an invocation makes.
-  let uniformSyncSweepOutcomes: UniformSyncSweepOutcome[] = [];
-  // Populated from `packageBumpSweepAll` below, once per invocation: whether a
-  // project pins an older release of another says nothing about ticket selection.
-  let packageBumpOutcomes: PackageBumpOutcome[] = [];
-  // Populated from `failingWorkflowsAll` below, once per invocation: whether a
-  // project's workflow is failing says nothing about ticket selection.
-  let failingWorkflows: ProjectFailingWorkflow[] = [];
+  // Filled by `runSweeps` below, once per invocation: whether a project's uniform
+  // files are stale, pins an older release, or has a failing workflow says
+  // nothing about ticket selection, and a clone is too heavy to repeat per scan.
+  const sweepReport: SweepReport = {};
   // What the pending-merge sweep settled, in the order it did.
   const settledMerges: SettledMerge[] = [];
   // What the pending-ready sweep settled, in the order it did.
@@ -427,20 +414,9 @@ export async function morningLoop(
     // run recorded between two consultations is exactly what the next one
     // counts.
     const gate = invocationBudgetGate(ports, state.projectStates());
-    // Run once, ahead of the first iteration: a registered project's uniform
-    // files are either stale or they are not, regardless of which ticket, if
-    // any, this invocation goes on to select.
-    uniformSyncSweepOutcomes = await uniformSyncSweepAll(ports);
-    packageBumpOutcomes = await packageBumpSweepAll(ports);
-    // Before selection, so the ticket it files is one this very invocation can pick.
-    await uxScriptSweepAll(ports);
-    failingWorkflows = await failingWorkflowsAll(ports);
-    // Pruned on the same once-per-invocation footing: a closed ticket's grant
-    // record says nothing about which ticket is selected next.
-    await grantSweep(ports.tracker, state);
-    // The same footing: whether a ticket still waits on the developer says
-    // nothing about which ticket is selected next.
-    await recordedDiscoverySweep(ports.tracker, ports.store);
+    // Run once, ahead of the first iteration; why each sweep sits where it
+    // does is on its entry in `SWEEPS`.
+    await runSweeps(SWEEPS, { ports, state }, sweepReport);
     // Keyed by each iteration's own completion, so the tickets an in-progress
     // consultation names are exactly the ones still running when it asks —
     // never the one it is asking on behalf of, which is passed separately.
@@ -680,12 +656,10 @@ export async function morningLoop(
     invocationFailure,
     conflictSweeps: sweepOutcomes,
     specReviewSweeps: specReviewSweepOutcomes,
-    uniformSyncSweeps: uniformSyncSweepOutcomes,
-    packageBumpSweeps: packageBumpOutcomes,
+    ...sweepFacts(sweepReport),
     settledMerges,
     settledReadies,
     freedFromDeadInvocation: freedTickets,
-    failingWorkflows,
     selfUpdateFailure,
   };
 
@@ -1264,83 +1238,6 @@ async function touchedUniformFiles(
   branch: Branch,
 ): Promise<string[]> {
   return uniformFilesAmong(await repoHost.readChangedPaths(checkout, branch));
-}
-
-/**
- * The failing workflows of every non-paused registered project, in registry
- * order. A project whose workflows could not be read is warned about and
- * contributes none: a host that will not answer is not a failing workflow.
- */
-async function failingWorkflowsAll(ports: MorningLoopPorts): Promise<ProjectFailingWorkflow[]> {
-  const failing: ProjectFailingWorkflow[] = [];
-  for (const project of await ports.store.loadRegistry()) {
-    if (project.paused) {
-      continue;
-    }
-    try {
-      for (const workflow of await ports.repoHost.listFailingWorkflows(project.repo)) {
-        failing.push({ repo: project.repo, ...workflow });
-      }
-    } catch (error: unknown) {
-      console.warn(`Could not read ${project.repo}'s workflow runs: ${errorMessage(error)}`);
-    }
-  }
-  return failing;
-}
-
-/**
- * A ux-script sweep of every non-paused `ui: true` project: one whose default
- * branch has no `ux` script is asked for one, once. A refusal is warned
- * about and the next project swept, as a failing-workflow read's is.
- */
-async function uxScriptSweepAll(ports: MorningLoopPorts): Promise<void> {
-  for (const project of await ports.store.loadRegistry()) {
-    if (project.paused || project.ui !== true) {
-      continue;
-    }
-    const { result } = await uxScriptSweep(ports, project.repo);
-    if (result.kind === "refused") {
-      console.warn(`Could not sweep ${project.repo} for a ux script: ${result.error}`);
-    }
-  }
-}
-
-/**
- * A uniform sync sweep of every non-paused, non-manager registered project —
- * paused the same reason a conflict sweep never sweeps a paused project
- * either: paused means never considered. The manager's own project is
- * excluded because its uniform files are the source, not a copy to bring
- * back in step.
- */
-async function uniformSyncSweepAll(
-  ports: MorningLoopPorts,
-): Promise<UniformSyncSweepOutcome[]> {
-  const outcomes: UniformSyncSweepOutcome[] = [];
-  for (const project of await ports.store.loadRegistry()) {
-    if (project.paused || project.manager === true) {
-      continue;
-    }
-    outcomes.push(
-      await uniformSyncSweep(
-        ports,
-        project.repo,
-        project.turbo ? { clock: ports.clock } : undefined,
-      ),
-    );
-  }
-  return outcomes;
-}
-
-/**
- * A package bump sweep over every non-paused registered project, the manager's
- * own included: paused means never considered, as for every other sweep, and
- * the manager's own repo may pin a registered package like any other.
- */
-async function packageBumpSweepAll(ports: MorningLoopPorts): Promise<PackageBumpOutcome[]> {
-  const projects = (await ports.store.loadRegistry())
-    .filter((project) => !project.paused)
-    .map((project) => project.repo);
-  return packageBumpSweep(ports, projects);
 }
 
 /**
