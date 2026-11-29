@@ -512,16 +512,23 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
         .filter((number) => this.#stillOpen({ repo, number }));
       const openNamedCrossRepo = named.filter(
         (reference) => reference.repo !== repo && this.#stillOpen(reference),
-      ).length;
+      );
       const allOpenBlockerNumbers = [...openBlockerNumbers, ...openNamedSameRepo];
       const openBlockers =
-        (staticBlockers ?? 0) + allOpenBlockerNumbers.length + openNamedCrossRepo;
+        (staticBlockers ?? 0) + allOpenBlockerNumbers.length + openNamedCrossRepo.length;
       return {
         ticket: {
           ...this.#ticketOf(entry),
           ...(openBlockers > 0 && { openBlockers }),
         },
         eligible: carriesReadyForAgent(entry.labels),
+        labels: [...entry.labels],
+        // `addBlockedTicket`'s bare count (`staticBlockers`) names no blocker,
+        // so it counts towards `ticket.openBlockers` but is absent here.
+        openBlockers: [
+          ...allOpenBlockerNumbers.map((number) => ({ repo, number })),
+          ...openNamedCrossRepo,
+        ],
         openBlockerNumbers: allOpenBlockerNumbers,
         ...(parent !== undefined && { parent }),
       };
@@ -898,7 +905,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     }
     const key = ticketReference(ticket);
     const named = this.#namedPrerequisites.get(key) ?? [];
-    this.#namedPrerequisites.set(key, [...named, prerequisite]);
+    this.#namedPrerequisites.set(key, [...named, { repo: prerequisite.repo, number: prerequisite.number }]);
     return true;
   }
 

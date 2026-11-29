@@ -2,7 +2,7 @@ import { isIssueNumber, type IssueNumber } from "./issue-number.ts";
 import { isModelName, type ModelName } from "./model-name.ts";
 import { isReleaseTag, type ReleaseTag } from "./release-tag.ts";
 import { pullRequestNumber, type PullRequestUrl } from "./pull-request-url.ts";
-import { isRepoSlug, type RepoSlug } from "./repo-slug.ts";
+import { isRepoSlug, sameRepo, type RepoSlug } from "./repo-slug.ts";
 import { isSize, largerSize, type Size } from "./size.ts";
 import {
   type GrantLabel,
@@ -22,7 +22,7 @@ export { LIVE_WRITE_LABEL, TURBOABLE_LABEL };
  * matches label names. What `carriesReadyForAgent` and `carriesSupertaskLabel`
  * both check, so the case rule is said once.
  */
-function carriesLabel(labels: Iterable<string>, name: string): boolean {
+export function carriesLabel(labels: Iterable<string>, name: string): boolean {
   for (const label of labels) {
     if (label.toLowerCase() === name) {
       return true;
@@ -64,6 +64,12 @@ export type HandBackOutcome = "handed-back" | "already-closed";
  * decides whether it ever becomes ready-for-agent.
  */
 export const NEEDS_TRIAGE_LABEL = "needs-triage";
+
+/**
+ * The triage label that waits on the reporter, as `docs/agents/triage-labels.md`
+ * spells it. The one place the literal lives.
+ */
+export const NEEDS_INFO_LABEL = "needs-info";
 
 /**
  * The label a freshly discovered ticket is born with, beside
@@ -672,6 +678,12 @@ export interface SubIssue {
  * parent is in the same repo. Absent for an issue that is no one's sub-issue
  * and for one whose parent lives elsewhere, since neither passes anything on.
  *
+ * `labels` are the names of every label it carries, as listed.
+ *
+ * `openBlockers` are the still-open issues blocking it, each by repo and
+ * number, in this repo or another, in the order the tracker lists them. Unlike
+ * `openBlockerNumbers`, the ones elsewhere are named too.
+ *
  * `openBlockerNumbers` are the numbers of the still-open issues blocking it in
  * the same repo, in the order the tracker lists them. Closed blockers and
  * blockers in other repos are left out; `openBlockers` still counts an open
@@ -681,7 +693,22 @@ export interface OpenIssue {
   ticket: Ticket;
   eligible: boolean;
   parent?: IssueNumber;
+  labels: readonly string[];
+  openBlockers: readonly IssueReference[];
   openBlockerNumbers: readonly IssueNumber[];
+}
+
+/**
+ * The numbers of the blockers in `repo` among `openBlockers`: how an adapter
+ * fills `OpenIssue.openBlockerNumbers`, so it cannot drift from `openBlockers`.
+ */
+export function openBlockerNumbersIn(
+  repo: RepoSlug,
+  openBlockers: readonly IssueReference[],
+): IssueNumber[] {
+  return openBlockers
+    .filter((blocker) => sameRepo(blocker.repo, repo))
+    .map((blocker) => blocker.number);
 }
 
 /**

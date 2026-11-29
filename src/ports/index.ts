@@ -49,6 +49,7 @@ export type { KeptSummaryPath } from "./kept-summary-path.ts";
 export {
   ENHANCEMENT_LABEL,
   MODEL_LABEL_PREFIX,
+  NEEDS_INFO_LABEL,
   NEEDS_TRIAGE_LABEL,
   READY_DISCOVERY_LABEL,
   READY_FOR_AGENT_LABEL,
@@ -64,7 +65,9 @@ export {
   LIVE_WRITE_LABEL,
   backlogIn,
   carriesReadyDiscoveryLabel,
+  carriesLabel,
   carriesReadyForAgent,
+  openBlockerNumbersIn,
   carriesSpecReviewLabel,
   carriesUxReviewLabel,
   carriesDesignReviewLabel,
