@@ -22,6 +22,7 @@ import {
   modelName,
   priority,
   processId,
+  QUIET_JOURNAL_LIMIT,
   pullRequestUrl,
   repoSlug,
   tokenCount,
@@ -1851,6 +1852,29 @@ describe("the journal document", () => {
       journal.records[49]?.openedAt,
       new Date(OPENED_AT.getTime() + 54_000),
     );
+  });
+
+  it("keeps a record that worked past a flood of dry-queue records", async () => {
+    const store = documentStore(await home());
+    const run = async (n: number, outcome: "dry-queue" | "work-selected") => {
+      const opened = await store.openInvocation({
+        openedAt: new Date(OPENED_AT.getTime() + n * 60_000),
+        process: PROCESS,
+      });
+      await store.closeInvocation(opened, {
+        closedAt: new Date(opened.openedAt.getTime() + 1_000),
+        outcome,
+        projects: [],
+        freed: [],
+      });
+    };
+    await run(0, "work-selected");
+    for (let n = 1; n <= QUIET_JOURNAL_LIMIT * 2; n++) await run(n, "dry-queue");
+
+    const { records } = await store.loadJournal();
+
+    assert.equal(records[0]?.outcome, "work-selected");
+    assert.equal(records.length, 1 + QUIET_JOURNAL_LIMIT);
   });
 
   it("rejects a record naming a process that is not a whole number above 0", async () => {

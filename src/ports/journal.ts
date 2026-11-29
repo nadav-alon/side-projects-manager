@@ -196,8 +196,59 @@ export function inFlight(opened: OpenInvocation, journal: Journal): boolean {
 }
 
 /**
- * How many records the journal keeps. Trimmed to this many, oldest dropped
- * first, every time it is written — a record is a few dozen bytes, so being
- * generous here costs nothing but keeps the document from growing forever.
+ * How many records that worked, failed, never reported or are still in flight
+ * the journal keeps. Trimmed oldest first, every time the journal is written —
+ * a record is a few dozen bytes, so being generous here costs nothing but
+ * keeps the document from growing forever.
  */
 export const JOURNAL_LIMIT = 50;
+
+/**
+ * How many closed `dry-queue` or `stood-down` records the journal keeps
+ * beside them. They are the bulk of a quiet day, so they get a limit of their
+ * own rather than pushing the records that did something out of the journal.
+ */
+export const QUIET_JOURNAL_LIMIT = 50;
+
+function isQuietClosed(record: InvocationRecord): boolean {
+  return (
+    isClosedInvocation(record) &&
+    (record.outcome === "dry-queue" || record.outcome === "stood-down")
+  );
+}
+
+/**
+ * `records` trimmed to what the journal keeps, oldest first: the last
+ * `JOURNAL_LIMIT` records that are in flight or closed with any outcome but
+ * `dry-queue` and `stood-down`, and the last `QUIET_JOURNAL_LIMIT` of those
+ * two. Within the first limit the in-flight records are counted first, so one
+ * outlives a closed record that did something, and the quiet records are
+ * limited on their own, so it outlives them too. Order is kept. Shared by
+ * every store implementation, so none redecides it.
+ */
+export function trimJournal(
+  records: readonly InvocationRecord[],
+): InvocationRecord[] {
+  const kept = new Set<InvocationRecord>();
+  let inFlightKept = 0;
+  for (let i = records.length - 1; i >= 0; i--) {
+    const record = records[i]!;
+    if (!isClosedInvocation(record) && inFlightKept < JOURNAL_LIMIT) {
+      kept.add(record);
+      inFlightKept++;
+    }
+  }
+  let closedKept = 0;
+  let quietKept = 0;
+  for (let i = records.length - 1; i >= 0; i--) {
+    const record = records[i]!;
+    if (!isClosedInvocation(record)) continue;
+    if (isQuietClosed(record)) {
+      if (quietKept++ < QUIET_JOURNAL_LIMIT) kept.add(record);
+    } else if (inFlightKept + closedKept < JOURNAL_LIMIT) {
+      kept.add(record);
+      closedKept++;
+    }
+  }
+  return records.filter((record) => kept.has(record));
+}

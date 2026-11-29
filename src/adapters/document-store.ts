@@ -58,7 +58,7 @@ import {
   DISCOVERY_KINDS,
   GRANT_LABELS,
   INVOCATION_OUTCOMES,
-  JOURNAL_LIMIT,
+  trimJournal,
   KEPT_SUMMARY_LIMIT,
   MODEL_NAME_SHAPE,
   SIZES,
@@ -348,14 +348,14 @@ async function loadJournalDocument(journalFile: string): Promise<Journal> {
   return parseJournal(await readDocument(journalFile), journalFile);
 }
 
-/** Trims to `JOURNAL_LIMIT`, oldest first, before writing — every write, not only when it overflows. */
+/** Trims with `trimJournal` before writing — every write, not only when it overflows. */
 async function writeJournal(
   home: string,
   journalFile: string,
   journal: Journal,
 ): Promise<void> {
   const trimmed: Journal = {
-    records: journal.records.slice(-JOURNAL_LIMIT),
+    records: trimJournal(journal.records),
   };
   await writeDocument(home, journalFile, formatJournal(trimmed));
 }

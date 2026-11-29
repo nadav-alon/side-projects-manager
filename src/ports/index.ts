@@ -141,6 +141,8 @@ export type { IterationLimit } from "./iteration-limit.ts";
 export {
   INVOCATION_OUTCOMES,
   JOURNAL_LIMIT,
+  QUIET_JOURNAL_LIMIT,
+  trimJournal,
   findInvocationRecord,
   inFlight,
   isClosedInvocation,

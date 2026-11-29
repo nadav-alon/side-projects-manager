@@ -34,7 +34,7 @@ import type {
 } from "../ports/index.ts";
 import {
   DEFAULT_BUDGET,
-  JOURNAL_LIMIT,
+  trimJournal,
   KEPT_SUMMARY_LIMIT,
   findInvocationRecord,
   keptSummaryPath,
@@ -256,7 +256,7 @@ export class FakeStore implements Store {
 
   async openInvocation(opened: OpenInvocation): Promise<OpenInvocation> {
     this.#journal.push({ openedAt: opened.openedAt, process: opened.process });
-    this.#journal = this.#journal.slice(-JOURNAL_LIMIT);
+    this.#journal = trimJournal(this.#journal);
     return { ...opened };
   }
 
@@ -292,6 +292,7 @@ export class FakeStore implements Store {
       }),
       ...(closing.exitCode !== undefined && { exitCode: closing.exitCode }),
     });
+    this.#journal = trimJournal(this.#journal);
   }
 
   async loadJournal(): Promise<Journal> {
