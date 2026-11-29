@@ -224,7 +224,10 @@ considered; `turbo` is standing consent to post `/apply-review` on a pull reques
 review ticket closes, in place of you typing it; `priority` is a whole number from 1 upwards, the
 smaller worked first, and a project without one is worked least-recently-first. All three are
 optional, and a paused project is never selected however high its priority. `ui: true` marks a
-project that has a UI, and so deploys to GitHub Pages; `new-project --ui` writes it.
+project that has a UI, and so deploys to GitHub Pages; `new-project --ui` writes it. It also makes
+the manager file a ticket asking for a `ux` script when the project has none (the ux-script sweep,
+born turboable, as the package bump sweep's tickets are), and has standup offer a UX review and a
+design review of the project.
 
 A project may also declare `mounts`, host directories its runs read but the clone does not hold —
 live state that is gitignored, say:
