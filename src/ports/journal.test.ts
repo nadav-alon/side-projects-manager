@@ -41,22 +41,27 @@ describe("trimJournal", () => {
     assert.deepEqual(trimJournal(quiet), quiet.slice(5));
   });
 
-  it("never trims an open record ahead of a closed dry-queue one", () => {
-    const open = [record(), record()];
-    const failed = Array.from({ length: JOURNAL_LIMIT - 2 }, () =>
+  it("never trims an in-flight record ahead of a closed one that did something", () => {
+    const inFlight = [record(), record()];
+    const failed = Array.from({ length: JOURNAL_LIMIT - 1 }, () =>
+      record("invocation-failed"),
+    );
+    assert.deepEqual(trimJournal([...inFlight, ...failed]), [
+      ...inFlight,
+      ...failed.slice(1),
+    ]);
+  });
+
+  it("keeps every quiet record up to their limit when an in-flight record ages", () => {
+    const inFlight = [record(), record()];
+    const failed = Array.from({ length: JOURNAL_LIMIT }, () =>
       record("invocation-failed"),
     );
     const quiet = Array.from({ length: 3 }, () => record("dry-queue"));
-    assert.deepEqual(trimJournal([...open, ...failed, ...quiet]), [
-      ...open,
-      ...failed,
+    assert.deepEqual(trimJournal([...inFlight, ...failed, ...quiet]), [
+      ...inFlight,
+      ...failed.slice(2),
       ...quiet,
-    ]);
-
-    const older = record();
-    assert.deepEqual(trimJournal([older, ...open, ...failed, ...quiet]), [
-      ...open,
-      ...failed,
     ]);
   });
 
