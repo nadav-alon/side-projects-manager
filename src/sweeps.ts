@@ -1,0 +1,159 @@
+import { errorMessage } from "./error-message.ts";
+import type { InvocationState } from "./invocation-state.ts";
+import type { MorningLoopPorts } from "./morning-run.ts";
+import { grantSweep } from "./grant-sweep.ts";
+import { recordedDiscoverySweep } from "./recorded-discovery-sweep.ts";
+import { packageBumpSweep, type PackageBumpOutcome } from "./package-bump-sweep.ts";
+import type { ProjectFailingWorkflow, SummaryFacts } from "./summary.ts";
+import { uxScriptSweep } from "./ux-script-sweep.ts";
+import { uniformSyncSweep, type UniformSyncSweepOutcome } from "./uniform-sync-sweep.ts";
+
+/** What a sweep contributes to the summary's facts: nothing, or the fields it owns. */
+export type SweepReport = Partial<
+  Pick<SummaryFacts, "uniformSyncSweeps" | "packageBumpSweeps" | "failingWorkflows">
+>;
+
+/** What a sweep runs over: the invocation's ports and its live view of the state document. */
+export interface SweepContext {
+  ports: MorningLoopPorts;
+  state: InvocationState;
+}
+
+/** One of the sweeps an invocation runs once, ahead of its first iteration. */
+export interface Sweep {
+  readonly name: string;
+  run(context: SweepContext): Promise<SweepReport>;
+}
+
+/**
+ * The invocation's once-per-invocation sweeps, in the order they run. Each
+ * is ahead of selection, so what a sweep files is a ticket this very
+ * invocation can pick. Adding a sweep is one entry here.
+ */
+export const SWEEPS: readonly Sweep[] = [
+  {
+    name: "uniform sync",
+    run: async ({ ports }) => ({ uniformSyncSweeps: await uniformSyncSweepAll(ports) }),
+  },
+  {
+    name: "package bump",
+    run: async ({ ports }) => ({ packageBumpSweeps: await packageBumpSweepAll(ports) }),
+  },
+  {
+    name: "ux script",
+    run: async ({ ports }) => {
+      await uxScriptSweepAll(ports);
+      return {};
+    },
+  },
+  {
+    name: "failing workflows",
+    run: async ({ ports }) => ({ failingWorkflows: await failingWorkflowsAll(ports) }),
+  },
+  {
+    name: "grant",
+    run: async ({ ports, state }) => {
+      await grantSweep(ports.tracker, state);
+      return {};
+    },
+  },
+  {
+    name: "recorded discovery",
+    run: async ({ ports }) => {
+      await recordedDiscoverySweep(ports.tracker, ports.store);
+      return {};
+    },
+  },
+];
+
+/**
+ * Runs every sweep in order, merging each report into `into` as it arrives, so a
+ * sweep that throws still leaves the facts of those before it.
+ */
+export async function runSweeps(
+  sweeps: readonly Sweep[],
+  context: SweepContext,
+  into: SweepReport,
+): Promise<void> {
+  for (const sweep of sweeps) {
+    Object.assign(into, await sweep.run(context));
+  }
+}
+
+/**
+ * The failing workflows of every non-paused registered project, in registry
+ * order. A project whose workflows could not be read is warned about and
+ * contributes none: a host that will not answer is not a failing workflow.
+ */
+async function failingWorkflowsAll(ports: MorningLoopPorts): Promise<ProjectFailingWorkflow[]> {
+  const failing: ProjectFailingWorkflow[] = [];
+  for (const project of await ports.store.loadRegistry()) {
+    if (project.paused) {
+      continue;
+    }
+    try {
+      for (const workflow of await ports.repoHost.listFailingWorkflows(project.repo)) {
+        failing.push({ repo: project.repo, ...workflow });
+      }
+    } catch (error: unknown) {
+      console.warn(`Could not read ${project.repo}'s workflow runs: ${errorMessage(error)}`);
+    }
+  }
+  return failing;
+}
+
+/**
+ * A ux-script sweep of every non-paused `ui: true` project: one whose default
+ * branch has no `ux` script is asked for one, once. A refusal is warned
+ * about and the next project swept, as a failing-workflow read's is.
+ */
+async function uxScriptSweepAll(ports: MorningLoopPorts): Promise<void> {
+  for (const project of await ports.store.loadRegistry()) {
+    if (project.paused || project.ui !== true) {
+      continue;
+    }
+    const { result } = await uxScriptSweep(ports, project.repo);
+    if (result.kind === "refused") {
+      console.warn(`Could not sweep ${project.repo} for a ux script: ${result.error}`);
+    }
+  }
+}
+
+/**
+ * A uniform sync sweep of every non-paused, non-manager registered project —
+ * paused the same reason a conflict sweep never sweeps a paused project
+ * either: paused means never considered. The manager's own project is
+ * excluded because its uniform files are the source, not a copy to bring
+ * back in step.
+ */
+async function uniformSyncSweepAll(
+  ports: MorningLoopPorts,
+): Promise<UniformSyncSweepOutcome[]> {
+  const outcomes: UniformSyncSweepOutcome[] = [];
+  for (const project of await ports.store.loadRegistry()) {
+    if (project.paused || project.manager === true) {
+      continue;
+    }
+    outcomes.push(
+      await uniformSyncSweep(
+        ports,
+        project.repo,
+        project.turbo ? { clock: ports.clock } : undefined,
+      ),
+    );
+  }
+  return outcomes;
+}
+
+/**
+ * A package bump sweep over every non-paused registered project, the manager's
+ * own included: paused means never considered, as for every other sweep, and
+ * the manager's own repo may pin a registered package like any other.
+ */
+async function packageBumpSweepAll(ports: MorningLoopPorts): Promise<PackageBumpOutcome[]> {
+  const projects = (await ports.store.loadRegistry())
+    .filter((project) => !project.paused)
+    .map((project) => project.repo);
+  return packageBumpSweep(ports, projects);
+}
+
