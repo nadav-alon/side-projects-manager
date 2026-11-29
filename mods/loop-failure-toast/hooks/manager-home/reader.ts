@@ -124,6 +124,9 @@ export const DEFAULT_TRIGGER_LOG_LINES = 20
 /** How many rotated files (`trigger.log.1` newest) the trigger rotation keeps; scripts/self-update.sh keeps the same number. */
 const ROTATED_TRIGGER_LOGS = 3
 
+/** The live trigger log's name under the manager home; its rotated files are this with `.1`, `.2` ... appended. */
+const TRIGGER_LOG = 'trigger.log'
+
 export interface ManagerHomeReader {
   /** The newest journal record with no `closedAt`, or `undefined` when none is open or the journal is unreadable. */
   inFlightInvocation(): Promise<InFlightInvocation | undefined>
@@ -215,13 +218,13 @@ export function managerHomeReader(fs: HomeFs, home: string, sessionLogs?: string
     },
 
     async recentTriggerLog(limit = DEFAULT_TRIGGER_LOG_LINES) {
-      const text = await attempt(() => fs.read(at('trigger.log')))
+      const text = await attempt(() => fs.read(at(TRIGGER_LOG)))
       if (text === undefined) return undefined
       const lines = nonEmptyLines(text)
       // Straight after a rotation the live log is nearly empty; the newest rotated files make up the rest.
       for (let generation = 1; generation <= ROTATED_TRIGGER_LOGS && lines.length < limit; generation++) {
-        const older = await attempt(() => fs.read(at(`trigger.log.${generation}`)))
-        if (older !== undefined) lines.unshift(...nonEmptyLines(older))
+        const rotatedText = await attempt(() => fs.read(at(`${TRIGGER_LOG}.${generation}`)))
+        if (rotatedText !== undefined) lines.unshift(...nonEmptyLines(rotatedText))
       }
       return limit > 0 ? lines.slice(-limit) : []
     },

@@ -124,4 +124,29 @@ describe("scripts/self-update.sh rotating trigger.log", () => {
       await cleanup();
     }
   });
+
+  it("leaves the log alone while a live invocation holds the lease, and rotates once the holder is gone", async () => {
+    const { checkout, cleanup } = await conflictedCheckout();
+    try {
+      const log = path.join(checkout, "trigger.log");
+      await writeFile(log, `${"x".repeat(200)}\n`);
+      await writeFile(path.join(checkout, "invocation.lease"), String(process.pid));
+      fire(checkout, 100);
+      assert.ok(!(await readdir(checkout)).includes("trigger.log.1"), "a live holder's log is not renamed under it");
+
+      await writeFile(path.join(checkout, "invocation.lease"), "2147483646");
+      fire(checkout, 100);
+      assert.ok((await readdir(checkout)).includes("trigger.log.1"), "a dead holder's lease does not block rotation");
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("keeps as many old files as the readers reach into", async () => {
+    const script = await readFile(SCRIPT, "utf8");
+    const reader = await readFile(path.resolve(import.meta.dirname, "../mods/manager-home/reader.ts"), "utf8");
+    const kept = /^\s*keep=(\d+)$/m.exec(script)?.[1];
+    const reached = /ROTATED_TRIGGER_LOGS = (\d+)/.exec(reader)?.[1];
+    assert.ok(kept !== undefined && kept === reached, `script keeps ${kept}, reader reaches ${reached}`);
+  });
 });
