@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { SWEEPS, runSweeps, type Sweep, type SweepContext, type SweepReport } from "./sweeps.ts";
+import { SWEEPS, runSweeps, startLoopTurnSweeps, type Sweep, type SweepContext, type SweepReport } from "./sweeps.ts";
 
 const context = {} as SweepContext;
 
@@ -61,6 +61,31 @@ describe("runSweeps and selection-scan sweeps", () => {
   });
 });
 
+describe("startLoopTurnSweeps", () => {
+  it("starts the loop-turn sweeps once and runs them in list order at every turn", async () => {
+    const log: string[] = [];
+    const turn = (name: string): Sweep => ({
+      name,
+      runs: "each loop turn",
+      start: () => {
+        log.push(`start ${name}`);
+        return async () => {
+          log.push(`run ${name}`);
+        };
+      },
+    });
+    const once: Sweep = {
+      name: "once",
+      runs: "once per invocation",
+      run: async () => Promise.reject(new Error("must not run")),
+    };
+    const next = startLoopTurnSweeps([turn("a"), once, turn("b")], context, {});
+    await next();
+    await next();
+    assert.deepEqual(log, ["start a", "start b", "run a", "run b", "run a", "run b"]);
+  });
+});
+
 describe("SWEEPS", () => {
   it("declares when each sweep runs", () => {
     assert.deepEqual(
@@ -72,6 +97,8 @@ describe("SWEEPS", () => {
         "once per invocation",
         "once per invocation",
         "once per invocation",
+        "each loop turn",
+        "each loop turn",
         "each selection scan",
         "each selection scan",
       ],
@@ -88,6 +115,8 @@ describe("SWEEPS", () => {
         "failing workflows",
         "grant",
         "recorded discovery",
+        "pending ready sweep",
+        "pending merge sweep",
         "conflict sweep",
         "spec review sweep",
       ],
@@ -95,3 +124,21 @@ describe("SWEEPS", () => {
   });
 });
 
+
+describe("SWEEPS loop-turn entries", () => {
+  it("seed the report's settled arrays, the ready and merge entries sharing one settledMerges", () => {
+    const state = {
+      pendingReadies: () => [],
+      pendingMerges: () => [],
+      settleReady: () => {},
+      settleMerge: () => {},
+    };
+    const into: SweepReport = {};
+    startLoopTurnSweeps(SWEEPS, { ports: {}, state } as unknown as SweepContext, into);
+    assert.deepEqual(into.settledReadies, []);
+    assert.deepEqual(into.settledMerges, []);
+    const merges = into.settledMerges;
+    startLoopTurnSweeps(SWEEPS, { ports: {}, state } as unknown as SweepContext, into);
+    assert.equal(into.settledMerges, merges);
+  });
+});

@@ -187,7 +187,7 @@ import {
 } from "./summary.ts";
 import { postFailingCheckThreads } from "./failing-check-threads.ts";
 import { settledChecks } from "./settled-checks.ts";
-import { SWEEPS, runSweeps, sweepFacts, type SweepReport } from "./sweeps.ts";
+import { SWEEPS, runSweeps, startLoopTurnSweeps, sweepFacts, type SweepReport } from "./sweeps.ts";
 import { SANDBOX_DIRECTORY } from "./sandbox-directory.ts";
 
 /**
@@ -340,17 +340,15 @@ export async function morningLoop(
   // stays empty if the invocation never gets that far, the same as an
   // invocation that got that far but found an empty registry.
   let outcomes: ProjectOutcome[] = [];
-  // Filled from two sources. `runSweeps` below fills it once per invocation with
+  // Filled from three sources. `runSweeps` below fills it once per invocation with
   // the once-per-invocation sweeps: whether a project's uniform files are stale,
   // pins an older release, or has a failing workflow says nothing about ticket
   // selection, and a clone is too heavy to repeat per scan. The each-selection-scan
   // sweeps' fields (`conflictSweeps`, `specReviewSweeps`) are copied in from
-  // `selecting.sweeps()` further down.
+  // `selecting.sweeps()` further down. The each-loop-turn sweeps, started by
+  // `startLoopTurnSweeps`, fill `settledMerges` and `settledReadies` in place at
+  // each loop turn.
   const sweepReport: SweepReport = {};
-  // What the pending-merge sweep settled, in the order it did.
-  const settledMerges: SettledMerge[] = [];
-  // What the pending-ready sweep settled, in the order it did.
-  const settledReadies: SettledReady[] = [];
   // Populated from `worked.freed()` once `worked` exists: every ticket a dead
   // in-flight invocation had recorded, freed for this invocation to select.
   let freedTickets: FreedWorkedTicket[] = [];
@@ -415,9 +413,9 @@ export async function morningLoop(
     // consultation names are exactly the ones still running when it asks —
     // never the one it is asking on behalf of, which is passed separately.
     const inProgress = new Map<Promise<void>, Ticket>();
-    // Asked once per turn of the loop below, ahead of selection.
-    const sweepPendingMerges = pendingMergeSweep(ports, state, settledMerges);
-    const sweepPendingReadies = pendingReadySweep(ports, state, settledReadies, settledMerges);
+    // Run once per turn of the loop below, ahead of selection; what the
+    // pending merge and ready sweeps settle lands in `sweepReport`.
+    const sweepTurn = startLoopTurnSweeps(SWEEPS, { ports, state }, sweepReport);
     // What an iteration in progress threw, rethrown once the others finish:
     // only a port breaking its own contract gets here.
     const thrown: unknown[] = [];
@@ -449,8 +447,7 @@ export async function morningLoop(
           break;
         }
 
-        await sweepPendingReadies();
-        await sweepPendingMerges();
+        await sweepTurn();
         const chosen = await selecting.next(
           new Set(
             [...inProgress.values()].flatMap((running) =>
@@ -652,8 +649,6 @@ export async function morningLoop(
     standDown,
     invocationFailure,
     ...sweepFacts(sweepReport),
-    settledMerges,
-    settledReadies,
     freedFromDeadInvocation: freedTickets,
     selfUpdateFailure,
   };
@@ -2875,7 +2870,7 @@ function heldChecks(held: ReadyHold | undefined): ChecksReading | undefined {
  * hand settles quietly. Never throws: a failure leaves it pending for the
  * next call.
  */
-function pendingReadySweep(
+export function pendingReadySweep(
   ports: MorningLoopPorts,
   state: Pick<InvocationState, "pendingReadies" | "settleReady" | "pendingMerges" | "settleMerge">,
   settled: SettledReady[],
@@ -3029,7 +3024,7 @@ async function mergeGate(
  * without the draft check. Never
  * throws: a failure leaves the merge pending for the next call.
  */
-function pendingMergeSweep(
+export function pendingMergeSweep(
   ports: MorningLoopPorts,
   state: Pick<InvocationState, "pendingMerges" | "pendingReadies" | "settleMerge">,
   settled: SettledMerge[],
