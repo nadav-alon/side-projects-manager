@@ -351,6 +351,9 @@ async function scan(
     }
     // Every sweep that runs at each selection scan, in list order. The
     // reports are kept whole, never deduplicated here: see `sweepOutcomes`.
+    // The loop is generic over the list but not over the report: it reads the
+    // spec review sweep's `opened` to decide the re-read below, so that entry's
+    // shape is one thing the scan depends on.
     let specReviewsOpened = false;
     for (const sweep of SWEEPS) {
       if (sweep.runs !== "each selection scan") {
@@ -358,9 +361,9 @@ async function scan(
       }
       const report = await sweep.run({ ports, project, open, pendingRebasePosts });
       sweepOutcomes.push(...(report.conflictSweeps ?? []));
-      for (const specReviewsThisScan of report.specReviewSweeps ?? []) {
-        specReviewSweepOutcomes.push(specReviewsThisScan);
-        specReviewsOpened ||= specReviewsThisScan.opened.length > 0;
+      for (const specReviewOutcome of report.specReviewSweeps ?? []) {
+        specReviewSweepOutcomes.push(specReviewOutcome);
+        specReviewsOpened ||= specReviewOutcome.opened.length > 0;
       }
     }
     // Per `CONTEXT.md`'s "Spec review sweep": born selectable the same

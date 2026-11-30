@@ -61,7 +61,10 @@ export interface ScanContext {
 /**
  * A sweep that runs at each selection scan, once per non-paused project, ahead
  * of selecting from it. Its report is that one run's; the scans' reports are
- * concatenated, never overwritten, field by field.
+ * concatenated, never overwritten, field by field. Only `conflictSweeps` and
+ * `specReviewSweeps` are collected from a scan sweep's report (`scan` in
+ * `selection.ts`, then `morning-run.ts`); a field a new scan sweep returns
+ * beyond those is dropped until both copy it too.
  */
 export interface ScanSweep {
   readonly name: string;
