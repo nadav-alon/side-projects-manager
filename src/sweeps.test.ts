@@ -124,3 +124,21 @@ describe("SWEEPS", () => {
   });
 });
 
+
+describe("SWEEPS loop-turn entries", () => {
+  it("seed the report's settled arrays, the ready and merge entries sharing one settledMerges", () => {
+    const state = {
+      pendingReadies: () => [],
+      pendingMerges: () => [],
+      settleReady: () => {},
+      settleMerge: () => {},
+    };
+    const into: SweepReport = {};
+    startLoopTurnSweeps(SWEEPS, { ports: {}, state } as unknown as SweepContext, into);
+    assert.deepEqual(into.settledReadies, []);
+    assert.deepEqual(into.settledMerges, []);
+    const merges = into.settledMerges;
+    startLoopTurnSweeps(SWEEPS, { ports: {}, state } as unknown as SweepContext, into);
+    assert.equal(into.settledMerges, merges);
+  });
+});

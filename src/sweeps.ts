@@ -88,13 +88,14 @@ export interface ScanSweep {
   run(context: ScanContext): Promise<SweepReport>;
 }
 
-/** Either kind of sweep: what the one list holds. */
+/** Any kind of sweep: what the one list holds. */
 export type Sweep = InvocationSweep | LoopTurnSweep | ScanSweep;
 
 /**
  * The invocation's sweeps, in the order they run: those that run once per
- * invocation all ahead of the first iteration, those that run at each selection
- * scan at every scan, in this order, per project. A sweep that adds nothing to the summary is
+ * invocation all ahead of the first iteration, those that run at each loop turn
+ * once per turn ahead of selection (started by `startLoopTurnSweeps`), those
+ * that run at each selection scan at every scan, in this order, per project. A sweep that adds nothing to the summary is
  * one entry here; one that adds a fact also names its field in `SweepFacts`
  * and `sweepFacts`.
  */
@@ -146,8 +147,9 @@ export const SWEEPS: readonly Sweep[] = [
     },
   },
   {
-    // Ahead of the pending-merge sweep: it reads the merges that one settled,
-    // so the order of these two holds.
+    // Ahead of the pending-merge sweep: it settles, into the `settledMerges`
+    // array the two share, the pending merges tied to the pull requests it
+    // readies, so the merge sweep acts on them already settled.
     name: "pending ready sweep",
     runs: "each loop turn",
     start: ({ ports, state }, into) => {

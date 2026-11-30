@@ -340,12 +340,14 @@ export async function morningLoop(
   // stays empty if the invocation never gets that far, the same as an
   // invocation that got that far but found an empty registry.
   let outcomes: ProjectOutcome[] = [];
-  // Filled from two sources. `runSweeps` below fills it once per invocation with
+  // Filled from three sources. `runSweeps` below fills it once per invocation with
   // the once-per-invocation sweeps: whether a project's uniform files are stale,
   // pins an older release, or has a failing workflow says nothing about ticket
   // selection, and a clone is too heavy to repeat per scan. The each-selection-scan
   // sweeps' fields (`conflictSweeps`, `specReviewSweeps`) are copied in from
-  // `selecting.sweeps()` further down.
+  // `selecting.sweeps()` further down. The each-loop-turn sweeps, started by
+  // `startLoopTurnSweeps`, fill `settledMerges` and `settledReadies` in place at
+  // each loop turn.
   const sweepReport: SweepReport = {};
   // Populated from `worked.freed()` once `worked` exists: every ticket a dead
   // in-flight invocation had recorded, freed for this invocation to select.
