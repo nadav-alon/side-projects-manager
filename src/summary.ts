@@ -1609,10 +1609,10 @@ function failingWorkflowLine({ repo, name, url }: ProjectFailingWorkflow): strin
   return `- ${repo}: the "${name}" workflow's latest run on the default branch failed — ${url}`;
 }
 
-/** The manager home could not fast-forward itself, so the loop runs on code and a registry that may be stale. */
+/** The manager home could not fast-forward itself or rebuild its sandbox image, so the loop runs on code, a registry or an image that may be stale. */
 function selfUpdateFailureLine(reason: string): string {
   const indented = reason.trim().split("\n").join("\n  ");
-  return `- the manager home's self-update pull failed, so the loop is running on a stale checkout — git said:\n  ${indented}`;
+  return `- the manager home's self-update failed, so the loop may be running on a stale checkout or sandbox image — it said:\n  ${indented}`;
 }
 
 /** A backlog too long to read in full: the bullet names the project, since the tickets it left unread are too many to name. */

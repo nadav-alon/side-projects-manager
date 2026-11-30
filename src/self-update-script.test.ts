@@ -94,6 +94,66 @@ describe("scripts/self-update.sh", () => {
   });
 });
 
+describe("scripts/self-update.sh rebuilding a stale sandbox image", () => {
+  /** A checkout one commit behind its upstream, so the pull moves HEAD. */
+  async function behindCheckout(): Promise<{ checkout: string; cleanup: () => Promise<void> }> {
+    const { checkout, cleanup } = await conflictedCheckout();
+    git(checkout, "checkout", "--", "registry.json");
+    return { checkout, cleanup };
+  }
+
+  function runWith(checkout: string, check: string, build: string): void {
+    spawnSync(SCRIPT, [checkout], {
+      env: {
+        ...GIT_ENV,
+        SIDE_PROJECTS_MANAGER_HOME: checkout,
+        SIDE_PROJECTS_MANAGER_IMAGE_CHECK: check,
+        SIDE_PROJECTS_MANAGER_IMAGE_BUILD: build,
+      },
+      encoding: "utf8",
+    });
+  }
+
+  it("rebuilds after a pull that moved the checkout when the image is stale, and not when it is current", async () => {
+    const stale = await behindCheckout();
+    const current = await behindCheckout();
+    try {
+      runWith(stale.checkout, "echo Warning: stale", "touch built");
+      assert.ok((await readdir(stale.checkout)).includes("built"));
+      runWith(current.checkout, "true", "touch built");
+      assert.ok(!(await readdir(current.checkout)).includes("built"));
+    } finally {
+      await stale.cleanup();
+      await current.cleanup();
+    }
+  });
+
+  it("does not check the image when the pull moved nothing", async () => {
+    const { checkout, cleanup } = await behindCheckout();
+    try {
+      runWith(checkout, "true", "true");
+      runWith(checkout, "echo Warning: stale", "touch built");
+      assert.ok(!(await readdir(checkout)).includes("built"));
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("leaves a failed rebuild's output for the summary to announce once", async () => {
+    const { checkout, cleanup } = await behindCheckout();
+    try {
+      runWith(checkout, "echo Warning: stale", "echo no space left; exit 1");
+      const store = documentStore(checkout);
+      const failure = await store.loadSelfUpdateFailure();
+      assert.match(failure ?? "", /sandbox image rebuild failed[\s\S]*no space left/);
+      await store.markSelfUpdateFailureAnnounced(failure ?? "");
+      assert.equal(await store.loadSelfUpdateFailure(), undefined);
+    } finally {
+      await cleanup();
+    }
+  });
+});
+
 describe("scripts/self-update.sh rotating trigger.log", () => {
   /** The cron line's shape: the shell opens the log by name before the script runs. */
   function fire(checkout: string, maxBytes: number): void {
