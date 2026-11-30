@@ -46,10 +46,13 @@ import {
 } from "./ports/index.ts";
 import {
   composeInvocationReport,
+  failingWorkflowsReport,
+  packageBumpSweepReport,
   summaryBody,
   summaryLine,
   type GateStandDown,
   type InvocationStandDown,
+  type ProjectFailingWorkflow,
   type SummaryFacts,
   type SummaryTracker,
 } from "./summary.ts";
@@ -679,9 +682,7 @@ function facts(iterations: IterationOutcome[]): SummaryFacts {
     invocationFailure: undefined,
     conflictSweeps: [],
     specReviewSweeps: [],
-    uniformSyncSweeps: [],
-    packageBumpSweeps: [],
-    failingWorkflows: [],
+    sweepReports: [],
     settledMerges: [],
     settledReadies: [],
     freedFromDeadInvocation: [],
@@ -1993,9 +1994,7 @@ describe("summaryLine", () => {
         invocationFailure: undefined,
         conflictSweeps: [],
         specReviewSweeps: [],
-        uniformSyncSweeps: [],
-    packageBumpSweeps: [],
-        failingWorkflows: [],
+        sweepReports: [],
         settledMerges: [],
         settledReadies: [],
         freedFromDeadInvocation: [],
@@ -2143,9 +2142,7 @@ describe("summaryLine", () => {
       invocationFailure: "the process crashed.",
       conflictSweeps: [],
       specReviewSweeps: [],
-      uniformSyncSweeps: [],
-    packageBumpSweeps: [],
-      failingWorkflows: [],
+      sweepReports: [],
       settledMerges: [],
       settledReadies: [],
       freedFromDeadInvocation: [],
@@ -2210,9 +2207,7 @@ describe("summaryLine", () => {
       invocationFailure: undefined,
       conflictSweeps: [],
       specReviewSweeps: [],
-      uniformSyncSweeps: [],
-    packageBumpSweeps: [],
-      failingWorkflows: [],
+      sweepReports: [],
       settledMerges: [],
       settledReadies: [],
       freedFromDeadInvocation: [],
@@ -3441,8 +3436,8 @@ describe("composeInvocationReport", () => {
       url: checkRunUrl("https://github.com/nadav-alon/pilot/actions/runs/9"),
     };
 
-    function waitingOn(failingWorkflows: SummaryFacts["failingWorkflows"]): string | undefined {
-      const body = summaryBody({ ...facts([]), failingWorkflows }, "line");
+    function waitingOn(failing: ProjectFailingWorkflow[]): string | undefined {
+      const body = summaryBody({ ...facts([]), sweepReports: [failingWorkflowsReport(failing)] }, "line");
       const at = body.indexOf("## Waiting on you");
       return at === -1 ? undefined : body.slice(at);
     }
@@ -3681,15 +3676,17 @@ describe("the package bump sweep in the summary", () => {
   it("names each bump ticket opened, rewritten or closed, and each refusal", () => {
     const sweepFacts = {
       ...facts([reviewedCleanly(210)]),
-      packageBumpSweeps: [
-        { publisher: UI, project: REPO, result: { kind: "opened" as const, ticket } },
-        { publisher: UI, project: REPO, result: { kind: "updated" as const, ticket } },
-        { publisher: UI, project: REPO, result: { kind: "refused" as const, error: "HTTP 403." } },
-        {
-          publisher: UI,
-          project: REPO,
-          result: { kind: "closed" as const, ticket, pinned: releaseTag("v0.5.1"), latest: releaseTag("v0.5.1") },
-        },
+      sweepReports: [
+        packageBumpSweepReport([
+          { publisher: UI, project: REPO, result: { kind: "opened" as const, ticket } },
+          { publisher: UI, project: REPO, result: { kind: "updated" as const, ticket } },
+          { publisher: UI, project: REPO, result: { kind: "refused" as const, error: "HTTP 403." } },
+          {
+            publisher: UI,
+            project: REPO,
+            result: { kind: "closed" as const, ticket, pinned: releaseTag("v0.5.1"), latest: releaseTag("v0.5.1") },
+          },
+        ]),
       ],
     };
     const closure = /closed .*#5, since household-ui is pinned at v0\.5\.1, which reaches the latest release v0\.5\.1/;

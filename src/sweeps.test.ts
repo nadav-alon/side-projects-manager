@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { SWEEPS, runSweeps, startLoopTurnSweeps, type Sweep, type SweepContext, type SweepReport } from "./sweeps.ts";
+import {
+  SWEEPS,
+  runSweeps,
+  startLoopTurnSweeps,
+  type LoopTurnSweepReport,
+  type Sweep,
+  type SweepContext,
+  type SweepReport,
+} from "./sweeps.ts";
 
 const context = {} as SweepContext;
 
@@ -16,22 +24,22 @@ describe("runSweeps", () => {
         return report;
       },
     });
-    const into: SweepReport = {};
+    const into: SweepReport[] = [];
     await runSweeps(
-      [sweep("a", { uniformSyncSweeps: [] }), sweep("b", {}), sweep("c", { failingWorkflows: [] })],
+      [sweep("a", { aside: " a" }), sweep("b", {}), sweep("c", { waiting: ["c"] })],
       context,
       into,
     );
     assert.deepEqual(ran, ["a", "b", "c"]);
-    assert.deepEqual(into, { uniformSyncSweeps: [], failingWorkflows: [] });
+    assert.deepEqual(into, [{ aside: " a" }, {}, { waiting: ["c"] }]);
   });
 
   it("keeps the reports of the sweeps before one that throws", async () => {
-    const into: SweepReport = {};
+    const into: SweepReport[] = [];
     await assert.rejects(
       runSweeps(
         [
-          { name: "ok", runs: "once per invocation", run: async () => ({ packageBumpSweeps: [] }) },
+          { name: "ok", runs: "once per invocation", run: async () => ({ section: "ok" }) },
           { name: "bad", runs: "once per invocation", run: async () => Promise.reject(new Error("boom")) },
         ],
         context,
@@ -39,13 +47,13 @@ describe("runSweeps", () => {
       ),
       /boom/,
     );
-    assert.deepEqual(into, { packageBumpSweeps: [] });
+    assert.deepEqual(into, [{ section: "ok" }]);
   });
 });
 
 describe("runSweeps and selection-scan sweeps", () => {
   it("leaves a sweep that runs at each selection scan to the scan", async () => {
-    const into: SweepReport = {};
+    const into: SweepReport[] = [];
     await runSweeps(
       [
         {
@@ -57,7 +65,7 @@ describe("runSweeps and selection-scan sweeps", () => {
       context,
       into,
     );
-    assert.deepEqual(into, {});
+    assert.deepEqual(into, []);
   });
 });
 
@@ -133,7 +141,7 @@ describe("SWEEPS loop-turn entries", () => {
       settleReady: () => {},
       settleMerge: () => {},
     };
-    const into: SweepReport = {};
+    const into: LoopTurnSweepReport = {};
     startLoopTurnSweeps(SWEEPS, { ports: {}, state } as unknown as SweepContext, into);
     assert.deepEqual(into.settledReadies, []);
     assert.deepEqual(into.settledMerges, []);

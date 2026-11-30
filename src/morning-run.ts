@@ -187,7 +187,9 @@ import {
 } from "./summary.ts";
 import { postFailingCheckThreads } from "./failing-check-threads.ts";
 import { settledChecks } from "./settled-checks.ts";
-import { SWEEPS, runSweeps, startLoopTurnSweeps, sweepFacts, type SweepReport } from "./sweeps.ts";
+import type { ConflictSweepOutcome } from "./conflict-sweep.ts";
+import type { SpecReviewSweepOutcome } from "./spec-review-sweep.ts";
+import { SWEEPS, runSweeps, startLoopTurnSweeps, type LoopTurnSweepReport, type SweepReport } from "./sweeps.ts";
 import { SANDBOX_DIRECTORY } from "./sandbox-directory.ts";
 
 /**
@@ -340,15 +342,18 @@ export async function morningLoop(
   // stays empty if the invocation never gets that far, the same as an
   // invocation that got that far but found an empty registry.
   let outcomes: ProjectOutcome[] = [];
-  // Filled from three sources. `runSweeps` below fills it once per invocation with
-  // the once-per-invocation sweeps: whether a project's uniform files are stale,
-  // pins an older release, or has a failing workflow says nothing about ticket
-  // selection, and a clone is too heavy to repeat per scan. The each-selection-scan
-  // sweeps' fields (`conflictSweeps`, `specReviewSweeps`) are copied in from
-  // `selecting.sweeps()` further down. The each-loop-turn sweeps, started by
-  // `startLoopTurnSweeps`, fill `settledMerges` and `settledReadies` in place at
-  // each loop turn.
-  const sweepReport: SweepReport = {};
+  // Populated from `selecting.sweeps()` and `selecting.specReviewSweeps()`
+  // alongside `outcomes`: every conflict and spec review sweep the invocation
+  // ran, one per non-paused project per selection.
+  let conflictSweeps: ConflictSweepOutcome[] = [];
+  let specReviewSweeps: SpecReviewSweepOutcome[] = [];
+  // Filled by `runSweeps` below, once per invocation: whether a project's uniform
+  // files are stale, pins an older release, or has a failing workflow says
+  // nothing about ticket selection, and a clone is too heavy to repeat per scan.
+  const sweepReports: SweepReport[] = [];
+  // Filled in place at each loop turn by the each-loop-turn sweeps, started by
+  // `startLoopTurnSweeps`: what the pending merge and ready sweeps settled.
+  const loopTurnReport: LoopTurnSweepReport = {};
   // Populated from `worked.freed()` once `worked` exists: every ticket a dead
   // in-flight invocation had recorded, freed for this invocation to select.
   let freedTickets: FreedWorkedTicket[] = [];
@@ -408,14 +413,14 @@ export async function morningLoop(
     const gate = invocationBudgetGate(ports, state.projectStates());
     // Run once, ahead of the first iteration; why each sweep sits where it
     // does is on its entry in `SWEEPS`.
-    await runSweeps(SWEEPS, { ports, state }, sweepReport);
+    await runSweeps(SWEEPS, { ports, state }, sweepReports);
     // Keyed by each iteration's own completion, so the tickets an in-progress
     // consultation names are exactly the ones still running when it asks —
     // never the one it is asking on behalf of, which is passed separately.
     const inProgress = new Map<Promise<void>, Ticket>();
     // Run once per turn of the loop below, ahead of selection; what the
-    // pending merge and ready sweeps settle lands in `sweepReport`.
-    const sweepTurn = startLoopTurnSweeps(SWEEPS, { ports, state }, sweepReport);
+    // pending merge and ready sweeps settle lands in `loopTurnReport`.
+    const sweepTurn = startLoopTurnSweeps(SWEEPS, { ports, state }, loopTurnReport);
     // What an iteration in progress threw, rethrown once the others finish:
     // only a port breaking its own contract gets here.
     const thrown: unknown[] = [];
@@ -614,8 +619,8 @@ export async function morningLoop(
       // The scan sweeps' reports, read back the same way: every conflict and
       // spec review sweep the invocation ran, one per non-paused project per
       // selection.
-      sweepReport.conflictSweeps = selecting.sweeps();
-      sweepReport.specReviewSweeps = selecting.specReviewSweeps();
+      conflictSweeps = selecting.sweeps();
+      specReviewSweeps = selecting.specReviewSweeps();
       // State is written back at the end of every invocation, including one that
       // worked nothing and one whose run failed part way, so that a machine
       // which has run the loop always has a state document to read next morning.
@@ -648,7 +653,11 @@ export async function morningLoop(
     iterations,
     standDown,
     invocationFailure,
-    ...sweepFacts(sweepReport),
+    conflictSweeps,
+    specReviewSweeps,
+    sweepReports,
+    settledMerges: loopTurnReport.settledMerges ?? [],
+    settledReadies: loopTurnReport.settledReadies ?? [],
     freedFromDeadInvocation: freedTickets,
     selfUpdateFailure,
   };
