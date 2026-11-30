@@ -40,9 +40,15 @@ async function conflictedCheckout(): Promise<{ checkout: string; upstream: strin
   return { checkout, upstream, cleanup: () => rm(root, { recursive: true, force: true }) };
 }
 
-function run(checkout: string): { output: string } {
+/** Runs the script with the image check reporting a current image, unless `extraEnv` replaces it. */
+function run(checkout: string, extraEnv: Record<string, string> = {}): { output: string } {
   const result = spawnSync(SCRIPT, [checkout], {
-    env: { ...GIT_ENV, SIDE_PROJECTS_MANAGER_HOME: checkout },
+    env: {
+      ...GIT_ENV,
+      SIDE_PROJECTS_MANAGER_HOME: checkout,
+      SIDE_PROJECTS_MANAGER_IMAGE_CHECK: "true",
+      ...extraEnv,
+    },
     encoding: "utf8",
   });
   return { output: result.stdout + result.stderr };
@@ -103,18 +109,13 @@ describe("scripts/self-update.sh rebuilding a stale sandbox image", () => {
   }
 
   function runWith(checkout: string, check: string, build: string): void {
-    spawnSync(SCRIPT, [checkout], {
-      env: {
-        ...GIT_ENV,
-        SIDE_PROJECTS_MANAGER_HOME: checkout,
-        SIDE_PROJECTS_MANAGER_IMAGE_CHECK: check,
-        SIDE_PROJECTS_MANAGER_IMAGE_BUILD: build,
-      },
-      encoding: "utf8",
+    run(checkout, {
+      SIDE_PROJECTS_MANAGER_IMAGE_CHECK: check,
+      SIDE_PROJECTS_MANAGER_IMAGE_BUILD: build,
     });
   }
 
-  it("rebuilds after a pull that moved the checkout when the image is stale, and not when it is current", async () => {
+  it("rebuilds when the image is stale, and not when it is current", async () => {
     const stale = await behindCheckout();
     const current = await behindCheckout();
     try {
@@ -128,29 +129,55 @@ describe("scripts/self-update.sh rebuilding a stale sandbox image", () => {
     }
   });
 
-  it("does not check the image when the pull moved nothing", async () => {
+  it("retries a failed rebuild on a firing whose pull moved nothing, keeping the failure until the image is current", async () => {
     const { checkout, cleanup } = await behindCheckout();
     try {
-      runWith(checkout, "true", "true");
-      runWith(checkout, "echo Warning: stale", "touch built");
-      assert.ok(!(await readdir(checkout)).includes("built"));
+      runWith(checkout, "echo Warning: stale", "echo boom; exit 1");
+      assert.match(await readFile(path.join(checkout, SELF_UPDATE_FAILURE_FILE), "utf8"), /boom/);
+
+      // The next firing pulls nothing, finds the image still stale and tries again.
+      runWith(checkout, "echo Warning: stale", "touch built; exit 1");
+      assert.ok((await readdir(checkout)).includes("built"));
+      assert.ok((await readdir(checkout)).includes(SELF_UPDATE_FAILURE_FILE));
+
+      // A rebuild that succeeds ends it.
+      runWith(checkout, "echo Warning: stale", "true");
+      assert.ok(!(await readdir(checkout)).includes(SELF_UPDATE_FAILURE_FILE));
     } finally {
       await cleanup();
     }
   });
 
-  it("leaves a failed rebuild's output for the summary to announce once", async () => {
+  it("writes no new failure while the image stays stale after the loop announced one", async () => {
     const { checkout, cleanup } = await behindCheckout();
     try {
-      runWith(checkout, "echo Warning: stale", "echo no space left; exit 1");
-      const store = documentStore(checkout);
-      const failure = await store.loadSelfUpdateFailure();
-      assert.match(failure ?? "", /sandbox image rebuild failed[\s\S]*no space left/);
-      await store.markSelfUpdateFailureAnnounced(failure ?? "");
-      assert.equal(await store.loadSelfUpdateFailure(), undefined);
+      await writeFile(path.join(checkout, SELF_UPDATE_FAILURE_ANNOUNCED_FILE), "");
+      runWith(checkout, "echo Warning: stale", "exit 1");
+      const left = await readdir(checkout);
+      assert.ok(!left.includes(SELF_UPDATE_FAILURE_FILE));
+      assert.ok(left.includes(SELF_UPDATE_FAILURE_ANNOUNCED_FILE));
     } finally {
       await cleanup();
     }
+  });
+
+  it("neither rebuilds nor clears a failure when the check itself crashes", async () => {
+    const { checkout, cleanup } = await behindCheckout();
+    try {
+      await writeFile(path.join(checkout, SELF_UPDATE_FAILURE_FILE), "kept\n");
+      runWith(checkout, "echo oops >&2; exit 1", "touch built");
+      const left = await readdir(checkout);
+      assert.ok(!left.includes("built"));
+      assert.ok(left.includes(SELF_UPDATE_FAILURE_FILE));
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("relies on scripts/check-sandbox-image.ts printing its warning to stdout and exiting 0", async () => {
+    const source = await readFile(path.resolve(import.meta.dirname, "../scripts/check-sandbox-image.ts"), "utf8");
+    assert.match(source, /console\.log\(warning\)/);
+    assert.doesNotMatch(source, /process\.exit|console\.(warn|error)/);
   });
 });
 

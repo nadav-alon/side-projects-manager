@@ -2,7 +2,8 @@
 # After a merge — `git pull` included — says whether the sandbox image the
 # next run would use still matches the checkout the merge just changed.
 #
-# The image is built by hand (`npm run sandbox:build`), so a merge that brings
+# The image is built by hand (`npm run sandbox:build`) unless the loop's self-update
+# pull rebuilds it, so a merge you pull yourself that brings
 # in a new Dockerfile, or a new version of a skill the image bakes in, leaves
 # the built image behind without touching it. Nothing fails loudly when it
 # does: a skill that only exists in the checkout is simply absent from the
