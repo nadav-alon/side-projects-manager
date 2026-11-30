@@ -30,11 +30,15 @@ export interface SweepContext {
   state: InvocationState;
 }
 
-/** One of the sweeps an invocation runs once, ahead of its first iteration. */
-export interface Sweep {
+/** A sweep an invocation runs once, ahead of its first iteration. */
+export interface InvocationSweep {
   readonly name: string;
+  readonly runs: "once per invocation";
   run(context: SweepContext): Promise<SweepReport>;
 }
+
+/** The sweeps `runSweeps` runs: those declaring they run once per invocation. */
+export type Sweep = InvocationSweep;
 
 /**
  * The invocation's once-per-invocation sweeps, in the order they run, all
@@ -42,20 +46,23 @@ export interface Sweep {
  * one entry here; one that adds a fact also names its field in `SweepFacts`
  * and `sweepFacts`.
  */
-export const SWEEPS: readonly Sweep[] = [
+export const SWEEPS: readonly InvocationSweep[] = [
   {
     // A registered project's uniform files are either stale or they are not,
     // regardless of which ticket, if any, this invocation goes on to select.
     name: "uniform sync sweep",
+    runs: "once per invocation",
     run: async ({ ports }) => ({ uniformSyncSweeps: await uniformSyncSweepAll(ports) }),
   },
   {
     name: "package bump sweep",
+    runs: "once per invocation",
     run: async ({ ports }) => ({ packageBumpSweeps: await packageBumpSweepAll(ports) }),
   },
   {
     // Before selection, so the ticket it files is one this very invocation can pick.
     name: "ux-script sweep",
+    runs: "once per invocation",
     run: async ({ ports }) => {
       await uxScriptSweepAll(ports);
       return {};
@@ -63,12 +70,14 @@ export const SWEEPS: readonly Sweep[] = [
   },
   {
     name: "failing workflows",
+    runs: "once per invocation",
     run: async ({ ports }) => ({ failingWorkflows: await failingWorkflowsAll(ports) }),
   },
   {
     // Pruned on the same once-per-invocation footing: a closed ticket's grant
     // record says nothing about which ticket is selected next.
     name: "grant",
+    runs: "once per invocation",
     run: async ({ ports, state }) => {
       await grantSweep(ports.tracker, state);
       return {};
@@ -78,6 +87,7 @@ export const SWEEPS: readonly Sweep[] = [
     // The same footing: whether a ticket still waits on the developer says
     // nothing about which ticket is selected next.
     name: "recorded discovery",
+    runs: "once per invocation",
     run: async ({ ports }) => {
       await recordedDiscoverySweep(ports.tracker, ports.store);
       return {};

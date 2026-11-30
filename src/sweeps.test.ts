@@ -10,6 +10,7 @@ describe("runSweeps", () => {
     const ran: string[] = [];
     const sweep = (name: string, report: SweepReport): Sweep => ({
       name,
+      runs: "once per invocation",
       run: async () => {
         ran.push(name);
         return report;
@@ -30,8 +31,8 @@ describe("runSweeps", () => {
     await assert.rejects(
       runSweeps(
         [
-          { name: "ok", run: async () => ({ packageBumpSweeps: [] }) },
-          { name: "bad", run: async () => Promise.reject(new Error("boom")) },
+          { name: "ok", runs: "once per invocation", run: async () => ({ packageBumpSweeps: [] }) },
+          { name: "bad", runs: "once per invocation", run: async () => Promise.reject(new Error("boom")) },
         ],
         context,
         into,
@@ -43,6 +44,10 @@ describe("runSweeps", () => {
 });
 
 describe("SWEEPS", () => {
+  it("declares every once-per-invocation entry as running once per invocation", () => {
+    assert.ok(SWEEPS.every((sweep) => sweep.runs === "once per invocation"));
+  });
+
   it("lists the once-per-invocation sweeps in their running order", () => {
     assert.deepEqual(
       SWEEPS.map((sweep) => sweep.name),
