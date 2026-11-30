@@ -3427,7 +3427,10 @@ describe("composeInvocationReport", () => {
     assert.equal(tracker.published.length, 1);
     const body = tracker.published[0]!.body;
     const waiting = body.slice(body.indexOf("## Waiting on you"));
-    assert.match(waiting, /self-update pull failed/);
+    assert.match(
+      waiting,
+      /self-update failed, so the loop may be running on a stale checkout or sandbox image/,
+    );
     assert.match(waiting, /Your local changes to registry\.json would be overwritten/);
   });
 
