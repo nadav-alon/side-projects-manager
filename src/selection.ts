@@ -22,16 +22,15 @@ import {
   ticketKind,
   ticketPrioritiesIn,
 } from "./ports/index.ts";
-import {
-  conflictSweep,
-  type ConflictSweepOutcome,
-  type ConflictSweepRepoHost,
+import type {
+  ConflictSweepOutcome,
+  ConflictSweepRepoHost,
 } from "./conflict-sweep.ts";
-import {
-  specReviewSweep,
-  type SpecReviewSweepOutcome,
-  type SpecReviewSweepPorts,
+import type {
+  SpecReviewSweepOutcome,
+  SpecReviewSweepPorts,
 } from "./spec-review-sweep.ts";
+import { SWEEPS } from "./sweeps.ts";
 
 /** The project an iteration works, and the ticket it works there. */
 export interface Selection {
@@ -350,29 +349,25 @@ async function scan(
         pendingRebasePosts.delete(pullRequest);
       }
     }
-    const swept = await conflictSweep(
-      ports.repoHost,
-      project.repo,
-      project.turbo,
-      open,
-      pendingRebasePosts,
-    );
-    sweepOutcomes.push(swept);
-    for (const change of swept.changes) {
-      if (change.action === "commented") {
-        pendingRebasePosts.add(change.pullRequest);
+    // Every sweep that runs at each selection scan, in list order. The
+    // reports are kept whole, never deduplicated here: see `sweepOutcomes`.
+    let specReviewsOpened = false;
+    for (const sweep of SWEEPS) {
+      if (sweep.runs !== "each selection scan") {
+        continue;
+      }
+      const report = await sweep.run({ ports, project, open, pendingRebasePosts });
+      sweepOutcomes.push(...(report.conflictSweeps ?? []));
+      for (const specReviewsThisScan of report.specReviewSweeps ?? []) {
+        specReviewSweepOutcomes.push(specReviewsThisScan);
+        specReviewsOpened ||= specReviewsThisScan.opened.length > 0;
       }
     }
-    // Before selection, same as the conflict sweep, and over the same
-    // listing: a supertask this opens a spec review for is a fact about the
-    // repo, not about which ticket this scan goes on to select.
-    const specReviewsThisScan = await specReviewSweep(ports, project.repo, open);
-    specReviewSweepOutcomes.push(specReviewsThisScan);
     // Per `CONTEXT.md`'s "Spec review sweep": born selectable the same
     // morning it is opened. Everything below reads `open`, so a scan that
     // just opened one re-reads it here — the one extra tracker read a
     // supertask completing costs, and only on the mornings one does.
-    if (specReviewsThisScan.opened.length > 0) {
+    if (specReviewsOpened) {
       open = await ports.tracker.listOpenIssues(project.repo);
     }
     const ticketPriorities = ticketPrioritiesIn(open);

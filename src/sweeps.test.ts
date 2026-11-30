@@ -43,12 +43,42 @@ describe("runSweeps", () => {
   });
 });
 
+describe("runSweeps and selection-scan sweeps", () => {
+  it("leaves a sweep that runs at each selection scan to the scan", async () => {
+    const into: SweepReport = {};
+    await runSweeps(
+      [
+        {
+          name: "scan",
+          runs: "each selection scan",
+          run: async () => Promise.reject(new Error("must not run")),
+        },
+      ],
+      context,
+      into,
+    );
+    assert.deepEqual(into, {});
+  });
+});
+
 describe("SWEEPS", () => {
-  it("declares every once-per-invocation entry as running once per invocation", () => {
-    assert.ok(SWEEPS.every((sweep) => sweep.runs === "once per invocation"));
+  it("declares when each sweep runs", () => {
+    assert.deepEqual(
+      SWEEPS.map((sweep) => sweep.runs),
+      [
+        "once per invocation",
+        "once per invocation",
+        "once per invocation",
+        "once per invocation",
+        "once per invocation",
+        "once per invocation",
+        "each selection scan",
+        "each selection scan",
+      ],
+    );
   });
 
-  it("lists the once-per-invocation sweeps in their running order", () => {
+  it("lists the sweeps in their running order", () => {
     assert.deepEqual(
       SWEEPS.map((sweep) => sweep.name),
       [
@@ -58,6 +88,8 @@ describe("SWEEPS", () => {
         "failing workflows",
         "grant",
         "recorded discovery",
+        "conflict sweep",
+        "spec review sweep",
       ],
     );
   });
