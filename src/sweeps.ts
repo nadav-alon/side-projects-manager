@@ -1,6 +1,6 @@
 import { errorMessage } from "./error-message.ts";
 import type { InvocationState } from "./invocation-state.ts";
-import type { MorningLoopPorts } from "./morning-run.ts";
+import { pendingMergeSweep, pendingReadySweep, type MorningLoopPorts } from "./morning-run.ts";
 import { grantSweep } from "./grant-sweep.ts";
 import { recordedDiscoverySweep } from "./recorded-discovery-sweep.ts";
 import { packageBumpSweep, type PackageBumpOutcome } from "./package-bump-sweep.ts";
@@ -21,6 +21,8 @@ export type SweepFacts = Pick<
   | "failingWorkflows"
   | "conflictSweeps"
   | "specReviewSweeps"
+  | "settledMerges"
+  | "settledReadies"
 >;
 export type SweepReport = Partial<SweepFacts>;
 
@@ -32,6 +34,8 @@ export function sweepFacts(report: SweepReport): SweepFacts {
     failingWorkflows: report.failingWorkflows ?? [],
     conflictSweeps: report.conflictSweeps ?? [],
     specReviewSweeps: report.specReviewSweeps ?? [],
+    settledMerges: report.settledMerges ?? [],
+    settledReadies: report.settledReadies ?? [],
   };
 }
 
@@ -46,6 +50,18 @@ export interface InvocationSweep {
   readonly name: string;
   readonly runs: "once per invocation";
   run(context: SweepContext): Promise<SweepReport>;
+}
+
+/**
+ * A sweep that runs once per turn of the loop, ahead of selection. It is
+ * started once per invocation, which is where it takes what it needs of the
+ * state as it then stands; the function it returns is one turn's run. What it
+ * settles it adds in place to the arrays of `into`, which it seeds.
+ */
+export interface LoopTurnSweep {
+  readonly name: string;
+  readonly runs: "each loop turn";
+  start(context: SweepContext, into: SweepReport): () => Promise<void>;
 }
 
 /** What a selection-scan sweep runs over: one project's scan, and the invocation's selection ports. */
@@ -73,7 +89,7 @@ export interface ScanSweep {
 }
 
 /** Either kind of sweep: what the one list holds. */
-export type Sweep = InvocationSweep | ScanSweep;
+export type Sweep = InvocationSweep | LoopTurnSweep | ScanSweep;
 
 /**
  * The invocation's sweeps, in the order they run: those that run once per
@@ -130,6 +146,25 @@ export const SWEEPS: readonly Sweep[] = [
     },
   },
   {
+    // Ahead of the pending-merge sweep: it reads the merges that one settled,
+    // so the order of these two holds.
+    name: "pending ready sweep",
+    runs: "each loop turn",
+    start: ({ ports, state }, into) => {
+      into.settledReadies ??= [];
+      into.settledMerges ??= [];
+      return pendingReadySweep(ports, state, into.settledReadies, into.settledMerges);
+    },
+  },
+  {
+    name: "pending merge sweep",
+    runs: "each loop turn",
+    start: ({ ports, state }, into) => {
+      into.settledMerges ??= [];
+      return pendingMergeSweep(ports, state, into.settledMerges);
+    },
+  },
+  {
     // Before selection, over the listing the scan read: a pull request it
     // labels or unlabels is a fact about the repo, not about the ticket this
     // scan goes on to select.
@@ -178,6 +213,28 @@ export async function runSweeps(
     }
     Object.assign(into, await sweep.run(context));
   }
+}
+
+/**
+ * Starts every loop-turn sweep, in list order. The function returned runs one
+ * turn: each of them, in that order.
+ */
+export function startLoopTurnSweeps(
+  sweeps: readonly Sweep[],
+  context: SweepContext,
+  into: SweepReport,
+): () => Promise<void> {
+  const turns: (() => Promise<void>)[] = [];
+  for (const sweep of sweeps) {
+    if (sweep.runs === "each loop turn") {
+      turns.push(sweep.start(context, into));
+    }
+  }
+  return async () => {
+    for (const turn of turns) {
+      await turn();
+    }
+  };
 }
 
 /**
