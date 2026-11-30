@@ -58,10 +58,10 @@ export const REBASE_COMMENT = "/rebase";
 /**
  * The fixed heading a pull request body's nit section sits under. An
  * implementation run's own final output carries its section under this same
- * heading (`promptFor` in `container-sandbox.ts`), which {@link
+ * heading (`promptFor` in `prompt-builders.ts`), which {@link
  * RepoHost.openDraftPullRequest}'s `nits` argument is read off of; a review
  * run reads the heading back out of the pull request body itself
- * (`reviewPromptFor` in `container-sandbox.ts`). Declared here, beside the
+ * (`reviewPromptFor` in `prompt-builders.ts`). Declared here, beside the
  * port both ends read and write against, so the three can only ever agree
  * with each other.
  */
@@ -69,7 +69,7 @@ export const NIT_SECTION_HEADING = "## Nits";
 
 /**
  * One finding a review posts, in the shape the reviewer is told to post it
- * (`reviewPromptFor` in `container-sandbox.ts`, via {@link reviewFindingTemplate})
+ * (`reviewPromptFor` in `prompt-builders.ts`, via {@link reviewFindingTemplate})
  * and {@link RepoHost.hasReviewFindings} checks a pull request for: an inline
  * comment on the file and line it is actually about, not the pull request's
  * own issue-level comments. Declared once, beside the port, so the reviewer's

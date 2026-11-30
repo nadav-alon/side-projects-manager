@@ -14,20 +14,19 @@ import { NIT_SECTION_HEADING, reviewFindingTemplate, STANDARDS_FILE } from "../p
 
 /**
  * Where the agent writes discoveries inside the container — see
- * CONTEXT.md's "Discovery" and `promptFor`'s own instructions. `dockerCommand`
- * mounts `RunOptions.discoveriesDirectory` here, writable whatever `Mount`
- * the clone itself gets, so a review can file one exactly as a run can.
+ * CONTEXT.md's "Discovery" and `promptFor`'s own instructions. Declared here
+ * because the prompt tells the agent to write to it; `dockerCommand` in
+ * `container-sandbox.ts` mounts the host's discoveries directory at it.
  */
 export const DISCOVERIES_MOUNT = "/discoveries";
 
 /**
  * What every prompt tells the agent about filing a discovery — see
- * CONTEXT.md's "Discovery" and "Ready discovery". Closes `promptFor`,
- * `reviewPromptFor`, `specReviewPromptFor`, `applyReviewPromptFor` and
- * `rebasePromptFor` alike, so what a discovery is, where to file one, the
- * one-suggestion limit and the ready bar read the same whatever kind of
- * ticket the run is working — one wording rather than five copies to keep in
- * step.
+ * CONTEXT.md's "Discovery" and "Ready discovery". Closes every prompt
+ * builder in this module alike, so what a discovery is, where to file one,
+ * the one-suggestion limit and the ready bar read the same whatever kind of
+ * ticket the run is working — one wording rather than a copy per builder to
+ * keep in step.
  */
 const DISCOVERY_INSTRUCTIONS = [
   "If you learn something about this ticket the developer has to act on, file a discovery: one JSON",

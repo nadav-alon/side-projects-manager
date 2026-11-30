@@ -1385,7 +1385,7 @@ export async function readTranscriptTail(
 }
 
 /**
- * The leading counter `DISCOVERY_INSTRUCTIONS` asks the agent to open a
+ * The leading counter `DISCOVERY_INSTRUCTIONS` (in `prompt-builders.ts`) asks the agent to open a
  * discovery's filename with, for `readDiscoveries`'s sort — names it as
  * write order, rather than merely correlating with it the way a
  * modification time only approximately does. A name with no leading number
