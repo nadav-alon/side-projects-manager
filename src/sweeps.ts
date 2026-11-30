@@ -20,8 +20,6 @@ import {
 import { uxScriptSweep } from "./ux-script-sweep.ts";
 import { uniformSyncSweep, type UniformSyncSweepOutcome } from "./uniform-sync-sweep.ts";
 
-export type { SweepReport };
-
 /** What a sweep runs over: the invocation's ports and its live view of the state document. */
 export interface SweepContext {
   ports: MorningLoopPorts;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import type { SweepReport } from "./summary.ts";
 import {
   SWEEPS,
   runSweeps,
@@ -8,7 +9,6 @@ import {
   type LoopTurnSweepReport,
   type Sweep,
   type SweepContext,
-  type SweepReport,
 } from "./sweeps.ts";
 
 const context = {} as SweepContext;
@@ -26,12 +26,12 @@ describe("runSweeps", () => {
     });
     const into: SweepReport[] = [];
     await runSweeps(
-      [sweep("a", { aside: " a" }), sweep("b", {}), sweep("c", { waiting: ["c"] })],
+      [sweep("a", { aside: "a" }), sweep("b", {}), sweep("c", { waiting: ["c"] })],
       context,
       into,
     );
     assert.deepEqual(ran, ["a", "b", "c"]);
-    assert.deepEqual(into, [{ aside: " a" }, {}, { waiting: ["c"] }]);
+    assert.deepEqual(into, [{ aside: "a" }, {}, { waiting: ["c"] }]);
   });
 
   it("keeps the reports of the sweeps before one that throws", async () => {

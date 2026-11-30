@@ -3674,7 +3674,7 @@ describe("the package bump sweep in the summary", () => {
   const ticket = { repo: REPO, number: issueNumber(5), title: "Bump household-ui to v0.5.1" };
 
   it("names each bump ticket opened, rewritten or closed, and each refusal", () => {
-    const sweepFacts = {
+    const withBumps = {
       ...facts([reviewedCleanly(210)]),
       sweepReports: [
         packageBumpSweepReport([
@@ -3690,9 +3690,9 @@ describe("the package bump sweep in the summary", () => {
       ],
     };
     const closure = /closed .*#5, since household-ui is pinned at v0\.5\.1, which reaches the latest release v0\.5\.1/;
-    assert.match(summaryLine(sweepFacts), closure);
+    assert.match(summaryLine(withBumps), closure);
 
-    const body = summaryBody(sweepFacts, "line");
+    const body = summaryBody(withBumps, "line");
     assert.match(body, /## Package bumps/);
     assert.match(body.split("## Package bumps")[1] ?? "", closure);
 

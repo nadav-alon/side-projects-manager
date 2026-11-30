@@ -449,8 +449,8 @@ export type ProjectFailingWorkflow = FailingWorkflow & { repo: RepoSlug };
 
 /**
  * What a once-per-invocation sweep has to say in the summary, each part
- * absent when it has nothing to say: `aside` closes the summary line (led by
- * a space), `section` is a body section, and `waiting` are bullets for the
+ * absent when it has nothing to say: `aside` closes the summary line (the line
+ * adds the separating space), `section` is a body section, and `waiting` are bullets for the
  * body's "Waiting on you" section.
  */
 export interface SweepReport {
@@ -510,7 +510,7 @@ export function summaryLine(facts: SummaryFacts): string {
   const missingLabel = missingSupertaskLabelAside(projects);
   const sweeps = conflictSweepAside(facts.conflictSweeps);
   const specReviews = specReviewSweepAside(facts.specReviewSweeps);
-  const sweepAsides = facts.sweepReports.map((report) => report.aside ?? "").join("");
+  const sweepAsides = facts.sweepReports.map((report) => (report.aside === undefined ? "" : ` ${report.aside}`)).join("");
   const aside = `${skipped.length > 0 ? ` Skipped ${skipped.join(", ")}.` : ""}${passedOver}${missingLabel}${sweeps}${specReviews}${sweepAsides}`;
 
   if (iterations.length > 0) {
@@ -1249,7 +1249,7 @@ function uniformSyncSweepAside(uniformSyncSweeps: UniformSyncSweepOutcome[]): st
   const flagged = uniformSyncSweepFlagged(uniformSyncSweeps).map(
     (sweep) => `${sweep.repo} (${uniformSyncSweepPhrase(sweep.result)})`,
   );
-  return flagged.length > 0 ? ` Uniform sync sweep: ${flagged.join(", ")}.` : "";
+  return flagged.length > 0 ? `Uniform sync sweep: ${flagged.join(", ")}.` : "";
 }
 
 /** One bullet per project the uniform sync sweep flagged, naming what came of it. */
@@ -1266,18 +1266,23 @@ function uniformSyncSweepSection(
   return ["## Uniform sync sweep", ...lines].join("\n");
 }
 
+/** A report of an aside and a section, each left out when it has nothing to say. */
+function asideAndSection(aside: string, section: string | undefined): SweepReport {
+  return { ...(aside === "" ? {} : { aside }), ...(section === undefined ? {} : { section }) };
+}
+
 /** The report of the uniform sync sweep over every project it swept. */
 export function uniformSyncSweepReport(outcomes: UniformSyncSweepOutcome[]): SweepReport {
   const aside = uniformSyncSweepAside(outcomes);
   const section = uniformSyncSweepSection(outcomes);
-  return { ...(aside === "" ? {} : { aside }), ...(section === undefined ? {} : { section }) };
+  return asideAndSection(aside, section);
 }
 
 /** The report of the package bump sweep over every project it swept. */
 export function packageBumpSweepReport(outcomes: PackageBumpOutcome[]): SweepReport {
   const aside = packageBumpAside(outcomes);
   const section = packageBumpSection(outcomes);
-  return { ...(aside === "" ? {} : { aside }), ...(section === undefined ? {} : { section }) };
+  return asideAndSection(aside, section);
 }
 
 /** The report of the failing-workflow read: one waiting bullet per failing workflow. */
@@ -1306,7 +1311,7 @@ function packageBumpAside(packageBumpSweeps: PackageBumpOutcome[]): string {
   const phrases = packageBumpSweeps.map(
     (outcome) => `${outcome.project} (${packageBumpPhrase(outcome)})`,
   );
-  return phrases.length > 0 ? ` Package bumps: ${phrases.join(", ")}.` : "";
+  return phrases.length > 0 ? `Package bumps: ${phrases.join(", ")}.` : "";
 }
 
 /** One bullet per bump ticket the package bump sweep opened, rewrote or closed, or refusal it met. */

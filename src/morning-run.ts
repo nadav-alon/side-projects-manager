@@ -184,12 +184,13 @@ import {
   type InvocationStandDown,
   type SummaryFacts,
   type SummaryTracker,
+  type SweepReport,
 } from "./summary.ts";
 import { postFailingCheckThreads } from "./failing-check-threads.ts";
 import { settledChecks } from "./settled-checks.ts";
 import type { ConflictSweepOutcome } from "./conflict-sweep.ts";
 import type { SpecReviewSweepOutcome } from "./spec-review-sweep.ts";
-import { SWEEPS, runSweeps, startLoopTurnSweeps, type LoopTurnSweepReport, type SweepReport } from "./sweeps.ts";
+import { SWEEPS, runSweeps, startLoopTurnSweeps, type LoopTurnSweepReport } from "./sweeps.ts";
 import { SANDBOX_DIRECTORY } from "./sandbox-directory.ts";
 
 /**
