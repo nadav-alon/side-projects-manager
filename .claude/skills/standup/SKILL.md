@@ -1,6 +1,7 @@
 ---
 name: standup
 description: Report what every registered side project is waiting on the developer for, then rapid-fire the decisions and apply the answers to the tracker. Use when the developer asks for status, what's waiting, what's blocked, or to rapid-fire their stuff.
+model: sonnet
 ---
 
 Two phases: a **standup** report, then **rapid fire** through what only the developer can decide. Run from the manager home, where `registry.json`, `journal.json` and `trigger.log` live. `trigger.log` rotates into `trigger.log.1`, `.2`, … up to `scripts/self-update.sh`'s `keep`, `.1` newest. The labels are `docs/agents/triage-labels.md`'s; the terms (turbo, turboable, hand back) are `CONTEXT.md`'s.
