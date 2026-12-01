@@ -49,10 +49,10 @@ import {
   containerPath,
   RESERVED_CONTAINER_PATHS,
   commitSha,
+  effortLevel,
   hostPath,
   issueNumber,
   milliseconds,
-  effortLevel,
   modelName,
   NIT_SECTION_HEADING,
   nits,
@@ -4255,6 +4255,25 @@ describe("containerSandbox.applyReview", () => {
     assert.equal(seen, "sonnet");
   });
 
+  it("passes the effort to the agent CLI", async () => {
+    const { directory } = await hostedProject();
+    let seen: string | undefined;
+    const sandbox = testSandbox(async ({ effort }) => {
+      seen = effort;
+      return { output: "", tokensUsed: tokenCount(0) };
+    }, headIsBranch);
+
+    await sandbox.applyReview({
+      image: TEST_IMAGE,
+      ticket: APPLY_REVIEW_TICKET,
+      checkout: directory,
+      spendCeiling: CEILING,
+      effort: effortLevel("high"),
+    });
+
+    assert.equal(seen, "high");
+  });
+
   it("returns the agent's own output and what the run cost", async () => {
     const { directory } = await hostedProject();
     const sandbox = testSandbox(async () => ({
@@ -5223,7 +5242,8 @@ describe("containerSandbox with the real docker container", () => {
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, checkoutDirectory) =>
-        sandbox.run({ image: TEST_IMAGE,
+        sandbox.run({
+          image: TEST_IMAGE,
           ticket: TICKET,
           checkout: checkoutDirectory,
           spendCeiling: usd(2.5),
@@ -5381,7 +5401,8 @@ fi`;
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, directory) =>
-        sandbox.run({ image: TEST_IMAGE,
+        sandbox.run({
+          image: TEST_IMAGE,
           ticket: TICKET,
           checkout: directory,
           spendCeiling: CEILING,
@@ -5407,7 +5428,12 @@ fi`;
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, directory) =>
-        sandbox.run({ image: TEST_IMAGE, ticket: TICKET, checkout: directory, spendCeiling: CEILING }),
+        sandbox.run({
+          image: TEST_IMAGE,
+          ticket: TICKET,
+          checkout: directory,
+          spendCeiling: CEILING,
+        }),
     );
 
     const [call] = await docker.calls();
@@ -5419,7 +5445,8 @@ fi`;
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, directory) =>
-        sandbox.run({ image: TEST_IMAGE,
+        sandbox.run({
+          image: TEST_IMAGE,
           ticket: TICKET,
           checkout: directory,
           spendCeiling: CEILING,
@@ -5439,7 +5466,8 @@ fi`;
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, directory) =>
-        sandbox.run({ image: TEST_IMAGE,
+        sandbox.run({
+          image: TEST_IMAGE,
           ticket: TICKET,
           checkout: directory,
           spendCeiling: CEILING,
@@ -5458,7 +5486,8 @@ fi`;
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, directory) =>
-        sandbox.review({ image: TEST_IMAGE,
+        sandbox.review({
+          image: TEST_IMAGE,
           ticket: REVIEW_TICKET,
           checkout: directory,
           spendCeiling: CEILING,
@@ -5480,7 +5509,8 @@ fi`;
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, directory) =>
-        sandbox.review({ image: TEST_IMAGE,
+        sandbox.review({
+          image: TEST_IMAGE,
           ticket: REVIEW_TICKET,
           checkout: directory,
           spendCeiling: CEILING,
@@ -5829,7 +5859,8 @@ fi`;
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, directory) =>
-        sandbox.review({ image: TEST_IMAGE,
+        sandbox.review({
+          image: TEST_IMAGE,
           ticket: REVIEW_TICKET,
           checkout: directory,
           spendCeiling: CEILING,
@@ -5979,7 +6010,8 @@ fi`;
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, directory) =>
-        sandbox.review({ image: TEST_IMAGE,
+        sandbox.review({
+          image: TEST_IMAGE,
           ticket: REVIEW_TICKET,
           checkout: directory,
           spendCeiling: CEILING,
