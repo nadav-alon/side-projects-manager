@@ -5904,7 +5904,7 @@ describe("morningLoop", () => {
         waitingOn(ports),
         new RegExp(`pilot#${ticket.number}: still ready-for-agent`),
       );
-      assert.deepEqual(ports.repoHost.labelled, []);
+      assert.deepEqual(ports.repoHost.labelled.map((labelled) => labelled.label), ["applied-review"]);
     });
 
     it("reports a refused label without reopening a finished apply-review's ticket", async (t) => {
@@ -6024,6 +6024,38 @@ describe("morningLoop", () => {
           readyForHumanLabels(ports),
           [],
         );
+      });
+
+      it("still merges when closing the ticket throws although it did close", async (t) => {
+        const ports = fakePorts();
+        queuedTurboable(ports);
+        const close = ports.tracker.closeApplyReviewTicket.bind(ports.tracker);
+        t.mock.method(ports.tracker, "closeApplyReviewTicket", async (...args: Parameters<typeof close>) => {
+          await close(...args);
+          throw new Error("GraphQL error");
+        });
+
+        const report = await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+        const outcome = report.iterations[0];
+        assert.equal(outcome?.kind === "applied-review" ? outcome.notClosed : undefined, undefined);
+        assert.deepEqual(ports.repoHost.labelled.map((labelled) => labelled.label), ["applied-review"]);
+      });
+
+      it("still labels and merges when closing the ticket fails and it is still open, reporting the failed close", async (t) => {
+        const ports = fakePorts();
+        queuedTurboable(ports);
+        t.mock.method(ports.tracker, "closeApplyReviewTicket", async () => {
+          throw new Error("issue is locked");
+        });
+
+        const report = await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+        const outcome = report.iterations[0];
+        assert.equal(outcome?.kind === "applied-review" ? outcome.notClosed?.kind : undefined, "close-failed");
+        assert.match(report.message, /issue is locked/);
       });
 
       it("labels the pull request ready-for-human instead of merging when the repo host refuses the merge, reporting rather than raising it", async (t) => {

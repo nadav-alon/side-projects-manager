@@ -2645,8 +2645,9 @@ async function runApplyReview(
  *
  * On a turbo project, once the ticket has closed, this also runs the merge
  * gate (`mergeGate`) — `mergeGateContext.implementation` read by the caller
- * before the ticket closed — and folds its own verdict in as `merge` — never
- * when closing itself failed, the same as the label above. The merge gate is
+ * before the ticket closed — and folds its own verdict in as `merge`, also when
+ * closing itself failed, the same as the label above: a failed close is first
+ * re-read, and counts as one only while the ticket is still open. The merge gate is
  * unaffected by `stillBlocked`: a pull request it merges no longer closes the
  * ticket either, per the demotion above, so merging it is still the right
  * outcome.
@@ -2700,16 +2701,20 @@ async function finishApplyReview(
       };
     }
   }
+  let notClosed: AppliedReview["notClosed"];
   try {
     await ports.tracker.closeApplyReviewTicket(
       ticket,
       appliedReviewComment(pullRequest, applied.answers, stillBlocked),
     );
   } catch (error: unknown) {
-    return {
-      ...applied,
-      notClosed: { kind: "close-failed", error: errorMessage(error) },
-    };
+    // The tracker can report a failure for a close that went through, so the
+    // ticket is re-read before the close counts as failed. Either way the
+    // label and the merge gate still run: the gate is what records a pending
+    // merge, and skipping it would leave the pull request unmerged for good.
+    if (await ticketStillOpen(ports, ticket)) {
+      notClosed = { kind: "close-failed", error: errorMessage(error) };
+    }
   }
   const labelled = await labelClosedPullRequest(
     ports,
@@ -2721,6 +2726,7 @@ async function finishApplyReview(
     ...labelled,
     ...(stillBlocked !== undefined && { demoted: stillBlocked }),
     ...(readyHeld !== undefined && { readyHeld }),
+    ...(notClosed !== undefined && { notClosed }),
   };
   // A pull request left a draft is never merged: the gate is given the checks
   // the ready-mark already read, so running ones are recorded pending beside
@@ -2731,6 +2737,20 @@ async function finishApplyReview(
   }
   const merge = await mergeGate(ports, ticket, mergeGateContext, heldChecks(readyHeld));
   return { ...closed, merge };
+}
+
+/**
+ * Whether `ticket` is still open, read fresh. True where the read cannot say
+ * — it throws, or the backlog it reached is truncated without the ticket —
+ * so an unconfirmed close is reported as failed rather than assumed made.
+ */
+async function ticketStillOpen(ports: MorningLoopPorts, ticket: ApplyReviewTicket): Promise<boolean> {
+  try {
+    const open = await ports.tracker.listOpenIssues(ticket.repo);
+    return open.truncated || open.issues.some((issue) => issue.ticket.number === ticket.number);
+  } catch {
+    return true;
+  }
 }
 
 /** The comment an apply-review ticket is handed back with once its pull request is red after the one automatic retry. */
