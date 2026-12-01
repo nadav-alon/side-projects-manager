@@ -14,6 +14,7 @@ import type {
   DiscoveredTicketSummary,
   Discovery,
   DiscoveryDirectory,
+  EffortLevel,
   ModelName,
   ModelRefusal,
   OnRunProgress,
@@ -455,6 +456,8 @@ export interface RunOptions {
   mountsWritable?: true;
   /** As `RunRequest.model`, absent to leave the image's own pin in force. */
   model?: ModelName;
+  /** As `RunRequest.effort`, absent to leave the CLI's default in force. */
+  effort?: EffortLevel;
   /**
    * Called with the run's progress as the container's stdout streams events.
    * Absent, nothing is read before the container ends.
@@ -926,7 +929,7 @@ async function runOnClone(
   onStarted?: OnRunStarted,
   onPoll?: () => void,
 ): Promise<RunOutcome> {
-  const { ticket, checkout: project, spendCeiling, model, salvageBranch } = request;
+  const { ticket, checkout: project, spendCeiling, model, effort, salvageBranch } = request;
 
   return withThrowawayClone("run", async (clone) => {
     let onto: Branch | undefined;
@@ -1027,6 +1030,7 @@ async function runOnClone(
           ...(request.onProgress !== undefined && { onProgress: request.onProgress }),
         },
         model,
+        effort,
         roots,
         onStarted,
         onPoll,
@@ -1179,9 +1183,10 @@ async function attempt(
   kind: RunKind,
   options: Omit<
     RunOptions,
-    "model" | "image" | "kind" | "transcriptDirectory" | "discoveriesDirectory" | "signal"
+    "model" | "effort" | "image" | "kind" | "transcriptDirectory" | "discoveriesDirectory" | "signal"
   >,
   model: ModelName | undefined,
+  effort: EffortLevel | undefined,
   { transcriptsRoot, discoveriesRoot }: SandboxRoots,
   onStarted?: OnRunStarted,
   onPoll?: () => void,
@@ -1207,6 +1212,7 @@ async function attempt(
       discoveriesDirectory: discoveriesDir,
       signal: controller.signal,
       ...(model === undefined ? {} : { model }),
+      ...(effort === undefined ? {} : { effort }),
     });
     return finishAgentRun(
       agent,
@@ -1795,7 +1801,7 @@ async function reviewOnClone(
   roots: SandboxRoots,
   onStarted?: OnRunStarted,
 ): Promise<ReviewOutcome> {
-  const { checkout: project, spendCeiling, model } = request;
+  const { checkout: project, spendCeiling, model, effort } = request;
 
   return withThrowawayClone(kind, async (clone) => {
     await fetchOrigin(project);
@@ -1817,6 +1823,7 @@ async function reviewOnClone(
         ...(request.onProgress !== undefined && { onProgress: request.onProgress }),
       },
       model,
+      effort,
       roots,
       onStarted,
     );
@@ -2000,6 +2007,7 @@ async function pushingRunOnClone<T extends ApplyReviewTicket | RebaseTicket>(
     checkout: Checkout;
     spendCeiling: Usd;
     model?: ModelName;
+    effort?: EffortLevel;
     manager?: true;
     discovered?: readonly DiscoveredTicketSummary[];
     onProgress?: OnRunProgress;
@@ -2009,7 +2017,7 @@ async function pushingRunOnClone<T extends ApplyReviewTicket | RebaseTicket>(
   options: { ignoreProjectSettings?: true },
   onStarted?: OnRunStarted,
 ): Promise<ApplyReviewOutcome> {
-  const { ticket, checkout: project, spendCeiling, model, manager } = request;
+  const { ticket, checkout: project, spendCeiling, model, effort, manager } = request;
   const head = await pullRequestHead(ticket.pullRequest.url);
 
   return withThrowawayClone(kind, async (clone) => {
@@ -2030,6 +2038,7 @@ async function pushingRunOnClone<T extends ApplyReviewTicket | RebaseTicket>(
         ...(request.onProgress !== undefined && { onProgress: request.onProgress }),
       },
       model,
+      effort,
       roots,
       onStarted,
     );
@@ -2925,6 +2934,7 @@ function dockerCommand(
     playwrightMcp,
     ignoreProjectSettings,
     model,
+    effort,
     transcriptDirectory,
     discoveriesDirectory,
   }: RunOptions,
@@ -3004,6 +3014,9 @@ function dockerCommand(
     // a shell, so whatever the name contains reaches the CLI as one argument
     // rather than being interpreted.
     ...(model === undefined ? [] : ["--model", model]),
+    // As `model`: absent leaves the CLI's own default in force, and the level
+    // is its own element.
+    ...(effort === undefined ? [] : ["--effort", effort]),
     // Only a run that asked for a browser gets one: the server is a process
     // per run, and every other kind has no use for it. Inline JSON rather than
     // a file, so there is nothing to mount or keep in step with the image.

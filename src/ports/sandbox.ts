@@ -14,6 +14,7 @@ import type {
   Ticket,
   TicketKind,
 } from "./issue-tracker.ts";
+import type { EffortLevel } from "./effort-level.ts";
 import type { ModelName } from "./model-name.ts";
 import type { Nits } from "./nits.ts";
 import type { ReadOnlyMount } from "./read-only-mount.ts";
@@ -98,6 +99,12 @@ export interface RunRequest {
    */
   model?: ModelName;
   /**
+   * The effort level to start the agent CLI on, absent to leave the CLI's own
+   * default in force. Independent of `model`: a request may carry either, both
+   * or neither.
+   */
+  effort?: EffortLevel;
+  /**
    * The ticket's own salvage record's branch, absent when it carries none.
    * See CONTEXT.md's "Salvage": a limit refusal, or a post-start
    * infrastructure failure, that left commits keeps its branch for the
@@ -147,6 +154,8 @@ export interface ReviewRequest {
   spendCeiling: Usd;
   /** As `RunRequest.model`. */
   model?: ModelName;
+  /** As `RunRequest.effort`. */
+  effort?: EffortLevel;
   /** As `RunRequest.discovered`. */
   discovered?: readonly DiscoveredTicketSummary[];
   /** As `RunRequest.image`. */
@@ -169,6 +178,8 @@ export interface ApplyReviewRequest {
   spendCeiling: Usd;
   /** As `RunRequest.model`. */
   model?: ModelName;
+  /** As `RunRequest.effort`. */
+  effort?: EffortLevel;
   /**
    * As `RegisteredProject.manager` (`store.ts`): set only for the manager's
    * own project, where `UNIFORM_FILES` are the source rather than a copy, so
@@ -200,6 +211,8 @@ export interface ReviewRequestFor<T extends Ticket> {
   spendCeiling: Usd;
   /** As `RunRequest.model`. */
   model?: ModelName;
+  /** As `RunRequest.effort`. */
+  effort?: EffortLevel;
   /** As `RunRequest.discovered`. */
   discovered?: readonly DiscoveredTicketSummary[];
   /** As `RunRequest.image`. */
@@ -232,6 +245,8 @@ export interface RebaseRequest {
   spendCeiling: Usd;
   /** As `RunRequest.model`. */
   model?: ModelName;
+  /** As `RunRequest.effort`. */
+  effort?: EffortLevel;
   /** As `ApplyReviewRequest.manager`. */
   manager?: true;
   /** As `RunRequest.discovered`. */
