@@ -462,7 +462,7 @@ its own labels, never the ticket it reviews. A ticket carrying two model labels 
 without being run, and so is one whose model the agent CLI refuses — the comment names the model
 and whether the label or `models.json` named it. The summary says which model each run used.
 
-A key that is not one of those five kinds fails the invocation, and so does a name that is not a
+A key that is not one of the kinds above fails the invocation, and so does a name that is not a
 usable string. Every kind is optional, so `"reveiw"` would otherwise read as no review default at
 all, and your reviews would quietly run on the image's model.
 
