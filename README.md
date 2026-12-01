@@ -440,6 +440,16 @@ when the ticket carries no `model:<name>` label — the same for every project:
 { "implementation": "sonnet", "review": "opus" }
 ```
 
+A kind may instead be an object, naming an effort level beside the model:
+
+```json
+{ "review": { "model": "opus", "effort": "high" }, "implementation": "sonnet" }
+```
+
+`model` is required in the object and `effort` is optional: one of `low`, `medium`, `high`,
+`xhigh` or `max`. A bare name reads as that model with no effort. An object with any other field,
+with no `model`, or with any other `effort` fails the invocation.
+
 The kinds are `implementation`, `review`, `apply-review`, `rebase`, `spec-review`,
 `ux-review` and `design-review`. Every kind is optional, and so is the file. A kind you leave out, and every kind on a machine with no
 `models.json`, runs on the model the sandbox image is pinned to. A name is passed to the agent CLI

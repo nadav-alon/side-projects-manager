@@ -349,8 +349,9 @@ _Avoid_: model tag, model override, tier
 
 **Model defaults**:
 The hand-edited document naming the model each kind of ticket runs on when it carries no model
-label, one name per kind and the same for every project. `models.json` in the manager home. A kind
-it leaves out runs on the model the sandbox image is pinned to.
+label, one entry per kind and the same for every project. `models.json` in the manager home. An
+entry is a bare model name, or an object with a `model` and an optional `effort` (`low`, `medium`,
+`high`, `xhigh` or `max`). A kind it leaves out runs on the model the sandbox image is pinned to.
 _Avoid_: model config, model settings, tiers
 
 **Size label**:
