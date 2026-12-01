@@ -448,6 +448,18 @@ export type InvocationStandDown =
 export type ProjectFailingWorkflow = FailingWorkflow & { repo: RepoSlug };
 
 /**
+ * What a once-per-invocation sweep has to say in the summary, each part
+ * absent when it has nothing to say: `aside` closes the summary line (the line
+ * adds the separating space), `section` is a body section, and `waiting` are bullets for the
+ * body's "Waiting on you" section.
+ */
+export interface SweepReport {
+  aside?: string;
+  section?: string;
+  waiting?: string[];
+}
+
+/**
  * Everything the summary is built from: the outcome of every registered
  * project, every attempt this invocation made, why it stood down, if it did,
  * and whether the invocation itself broke before finishing. One type rather
@@ -461,17 +473,14 @@ export interface SummaryFacts {
   invocationFailure: string | undefined;
   conflictSweeps: ConflictSweepOutcome[];
   specReviewSweeps: SpecReviewSweepOutcome[];
-  uniformSyncSweeps: UniformSyncSweepOutcome[];
-  /** Every bump ticket the package bump sweep opened, rewrote or closed, and every refusal it met. */
-  packageBumpSweeps: PackageBumpOutcome[];
+  /** What each once-per-invocation sweep reports for the summary, in the order the sweeps ran. */
+  sweepReports: SweepReport[];
   /** Every merge an earlier iteration left pending on checks that this invocation settled. */
   settledMerges: SettledMerge[];
   /** Every draft pull request left waiting on running checks that this invocation settled. */
   settledReadies: SettledReady[];
   /** Every ticket freed because a dead in-flight invocation had recorded it. */
   freedFromDeadInvocation: FreedWorkedTicket[];
-  /** Every registered project's workflow whose latest default-branch run failed, in registry order. */
-  failingWorkflows: ProjectFailingWorkflow[];
   /**
    * Git's reason the manager home's self-update pull failed, when the failing
    * streak it belongs to has not yet been announced. Absent when the last
@@ -501,9 +510,8 @@ export function summaryLine(facts: SummaryFacts): string {
   const missingLabel = missingSupertaskLabelAside(projects);
   const sweeps = conflictSweepAside(facts.conflictSweeps);
   const specReviews = specReviewSweepAside(facts.specReviewSweeps);
-  const uniformSync = uniformSyncSweepAside(facts.uniformSyncSweeps);
-  const packageBumps = packageBumpAside(facts.packageBumpSweeps);
-  const aside = `${skipped.length > 0 ? ` Skipped ${skipped.join(", ")}.` : ""}${passedOver}${missingLabel}${sweeps}${specReviews}${uniformSync}${packageBumps}`;
+  const sweepAsides = facts.sweepReports.map((report) => (report.aside === undefined ? "" : ` ${report.aside}`)).join("");
+  const aside = `${skipped.length > 0 ? ` Skipped ${skipped.join(", ")}.` : ""}${passedOver}${missingLabel}${sweeps}${specReviews}${sweepAsides}`;
 
   if (iterations.length > 0) {
     // A stand-down after the morning had already done some good is said after
@@ -523,7 +531,7 @@ export function summaryLine(facts: SummaryFacts): string {
   if (skipped.length === 0) {
     return "Nothing to do: no projects registered. Add one to registry.json (see README).";
   }
-  return `Nothing to do: skipped ${skipped.join(", ")}.${passedOver}${missingLabel}${sweeps}${specReviews}${uniformSync}${packageBumps}`;
+  return `Nothing to do: skipped ${skipped.join(", ")}.${passedOver}${missingLabel}${sweeps}${specReviews}${sweepAsides}`;
 }
 
 /**
@@ -599,12 +607,16 @@ export function summaryBody(facts: SummaryFacts, line: string): string {
     facts.iterations.length === 0
       ? undefined
       : attemptsSection(facts.iterations),
-    waitingSection(facts.iterations, facts.projects, facts.failingWorkflows, facts.selfUpdateFailure),
+    waitingSection(
+      facts.iterations,
+      facts.projects,
+      facts.sweepReports.flatMap((report) => report.waiting ?? []),
+      facts.selfUpdateFailure,
+    ),
     discoveriesSection(facts.iterations),
     conflictSweepSection(facts.conflictSweeps),
     specReviewSweepSection(facts.specReviewSweeps),
-    uniformSyncSweepSection(facts.uniformSyncSweeps),
-    packageBumpSection(facts.packageBumpSweeps),
+    ...facts.sweepReports.map((report) => report.section),
     settledMergesSection(facts.settledMerges),
     settledReadiesSection(facts.settledReadies),
     freedFromDeadInvocationSection(facts.freedFromDeadInvocation),
@@ -1237,7 +1249,7 @@ function uniformSyncSweepAside(uniformSyncSweeps: UniformSyncSweepOutcome[]): st
   const flagged = uniformSyncSweepFlagged(uniformSyncSweeps).map(
     (sweep) => `${sweep.repo} (${uniformSyncSweepPhrase(sweep.result)})`,
   );
-  return flagged.length > 0 ? ` Uniform sync sweep: ${flagged.join(", ")}.` : "";
+  return flagged.length > 0 ? `Uniform sync sweep: ${flagged.join(", ")}.` : "";
 }
 
 /** One bullet per project the uniform sync sweep flagged, naming what came of it. */
@@ -1252,6 +1264,30 @@ function uniformSyncSweepSection(
     (sweep) => `- ${sweep.repo}: ${uniformSyncSweepPhrase(sweep.result)}`,
   );
   return ["## Uniform sync sweep", ...lines].join("\n");
+}
+
+/** A report of an aside and a section, each left out when it has nothing to say. */
+function asideAndSection(aside: string, section: string | undefined): SweepReport {
+  return { ...(aside === "" ? {} : { aside }), ...(section === undefined ? {} : { section }) };
+}
+
+/** The report of the uniform sync sweep over every project it swept. */
+export function uniformSyncSweepReport(outcomes: UniformSyncSweepOutcome[]): SweepReport {
+  const aside = uniformSyncSweepAside(outcomes);
+  const section = uniformSyncSweepSection(outcomes);
+  return asideAndSection(aside, section);
+}
+
+/** The report of the package bump sweep over every project it swept. */
+export function packageBumpSweepReport(outcomes: PackageBumpOutcome[]): SweepReport {
+  const aside = packageBumpAside(outcomes);
+  const section = packageBumpSection(outcomes);
+  return asideAndSection(aside, section);
+}
+
+/** The report of the failing-workflow read: one waiting bullet per failing workflow. */
+export function failingWorkflowsReport(failing: ProjectFailingWorkflow[]): SweepReport {
+  return failing.length === 0 ? {} : { waiting: failing.map(failingWorkflowLine) };
 }
 
 /** What one package bump outcome says happened, worded for either the aside or the body. */
@@ -1275,7 +1311,7 @@ function packageBumpAside(packageBumpSweeps: PackageBumpOutcome[]): string {
   const phrases = packageBumpSweeps.map(
     (outcome) => `${outcome.project} (${packageBumpPhrase(outcome)})`,
   );
-  return phrases.length > 0 ? ` Package bumps: ${phrases.join(", ")}.` : "";
+  return phrases.length > 0 ? `Package bumps: ${phrases.join(", ")}.` : "";
 }
 
 /** One bullet per bump ticket the package bump sweep opened, rewrote or closed, or refusal it met. */
@@ -1469,7 +1505,7 @@ function repeatedStopShortWaitingLine(
 function waitingSection(
   iterations: IterationOutcome[],
   projects: ProjectOutcome[],
-  failingWorkflows: ProjectFailingWorkflow[],
+  sweepWaiting: string[],
   selfUpdateFailure: string | undefined,
 ): string | undefined {
   const reviewOutcomes = workedReviewOutcomes(iterations);
@@ -1596,7 +1632,7 @@ function waitingSection(
   const bullets = [
     ...iterationLines,
     ...backlogLines,
-    ...failingWorkflows.map(failingWorkflowLine),
+    ...sweepWaiting,
     ...(selfUpdateFailure === undefined ? [] : [selfUpdateFailureLine(selfUpdateFailure)]),
   ];
   return bullets.length === 0

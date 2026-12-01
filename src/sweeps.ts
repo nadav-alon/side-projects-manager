@@ -4,40 +4,21 @@ import { pendingMergeSweep, pendingReadySweep, type MorningLoopPorts } from "./m
 import { grantSweep } from "./grant-sweep.ts";
 import { recordedDiscoverySweep } from "./recorded-discovery-sweep.ts";
 import { packageBumpSweep, type PackageBumpOutcome } from "./package-bump-sweep.ts";
-import { conflictSweep } from "./conflict-sweep.ts";
-import { specReviewSweep } from "./spec-review-sweep.ts";
+import { conflictSweep, type ConflictSweepOutcome } from "./conflict-sweep.ts";
+import { specReviewSweep, type SpecReviewSweepOutcome } from "./spec-review-sweep.ts";
 import type { SelectionPorts } from "./selection.ts";
 import type { PullRequestUrl, RegisteredProject } from "./ports/index.ts";
 import type { OpenIssues } from "./ports/issue-tracker.ts";
-import type { ProjectFailingWorkflow, SummaryFacts } from "./summary.ts";
+import type { SettledMerge, SettledReady } from "./iteration-outcome.ts";
+import {
+  failingWorkflowsReport,
+  packageBumpSweepReport,
+  uniformSyncSweepReport,
+  type ProjectFailingWorkflow,
+  type SweepReport,
+} from "./summary.ts";
 import { uxScriptSweep } from "./ux-script-sweep.ts";
 import { uniformSyncSweep, type UniformSyncSweepOutcome } from "./uniform-sync-sweep.ts";
-
-/** What a sweep contributes to the summary's facts: nothing, or the fields it owns. */
-export type SweepFacts = Pick<
-  SummaryFacts,
-  | "uniformSyncSweeps"
-  | "packageBumpSweeps"
-  | "failingWorkflows"
-  | "conflictSweeps"
-  | "specReviewSweeps"
-  | "settledMerges"
-  | "settledReadies"
->;
-export type SweepReport = Partial<SweepFacts>;
-
-/** Every field the sweeps own, whole: what a sweep did not report is none. */
-export function sweepFacts(report: SweepReport): SweepFacts {
-  return {
-    uniformSyncSweeps: report.uniformSyncSweeps ?? [],
-    packageBumpSweeps: report.packageBumpSweeps ?? [],
-    failingWorkflows: report.failingWorkflows ?? [],
-    conflictSweeps: report.conflictSweeps ?? [],
-    specReviewSweeps: report.specReviewSweeps ?? [],
-    settledMerges: report.settledMerges ?? [],
-    settledReadies: report.settledReadies ?? [],
-  };
-}
 
 /** What a sweep runs over: the invocation's ports and its live view of the state document. */
 export interface SweepContext {
@@ -52,6 +33,12 @@ export interface InvocationSweep {
   run(context: SweepContext): Promise<SweepReport>;
 }
 
+/** What the loop-turn sweeps settled, across every turn: the outcomes they own, once seeded. */
+export interface LoopTurnSweepReport {
+  settledMerges?: SettledMerge[];
+  settledReadies?: SettledReady[];
+}
+
 /**
  * A sweep that runs once per turn of the loop, ahead of selection. It is
  * started once per invocation, which is where it takes what it needs of the
@@ -61,7 +48,7 @@ export interface InvocationSweep {
 export interface LoopTurnSweep {
   readonly name: string;
   readonly runs: "each loop turn";
-  start(context: SweepContext, into: SweepReport): () => Promise<void>;
+  start(context: SweepContext, into: LoopTurnSweepReport): () => Promise<void>;
 }
 
 /** What a selection-scan sweep runs over: one project's scan, and the invocation's selection ports. */
@@ -72,6 +59,12 @@ export interface ScanContext {
   open: OpenIssues;
   /** Rebase posts no scan's listing has shown a ticket for yet; a sweep that posts one adds its url. */
   pendingRebasePosts: Set<PullRequestUrl>;
+}
+
+/** What one selection-scan sweep's run found: nothing, or the outcomes it owns. */
+export interface ScanSweepReport {
+  conflictSweeps?: ConflictSweepOutcome[];
+  specReviewSweeps?: SpecReviewSweepOutcome[];
 }
 
 /**
@@ -85,7 +78,7 @@ export interface ScanContext {
 export interface ScanSweep {
   readonly name: string;
   readonly runs: "each selection scan";
-  run(context: ScanContext): Promise<SweepReport>;
+  run(context: ScanContext): Promise<ScanSweepReport>;
 }
 
 /** Any kind of sweep: what the one list holds. */
@@ -95,9 +88,9 @@ export type Sweep = InvocationSweep | LoopTurnSweep | ScanSweep;
  * The invocation's sweeps, in the order they run: those that run once per
  * invocation all ahead of the first iteration, those that run at each loop turn
  * once per turn ahead of selection (started by `startLoopTurnSweeps`), those
- * that run at each selection scan at every scan, in this order, per project. A sweep that adds nothing to the summary is
- * one entry here; one that adds a fact also names its field in `SweepFacts`
- * and `sweepFacts`.
+ * that run at each selection scan at every scan, in this order, per project. A
+ * sweep that adds nothing to the summary is one entry here; a once-per-invocation
+ * sweep that does returns what it has to say as its report.
  */
 export const SWEEPS: readonly Sweep[] = [
   {
@@ -105,12 +98,12 @@ export const SWEEPS: readonly Sweep[] = [
     // regardless of which ticket, if any, this invocation goes on to select.
     name: "uniform sync sweep",
     runs: "once per invocation",
-    run: async ({ ports }) => ({ uniformSyncSweeps: await uniformSyncSweepAll(ports) }),
+    run: async ({ ports }) => uniformSyncSweepReport(await uniformSyncSweepAll(ports)),
   },
   {
     name: "package bump sweep",
     runs: "once per invocation",
-    run: async ({ ports }) => ({ packageBumpSweeps: await packageBumpSweepAll(ports) }),
+    run: async ({ ports }) => packageBumpSweepReport(await packageBumpSweepAll(ports)),
   },
   {
     // Before selection, so the ticket it files is one this very invocation can pick.
@@ -124,7 +117,7 @@ export const SWEEPS: readonly Sweep[] = [
   {
     name: "failing workflows",
     runs: "once per invocation",
-    run: async ({ ports }) => ({ failingWorkflows: await failingWorkflowsAll(ports) }),
+    run: async ({ ports }) => failingWorkflowsReport(await failingWorkflowsAll(ports)),
   },
   {
     // Pruned on the same once-per-invocation footing: a closed ticket's grant
@@ -201,19 +194,20 @@ export const SWEEPS: readonly Sweep[] = [
 ];
 
 /**
- * Runs every sweep in order, merging each report into `into` as it arrives, so a
- * sweep that throws still leaves the facts of those before it.
+ * Runs every once-per-invocation sweep in order, collecting each report into
+ * `into` as it arrives, so a sweep that throws still leaves the reports of
+ * those before it.
  */
 export async function runSweeps(
   sweeps: readonly Sweep[],
   context: SweepContext,
-  into: SweepReport,
+  into: SweepReport[],
 ): Promise<void> {
   for (const sweep of sweeps) {
     if (sweep.runs !== "once per invocation") {
       continue;
     }
-    Object.assign(into, await sweep.run(context));
+    into.push(await sweep.run(context));
   }
 }
 
@@ -224,7 +218,7 @@ export async function runSweeps(
 export function startLoopTurnSweeps(
   sweeps: readonly Sweep[],
   context: SweepContext,
-  into: SweepReport,
+  into: LoopTurnSweepReport,
 ): () => Promise<void> {
   const turns: (() => Promise<void>)[] = [];
   for (const sweep of sweeps) {
