@@ -1876,12 +1876,13 @@ async function resolvedPullRequestOutcome(
 }
 
 /**
- * Labels `pullRequest` with `label`, once its ticket has already closed. The
- * fields returned fold straight into `Reviewed` or `AppliedReview`: empty on
- * success, `notLabelled` naming the error otherwise.
+ * Labels `pullRequest` with `label`, once its ticket's close has been tried
+ * (and, where it threw, re-read). The fields returned fold straight into
+ * `Reviewed` or `AppliedReview`: empty on success, `notLabelled` naming the
+ * error otherwise.
  *
  * Never throws: a refused label is reported rather than raised, since it is
- * the last step and the ticket closing is what matters. `summary.ts` renders
+ * a late step and the ticket's own outcome is what matters. `summary.ts` renders
  * `notLabelled` to the developer.
  */
 async function labelClosedPullRequest(
@@ -2630,9 +2631,11 @@ async function runApplyReview(
 /**
  * Marks `ticket`'s pull request ready for review, closes the ticket with a
  * comment saying what `applied` came to, then labels the pull request
- * `applied-review`. Never throws: a failure marking it ready or closing the
- * ticket is reported on the iteration and leaves the ticket open; a refused
- * label is reported too, but by then the ticket has already closed.
+ * `applied-review`. Never throws: a failure marking it ready is reported on
+ * the iteration and leaves the ticket open. A failed close is first re-read
+ * and counts only while the ticket is still open; the label and the merge gate
+ * run either way, so a refused label is reported too, whether or not the
+ * ticket closed.
  *
  * `stillBlocked`, when given, is the implementation ticket a `Blocked on:` the
  * run left still open belongs to (per CONTEXT.md's "Discovery"): the pull
@@ -2643,11 +2646,10 @@ async function runApplyReview(
  * reason: the ticket must not close on the strength of a stale reference this
  * call could not rewrite.
  *
- * On a turbo project, once the ticket has closed, this also runs the merge
+ * On a turbo project, once the close has been tried, this also runs the merge
  * gate (`mergeGate`) — `mergeGateContext.implementation` read by the caller
  * before the ticket closed — and folds its own verdict in as `merge`, also when
- * closing itself failed, the same as the label above: a failed close is first
- * re-read, and counts as one only while the ticket is still open. The merge gate is
+ * closing itself failed, the same as the label above. The merge gate is
  * unaffected by `stillBlocked`: a pull request it merges no longer closes the
  * ticket either, per the demotion above, so merging it is still the right
  * outcome.
@@ -2721,7 +2723,7 @@ async function finishApplyReview(
     pullRequest,
     APPLIED_REVIEW_LABEL,
   );
-  const closed: AppliedReview = {
+  const finished: AppliedReview = {
     ...applied,
     ...labelled,
     ...(stillBlocked !== undefined && { demoted: stillBlocked }),
@@ -2733,10 +2735,10 @@ async function finishApplyReview(
   // the ready-mark. A queued retry takes the gate's place: its own finish
   // fires it, once the checks are green.
   if (mergeGateContext === undefined || (readyHeld?.kind === "checks-failing" && readyHeld.retry !== undefined)) {
-    return closed;
+    return finished;
   }
   const merge = await mergeGate(ports, ticket, mergeGateContext, heldChecks(readyHeld));
-  return { ...closed, merge };
+  return { ...finished, merge };
 }
 
 /**
@@ -2746,8 +2748,8 @@ async function finishApplyReview(
  */
 async function ticketStillOpen(ports: MorningLoopPorts, ticket: ApplyReviewTicket): Promise<boolean> {
   try {
-    const open = await ports.tracker.listOpenIssues(ticket.repo);
-    return open.truncated || open.issues.some((issue) => issue.ticket.number === ticket.number);
+    const open = await findOpenTicket(ports.tracker, ticket.repo, ticket.number);
+    return open.truncated || open.ticket !== undefined;
   } catch {
     return true;
   }
@@ -2840,9 +2842,24 @@ async function implementationTicketClosedBy(
   if (closes === undefined) {
     return undefined;
   }
-  return (await ports.tracker.listOpenIssues(repo)).issues.find(
-    (issue) => issue.ticket.number === closes.number,
-  )?.ticket;
+  return (await findOpenTicket(ports.tracker, repo, closes.number)).ticket;
+}
+
+/**
+ * Ticket `number` among `repo`'s open issues, read fresh. `ticket` is absent
+ * where it is not open; `truncated` says the backlog read was cut short, so
+ * its absence may only mean it was not reached. Throws what the read throws.
+ */
+async function findOpenTicket(
+  tracker: Pick<IssueTracker, "listOpenIssues">,
+  repo: RepoSlug,
+  number: number,
+): Promise<{ ticket: Ticket | undefined; truncated: boolean }> {
+  const open = await tracker.listOpenIssues(repo);
+  return {
+    ticket: open.issues.find((issue) => issue.ticket.number === number)?.ticket,
+    truncated: open.truncated,
+  };
 }
 
 /**
@@ -3071,10 +3088,13 @@ export function pendingMergeSweep(
           await state.settleMerge(pending);
           continue;
         }
-        const open = await ports.tracker.listOpenIssues(pending.repo);
-        const implementation = open.issues.find((issue) => issue.ticket.number === pending.number)?.ticket;
+        const { ticket: implementation, truncated } = await findOpenTicket(
+          ports.tracker,
+          pending.repo,
+          pending.number,
+        );
         if (implementation === undefined) {
-          if (!open.truncated) {
+          if (!truncated) {
             await state.settleMerge(pending);
           }
           continue;

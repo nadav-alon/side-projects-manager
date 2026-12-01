@@ -6055,7 +6055,42 @@ describe("morningLoop", () => {
         assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
         const outcome = report.iterations[0];
         assert.equal(outcome?.kind === "applied-review" ? outcome.notClosed?.kind : undefined, "close-failed");
+        assert.deepEqual(ports.repoHost.labelled.map((labelled) => labelled.label), ["applied-review"]);
         assert.match(report.message, /issue is locked/);
+        assert.match(report.message, /merged/i);
+      });
+
+      it("reports the close as failed when it throws and the ticket cannot be re-read", async (t) => {
+        const ports = fakePorts();
+        queuedTurboable(ports);
+        t.mock.method(ports.tracker, "closeApplyReviewTicket", async () => {
+          t.mock.method(ports.tracker, "listOpenIssues", async () => {
+            throw new Error("backlog unreadable");
+          });
+          throw new Error("GraphQL error");
+        });
+
+        const report = await morningLoop(ports);
+
+        const outcome = report.iterations[0];
+        assert.equal(outcome?.kind === "applied-review" ? outcome.notClosed?.kind : undefined, "close-failed");
+      });
+
+      it("reports the close as failed when it throws and the re-read backlog is truncated without the ticket", async (t) => {
+        const ports = fakePorts();
+        queuedTurboable(ports);
+        t.mock.method(ports.tracker, "closeApplyReviewTicket", async () => {
+          t.mock.method(ports.tracker, "listOpenIssues", async () => ({
+            issues: [],
+            truncated: true,
+          }));
+          throw new Error("GraphQL error");
+        });
+
+        const report = await morningLoop(ports);
+
+        const outcome = report.iterations[0];
+        assert.equal(outcome?.kind === "applied-review" ? outcome.notClosed?.kind : undefined, "close-failed");
       });
 
       it("labels the pull request ready-for-human instead of merging when the repo host refuses the merge, reporting rather than raising it", async (t) => {
