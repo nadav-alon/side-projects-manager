@@ -1770,14 +1770,14 @@ function reviewLeftOpen(
 }
 
 /**
- * Whether an applied-review iteration's ticket closed cleanly but its pull
- * request could not be labelled — labelling is tried only once the ticket
- * has closed, so this and `notClosed` never both hold.
+ * Whether an applied-review iteration's pull request could not be labelled.
+ * Labelling is tried once the ticket has closed or a failed close has been
+ * re-read, so a refused label can accompany a `close-failed` `notClosed`.
  */
 function appliedReviewNotLabelled(
   outcome: AppliedReview,
 ): outcome is AppliedReview & { notLabelled: NotLabelled } {
-  return outcome.notClosed === undefined && outcome.notLabelled !== undefined;
+  return outcome.notLabelled !== undefined;
 }
 
 /**
@@ -2309,7 +2309,13 @@ function appliedReviewSummary(iteration: AppliedReviewIteration): string {
     case "retry-failed":
       return `${applied}: ${answered(iteration)}, but ${pullRequest}'s failing checks could not be retried: ${withoutTrailingStop(notClosed.error)}. Still ${READY_FOR_AGENT_LABEL}, and ${pullRequest} still a draft: fix the checks yourself, mark it ready and close the ticket.`;
     case "close-failed":
-      return `${applied}: ${answered(iteration)}, now ready for review, but the ticket could not be closed: ${withoutTrailingStop(notClosed.error)}. Still ${READY_FOR_AGENT_LABEL}: close it yourself.`;
+      // The label and the merge gate run after a failed close too, so what
+      // they came to is said beside it.
+      return `${applied}: ${answered(iteration)}, ${
+        cleanPhrase(merge, iteration.readyHeld)
+      }, but the ticket could not be closed: ${withoutTrailingStop(notClosed.error)}. Still ${READY_FOR_AGENT_LABEL}: close it yourself.${
+        notLabelled === undefined ? "" : ` ${notLabelledNote(pullRequest, APPLIED_REVIEW_LABEL, notLabelled)}.`
+      }${demotedNote(pullRequest, demoted)}${mergeGateNote(pullRequest, merge)}`;
   }
 }
 
@@ -2352,7 +2358,9 @@ function appliedReviewWaitingLine(iteration: AppliedReviewIteration): string | u
     case "retry-failed":
       return `${still} — ${pullRequest}'s failing checks could not be retried: ${withoutTrailingStop(notClosed.error)}; fix them yourself, mark it ready and close the ticket`;
     case "close-failed":
-      return `${still} — ${pullRequest} is ready for review, but the ticket could not be closed: ${withoutTrailingStop(notClosed.error)}; close it yourself`;
+      return `${still} — ${pullRequest} ${
+        merge?.kind === "merged" ? "was merged" : "is ready for review"
+      }, but the ticket could not be closed: ${withoutTrailingStop(notClosed.error)}; close it yourself`;
   }
 }
 
