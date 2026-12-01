@@ -49,6 +49,7 @@ import {
   containerPath,
   RESERVED_CONTAINER_PATHS,
   commitSha,
+  effortLevel,
   hostPath,
   issueNumber,
   milliseconds,
@@ -4254,6 +4255,25 @@ describe("containerSandbox.applyReview", () => {
     assert.equal(seen, "sonnet");
   });
 
+  it("passes the effort to the agent CLI", async () => {
+    const { directory } = await hostedProject();
+    let seen: string | undefined;
+    const sandbox = testSandbox(async ({ effort }) => {
+      seen = effort;
+      return { output: "", tokensUsed: tokenCount(0) };
+    }, headIsBranch);
+
+    await sandbox.applyReview({
+      image: TEST_IMAGE,
+      ticket: APPLY_REVIEW_TICKET,
+      checkout: directory,
+      spendCeiling: CEILING,
+      effort: effortLevel("high"),
+    });
+
+    assert.equal(seen, "high");
+  });
+
   it("returns the agent's own output and what the run cost", async () => {
     const { directory } = await hostedProject();
     const sandbox = testSandbox(async () => ({
@@ -5222,7 +5242,8 @@ describe("containerSandbox with the real docker container", () => {
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, checkoutDirectory) =>
-        sandbox.run({ image: TEST_IMAGE,
+        sandbox.run({
+          image: TEST_IMAGE,
           ticket: TICKET,
           checkout: checkoutDirectory,
           spendCeiling: usd(2.5),
@@ -5380,7 +5401,8 @@ fi`;
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, directory) =>
-        sandbox.run({ image: TEST_IMAGE,
+        sandbox.run({
+          image: TEST_IMAGE,
           ticket: TICKET,
           checkout: directory,
           spendCeiling: CEILING,
@@ -5401,6 +5423,83 @@ fi`;
     );
   });
 
+  it("passes no effort argument when none is asked for", async (t) => {
+    const { docker } = await runWithDocker(
+      t,
+      dockerAnswering(JSON.stringify({ result: "" })),
+      (sandbox, directory) =>
+        sandbox.run({
+          image: TEST_IMAGE,
+          ticket: TICKET,
+          checkout: directory,
+          spendCeiling: CEILING,
+        }),
+    );
+
+    const [call] = await docker.calls();
+    assert.ok(!call?.includes("--effort"));
+  });
+
+  it("passes the effort to the agent CLI as its own argument after --effort", async (t) => {
+    const { docker } = await runWithDocker(
+      t,
+      dockerAnswering(JSON.stringify({ result: "" })),
+      (sandbox, directory) =>
+        sandbox.run({
+          image: TEST_IMAGE,
+          ticket: TICKET,
+          checkout: directory,
+          spendCeiling: CEILING,
+          effort: effortLevel("high"),
+        }),
+    );
+
+    const [call] = await docker.calls();
+    const flag = call?.indexOf("--effort") ?? -1;
+    assert.ok(flag > (call?.indexOf("--print") ?? -1), "--effort must reach the CLI, not docker");
+    assert.equal(call?.[flag + 1], "high");
+    assert.ok(!call?.includes("--model"), "an effort alone names no model");
+  });
+
+  it("passes effort and model together, each its own flag", async (t) => {
+    const { docker } = await runWithDocker(
+      t,
+      dockerAnswering(JSON.stringify({ result: "" })),
+      (sandbox, directory) =>
+        sandbox.run({
+          image: TEST_IMAGE,
+          ticket: TICKET,
+          checkout: directory,
+          spendCeiling: CEILING,
+          model: modelName("opus"),
+          effort: effortLevel("max"),
+        }),
+    );
+
+    const [call] = await docker.calls();
+    assert.equal(call?.[(call.indexOf("--model") ?? -1) + 1], "opus");
+    assert.equal(call?.[(call.indexOf("--effort") ?? -1) + 1], "max");
+  });
+
+  it("passes a review's effort the same way a run's", async (t) => {
+    const { docker } = await runWithDocker(
+      t,
+      dockerAnswering(JSON.stringify({ result: "" })),
+      (sandbox, directory) =>
+        sandbox.review({
+          image: TEST_IMAGE,
+          ticket: REVIEW_TICKET,
+          checkout: directory,
+          spendCeiling: CEILING,
+          effort: effortLevel("low"),
+        }),
+      "ro",
+    );
+
+    const [call] = await docker.calls();
+    assert.equal(call?.[(call.indexOf("--effort") ?? -1) + 1], "low");
+  });
+
   /**
    * Half the enforcement a reviewer's inability to push relies on — see
    * `Mount` for the other half, the credential `envFor` forwards alongside it.
@@ -5410,7 +5509,8 @@ fi`;
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, directory) =>
-        sandbox.review({ image: TEST_IMAGE,
+        sandbox.review({
+          image: TEST_IMAGE,
           ticket: REVIEW_TICKET,
           checkout: directory,
           spendCeiling: CEILING,
@@ -5759,7 +5859,8 @@ fi`;
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, directory) =>
-        sandbox.review({ image: TEST_IMAGE,
+        sandbox.review({
+          image: TEST_IMAGE,
           ticket: REVIEW_TICKET,
           checkout: directory,
           spendCeiling: CEILING,
@@ -5909,7 +6010,8 @@ fi`;
       t,
       dockerAnswering(JSON.stringify({ result: "" })),
       (sandbox, directory) =>
-        sandbox.review({ image: TEST_IMAGE,
+        sandbox.review({
+          image: TEST_IMAGE,
           ticket: REVIEW_TICKET,
           checkout: directory,
           spendCeiling: CEILING,
