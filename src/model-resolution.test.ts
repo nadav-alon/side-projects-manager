@@ -51,19 +51,19 @@ describe("resolveModel", () => {
     {
       name: "a named model label, over a model default for the same kind",
       ticket: implementationTicket(["model:opus"]),
-      defaults: { implementation: modelName("haiku") },
+      defaults: { implementation: { model: modelName("haiku") } },
       expected: { kind: "resolved", model: { name: modelName("opus"), source: "model label" } },
     },
     {
       name: "no label, and a model default for the ticket's own kind",
       ticket: implementationTicket(),
-      defaults: { implementation: modelName("haiku") },
+      defaults: { implementation: { model: modelName("haiku") } },
       expected: { kind: "resolved", model: { name: modelName("haiku"), source: "model defaults" } },
     },
     {
       name: "no label, and a model default for a different kind",
       ticket: reviewTicket(),
-      defaults: { implementation: modelName("haiku") },
+      defaults: { implementation: { model: modelName("haiku") } },
       expected: { kind: "none" },
     },
     {
@@ -80,13 +80,13 @@ describe("resolveModel", () => {
     {
       name: "a review ticket reads the model defaults' review entry, not its implementation entry",
       ticket: reviewTicket(),
-      defaults: { review: modelName("sonnet") },
+      defaults: { review: { model: modelName("sonnet") } },
       expected: { kind: "resolved", model: { name: modelName("sonnet"), source: "model defaults" } },
     },
     {
       name: "conflicting model labels, whatever the model defaults say",
       ticket: implementationTicket(["model:opus", "model:haiku"]),
-      defaults: { implementation: modelName("sonnet") },
+      defaults: { implementation: { model: modelName("sonnet") } },
       expected: {
         kind: "unusable",
         failure: {
@@ -98,7 +98,7 @@ describe("resolveModel", () => {
     {
       name: "a model label naming no usable model",
       ticket: implementationTicket(["model:"]),
-      defaults: { implementation: modelName("sonnet") },
+      defaults: { implementation: { model: modelName("sonnet") } },
       expected: {
         kind: "unusable",
         failure: {

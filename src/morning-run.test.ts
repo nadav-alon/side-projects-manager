@@ -4414,7 +4414,7 @@ describe("morningLoop", () => {
 
     it("runs a design-reviewing agent rather than any other kind, with the kind's default model", async (t) => {
       const ports = fakePorts();
-      ports.store.modelDefaults = { "design-review": modelName("fable") };
+      ports.store.modelDefaults = { "design-review": { model: modelName("fable") } };
       const ticket = queuedDesignReview(ports);
       const run = t.mock.method(ports.sandbox, "run");
       const uxReview = t.mock.method(ports.sandbox, "uxReview");
@@ -4532,7 +4532,7 @@ describe("morningLoop", () => {
 
     it("passes the ux review ticket, the project checkout and the kind's default model to the sandbox", async () => {
       const ports = fakePorts();
-      ports.store.modelDefaults = { "ux-review": modelName("fable") };
+      ports.store.modelDefaults = { "ux-review": { model: modelName("fable") } };
       const ticket = queuedUxReview(ports);
 
       await morningLoop(ports);
@@ -7309,7 +7309,7 @@ describe("morningLoop", () => {
       const ports = fakePorts();
       queued(ports);
       const haiku = modelName("haiku");
-      ports.store.modelDefaults = { rebase: haiku };
+      ports.store.modelDefaults = { rebase: { model: haiku } };
       ports.sandbox.rebaseResult = () => ({
         kind: "model-refused",
         tokensUsed: tokenCount(0),
@@ -9865,7 +9865,7 @@ describe("morningLoop", () => {
       const { ports } = oneTicket();
       ports.tracker.addEligibleTicket(PILOT, { number: issueNumber(8), title: "Next" });
       ports.tracker.addEligibleTicket(PILOT, { number: issueNumber(9), title: "After" });
-      ports.store.modelDefaults = { implementation: OPUS };
+      ports.store.modelDefaults = { implementation: { model: OPUS } };
       let reads = 0;
       const load = ports.store.loadModelDefaults.bind(ports.store);
       ports.store.loadModelDefaults = async () => {
@@ -9881,7 +9881,7 @@ describe("morningLoop", () => {
 
     it("runs an implementation ticket without a model label on the implementation default", async () => {
       const { ports } = oneTicket();
-      ports.store.modelDefaults = { implementation: OPUS };
+      ports.store.modelDefaults = { implementation: { model: OPUS } };
 
       await morningLoop(ports);
 
@@ -9898,7 +9898,7 @@ describe("morningLoop", () => {
           url: pullRequestUrl("https://github.com/nadav-alon/pilot/pull/12"),
         },
       });
-      ports.store.modelDefaults = { review: HAIKU };
+      ports.store.modelDefaults = { review: { model: HAIKU } };
 
       await morningLoop(ports);
 
@@ -9919,7 +9919,7 @@ describe("morningLoop", () => {
       });
       // A pull request with nothing open to apply runs nothing at all.
       ports.repoHost.openApplyReviewThread(pullRequest);
-      ports.store.modelDefaults = { "apply-review": HAIKU };
+      ports.store.modelDefaults = { "apply-review": { model: HAIKU } };
 
       await morningLoop(ports);
 
@@ -9931,7 +9931,7 @@ describe("morningLoop", () => {
     it("runs a ticket on its model label rather than the default for its kind", async () => {
       const { ports, ticket } = oneTicket();
       ports.tracker.addLabel(ticket, "model:opus");
-      ports.store.modelDefaults = { implementation: HAIKU };
+      ports.store.modelDefaults = { implementation: { model: HAIKU } };
 
       await morningLoop(ports);
 
@@ -10146,7 +10146,7 @@ describe("morningLoop", () => {
 
       it("says the model came from the model defaults when it did", async () => {
         const { ports } = oneTicket();
-        ports.store.modelDefaults = { implementation: OPUS };
+        ports.store.modelDefaults = { implementation: { model: OPUS } };
         ports.sandbox.result = () => ({
           kind: "model-refused",
           branch: branch(`fake/${PILOT}/7`),
@@ -10173,7 +10173,7 @@ describe("morningLoop", () => {
             url: pullRequestUrl("https://github.com/nadav-alon/pilot/pull/12"),
           },
         });
-        ports.store.modelDefaults = { review: HAIKU };
+        ports.store.modelDefaults = { review: { model: HAIKU } };
         ports.sandbox.reviewResult = () => ({
           kind: "model-refused",
           tokensUsed: tokenCount(0),
@@ -10201,7 +10201,7 @@ describe("morningLoop", () => {
           pullRequest: { kind: "apply-review", url: pullRequest },
         });
         ports.repoHost.openApplyReviewThread(pullRequest);
-        ports.store.modelDefaults = { "apply-review": HAIKU };
+        ports.store.modelDefaults = { "apply-review": { model: HAIKU } };
         ports.sandbox.applyReviewResult = () => ({
           kind: "model-refused",
           tokensUsed: tokenCount(0),
@@ -10308,7 +10308,7 @@ describe("morningLoop", () => {
 
     it("names a model from the model defaults in the summary", async () => {
       const { ports } = oneTicket();
-      ports.store.modelDefaults = { implementation: HAIKU };
+      ports.store.modelDefaults = { implementation: { model: HAIKU } };
 
       await morningLoop(ports);
 

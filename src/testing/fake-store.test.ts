@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   exitCode,
   issueNumber,
+  effortLevel,
   modelName,
   processId,
   repoSlug,
@@ -23,10 +24,12 @@ describe("FakeStore model defaults", () => {
 
   it("reads back the model defaults a test gave it", async () => {
     const store = new FakeStore();
-    store.modelDefaults = { review: modelName("opus") };
+    store.modelDefaults = {
+      review: { model: modelName("opus"), effort: effortLevel("high") },
+    };
 
     assert.deepEqual(await store.loadModelDefaults(), {
-      review: modelName("opus"),
+      review: { model: modelName("opus"), effort: effortLevel("high") },
     });
   });
 });

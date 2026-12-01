@@ -19,6 +19,7 @@ import {
   issueNumber,
   issueUrl,
   keptSummaryPath,
+  effortLevel,
   modelName,
   priority,
   processId,
@@ -816,7 +817,7 @@ describe("the model defaults document", () => {
     );
 
     assert.deepEqual(await store.loadModelDefaults(), {
-      review: modelName("opus"),
+      review: { model: modelName("opus") },
     });
   });
 
@@ -835,13 +836,57 @@ describe("the model defaults document", () => {
     );
 
     assert.deepEqual(await store.loadModelDefaults(), {
-      implementation: modelName("sonnet"),
-      "apply-review": modelName("sonnet"),
-      review: modelName("claude-opus-5"),
-      rebase: modelName("opus"),
-      "spec-review": modelName("fable"),
-      "ux-review": modelName("fable"),
+      implementation: { model: modelName("sonnet") },
+      "apply-review": { model: modelName("sonnet") },
+      review: { model: modelName("claude-opus-5") },
+      rebase: { model: modelName("opus") },
+      "spec-review": { model: modelName("fable") },
+      "ux-review": { model: modelName("fable") },
     });
+  });
+
+  it("reads an object as its model and its effort, and a bare name with no effort", async () => {
+    const store = documentStore(
+      await home({
+        models: JSON.stringify({
+          review: { model: "sonnet", effort: "high" },
+          rebase: { model: "opus" },
+          implementation: "sonnet",
+        }),
+      }),
+    );
+
+    assert.deepEqual(await store.loadModelDefaults(), {
+      review: { model: modelName("sonnet"), effort: effortLevel("high") },
+      rebase: { model: modelName("opus") },
+      implementation: { model: modelName("sonnet") },
+    });
+  });
+
+  for (const effort of ["", "extreme", "High", 3, null, ["high"]]) {
+    it(`refuses an effort of ${JSON.stringify(effort)}, naming the file and kind`, async () => {
+      const store = documentStore(
+        await home({ models: JSON.stringify({ review: { model: "opus", effort } }) }),
+      );
+
+      await assert.rejects(store.loadModelDefaults(), /models\.json: "review".*effort/);
+    });
+  }
+
+  it("refuses an object with a field it does not know, naming the file, kind and field", async () => {
+    const store = documentStore(
+      await home({ models: JSON.stringify({ review: { model: "opus", efort: "high" } }) }),
+    );
+
+    await assert.rejects(store.loadModelDefaults(), /models\.json: "review": no such field: efort/);
+  });
+
+  it("refuses an object without a model, naming the file and kind", async () => {
+    const store = documentStore(
+      await home({ models: JSON.stringify({ review: { effort: "high" } }) }),
+    );
+
+    await assert.rejects(store.loadModelDefaults(), /models\.json: "review".*model/);
   });
 
   it("reads fable as the checked-in default for a ux review", async () => {
@@ -849,7 +894,7 @@ describe("the model defaults document", () => {
       await home({ models: await readFile(new URL("../../models.json", import.meta.url), "utf8") }),
     );
 
-    assert.equal((await store.loadModelDefaults())["ux-review"], modelName("fable"));
+    assert.deepEqual((await store.loadModelDefaults())["ux-review"], { model: modelName("fable") });
   });
 
   it("reads fable as the checked-in default for a design review", async () => {
@@ -857,7 +902,7 @@ describe("the model defaults document", () => {
       await home({ models: await readFile(new URL("../../models.json", import.meta.url), "utf8") }),
     );
 
-    assert.equal((await store.loadModelDefaults())["design-review"], modelName("fable"));
+    assert.deepEqual((await store.loadModelDefaults())["design-review"], { model: modelName("fable") });
   });
 
   /**
@@ -902,7 +947,7 @@ describe("the model defaults document", () => {
     await store.saveRegistry([{ repo: MANAGER, paused: false, turbo: false }]);
 
     assert.deepEqual(await store.loadModelDefaults(), {
-      review: modelName("opus"),
+      review: { model: modelName("opus") },
     });
   });
 });

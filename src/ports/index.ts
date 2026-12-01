@@ -167,7 +167,9 @@ export type {
 } from "./journal.ts";
 export { isMilliseconds, milliseconds } from "./milliseconds.ts";
 export type { Milliseconds } from "./milliseconds.ts";
-export type { ModelDefaults } from "./model-defaults.ts";
+export type { ModelDefault, ModelDefaults } from "./model-defaults.ts";
+export { EFFORT_LEVELS, effortLevel, isEffortLevel } from "./effort-level.ts";
+export type { EffortLevel } from "./effort-level.ts";
 export { MODEL_NAME_SHAPE, isModelName, modelName } from "./model-name.ts";
 export type { ModelName } from "./model-name.ts";
 export { EFFORT_LEVELS, effortLevel, isEffortLevel } from "./effort-level.ts";
