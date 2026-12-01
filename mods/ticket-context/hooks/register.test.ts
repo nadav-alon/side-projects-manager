@@ -1,9 +1,17 @@
+import type { PromptOrigin } from 'claude-code'
 import { expect, test, type TestBody } from 'claude-code/testing'
+
+import { ISSUE_FIELDS } from './ticket.ts'
 
 type On = Parameters<TestBody>[1]
 type Run = { argv: string[] }
 
-const ISSUE = JSON.stringify({ title: 'Add the thing', body: 'Build it.', labels: [{ name: 'enhancement' }, { name: 'size:M' }] })
+const ISSUE = JSON.stringify({ title: 'Add the thing', body: 'Build it.', labels: [{ name: 'enhancement' }, { name: 'size:M' }], state: 'OPEN' })
+
+/** The argv `gh issue view` is run with, joined: the key an answer is given under. */
+function viewKey(repo: string, n: number): string {
+  return `gh issue view ${n} --repo ${repo} --json ${ISSUE_FIELDS}`
+}
 
 /** Stands for the engine beneath the mod: `gh` answers from `answers`, keyed by its argv joined (a ticket with no blockers needs no answer), and the prompt enters. */
 function engine(on: On, answers: Record<string, { exitCode?: number; stdout?: string; stderr?: string }>): { runs: string[][] } {
@@ -21,7 +29,7 @@ function engine(on: On, answers: Record<string, { exitCode?: number; stdout?: st
 }
 
 const ACME_42 = {
-  'gh issue view 42 --repo acme/pilot --json title,body,labels,state': { stdout: ISSUE },
+  [viewKey('acme/pilot', 42)]: { stdout: ISSUE },
   'gh api --paginate repos/acme/pilot/issues/42/dependencies/blocked_by --jq .[] | select(.state == "open") | (.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring)': {
     stdout: 'acme/pilot#7\n',
   },
@@ -55,8 +63,8 @@ test('a bare #n resolves against the session repo', async ($, on) => {
 test('several references each get their context, up to a cap', async ($, on) => {
   const answers: Parameters<typeof engine>[1] = {}
   for (let n = 1; n <= 7; n++) {
-    answers[`gh issue view ${n} --repo acme/pilot --json title,body,labels,state`] = {
-      stdout: JSON.stringify({ title: `Ticket ${n}`, body: '', labels: [] }),
+    answers[viewKey('acme/pilot', n)] = {
+      stdout: JSON.stringify({ title: `Ticket ${n}`, body: '', labels: [], state: 'OPEN' }),
     }
   }
   const seen = engine(on, answers)
@@ -70,7 +78,7 @@ test('several references each get their context, up to a cap', async ($, on) => 
 
 test('a reference that cannot be fetched leaves the prompt as typed, with a one-line note', async ($, on) => {
   const toasts: string[] = []
-  engine(on, { ...ACME_42, 'gh issue view 9 --repo acme/pilot --json title,body,labels,state': { exitCode: 1, stderr: 'no such issue\nsecond line' } })
+  engine(on, { ...ACME_42, [viewKey('acme/pilot', 9)]: { exitCode: 1, stderr: 'no such issue\nsecond line' } })
   on('ui.toast', (_$, e) => {
     toasts.push(e.text)
     return { value: undefined } as never
@@ -108,7 +116,7 @@ test('a bare #n and the same ticket spelled out are fetched once', async ($, on)
 
 test('blockers failing keeps the ticket and says its blockers are unknown', async ($, on) => {
   engine(on, {
-    'gh issue view 42 --repo acme/pilot --json title,body,labels,state': { stdout: ISSUE },
+    [viewKey('acme/pilot', 42)]: { stdout: ISSUE },
     'gh api --paginate repos/acme/pilot/issues/42/dependencies/blocked_by --jq .[] | select(.state == "open") | (.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring)': {
       exitCode: 1,
       stderr: 'forbidden',
@@ -120,17 +128,53 @@ test('blockers failing keeps the ticket and says its blockers are unknown', asyn
   expect(context).toMatch(/Blocked by: unknown/)
 })
 
-test('a prompt the developer did not type is left alone, its references unread', async ($, on) => {
-  const seen = engine(on, ACME_42)
-  const entered = await $.prompt.submit({ text: 'recipes #42 finished, see acme/pilot#42', origin: { kind: 'task-notification' } } as never)
-  expect(entered.context).toBeUndefined()
-  expect(seen.runs.length).toBe(0)
+const typedOrigins: [string, PromptOrigin | undefined][] = [
+  ['no origin', undefined],
+  ['composer', { kind: 'composer' }],
+  ['unclassified', { kind: 'unclassified' }],
+  ['channel', { kind: 'channel' }],
+  ['bridge', { kind: 'bridge' }],
+  ['sdk', { kind: 'sdk' }],
+  ['plugin asUser', { kind: 'plugin', asUser: true }],
+] as never
+const otherOrigins: [string, PromptOrigin][] = [
+  ['task-notification', { kind: 'task-notification' }],
+  ['plugin without asUser', { kind: 'plugin' }],
+  ['plugin asUser false', { kind: 'plugin', asUser: false }],
+] as never
+
+for (const [name, origin] of typedOrigins) {
+  test(`a prompt from ${name} is the developer's own, its references read`, async ($, on) => {
+    engine(on, ACME_42)
+    const entered = await $.prompt.submit({ text: 'see acme/pilot#42', origin })
+    expect(entered.context?.join('\n')).toMatch(/acme\/pilot#42: Add the thing/)
+  })
+}
+
+for (const [name, origin] of otherOrigins) {
+  test(`a prompt from ${name} is left alone, its references unread`, async ($, on) => {
+    const seen = engine(on, ACME_42)
+    const entered = await $.prompt.submit({ text: 'recipes #42 finished, see acme/pilot#42', origin })
+    expect(entered.context).toBeUndefined()
+    expect(seen.runs.length).toBe(0)
+  })
+}
+
+const CLOSED = JSON.stringify({ title: 'Old', body: 'Do it.', labels: [], state: 'CLOSED' })
+
+test('a closed ticket is not appended, says so, and its blockers are not asked for', async ($, on) => {
+  const seen = engine(on, { [viewKey('acme/pilot', 42)]: { stdout: CLOSED } })
+  const entered = await $.prompt.submit({ text: 'acme/pilot#42' })
+  expect(entered.context).toEqual(['ticket-context: acme/pilot#42 is closed, not appended'])
+  expect(seen.runs.some(argv => argv[1] === 'api')).toBe(false)
 })
 
-test('a closed ticket is not appended', async ($, on) => {
-  engine(on, {
-    'gh issue view 42 --repo acme/pilot --json title,body,labels,state': { stdout: JSON.stringify({ title: 'Old', body: 'Do it.', labels: [], state: 'CLOSED' }) },
-  })
-  const entered = await $.prompt.submit({ text: 'acme/pilot#42' })
-  expect(entered.context ?? []).toEqual([])
+test('a closed ticket leaves its slot to an open one named later', async ($, on) => {
+  const answers: Parameters<typeof engine>[1] = { [viewKey('acme/pilot', 1)]: { stdout: CLOSED } }
+  for (let n = 2; n <= 7; n++) answers[viewKey('acme/pilot', n)] = { stdout: JSON.stringify({ title: `Ticket ${n}`, body: '', labels: [], state: 'OPEN' }) }
+  engine(on, answers)
+  const entered = await $.prompt.submit({ text: 'acme/pilot#1 acme/pilot#2 acme/pilot#3 acme/pilot#4 acme/pilot#5 acme/pilot#6 acme/pilot#7' })
+  const context = entered.context?.join('\n') ?? ''
+  for (const n of [2, 3, 4, 5, 6]) expect(context).toMatch(new RegExp(`acme/pilot#${n}: Ticket ${n}`))
+  expect(context).not.toMatch(/Ticket 7/)
 })

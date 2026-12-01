@@ -30,7 +30,12 @@ describe('referencesIn', () => {
 
 describe('parseIssue', () => {
   it('reads a null body as empty and missing labels as none', () => {
-    assert.deepEqual(parseIssue('{"title":"T","body":null}'), { title: 'T', open: true, body: '', labels: [] })
+    assert.deepEqual(parseIssue('{"title":"T","body":null,"state":"OPEN"}'), { title: 'T', open: true, body: '', labels: [] })
+  })
+
+  it('reads any state but OPEN, or none, as not open', () => {
+    assert.equal(parseIssue('{"title":"T"}').open, false)
+    assert.equal(parseIssue('{"title":"T","state":"CLOSED"}').open, false)
   })
 
   it('reads label names', () => {
