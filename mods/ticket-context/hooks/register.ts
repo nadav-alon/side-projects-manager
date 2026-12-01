@@ -1,7 +1,8 @@
-import type { Register } from 'claude-code'
+import type { PromptOrigin, Register } from 'claude-code'
 
 import {
   describeTicket,
+  ISSUE_FIELDS,
   issueRef,
   parseBlockers,
   parseIssue,
@@ -30,9 +31,11 @@ async function currentRepo(run: Run): Promise<RepoSlug> {
   return repoSlug((await gh(run, 'repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner')).trim())
 }
 
-/** The ticket and its open blockers; the blockers failing alone leaves them unknown rather than losing the ticket. */
+/** The ticket and, when it is open, its open blockers; the blockers failing alone leaves them unknown rather than losing the ticket. */
 async function fetchTicket(run: Run, { repo, number }: Resolved): Promise<Ticket> {
-  const issue = parseIssue(await gh(run, 'issue', 'view', String(number), '--repo', repo, '--json', 'title,body,labels'))
+  const issue = parseIssue(await gh(run, 'issue', 'view', String(number), '--repo', repo, '--json', ISSUE_FIELDS))
+  // A closed ticket is not appended, so its blockers are not asked for.
+  if (!issue.open) return { ...issue, blockers: null }
   try {
     const out = await gh(
       run,
@@ -56,8 +59,26 @@ function firstLine(error: unknown): string {
 /** How many named tickets one prompt may pull in; the rest are left as typed. */
 const MAX_REFERENCES = 5
 
+/** Whether the prompt is the developer's own: their Enter in the composer, a prompt that arrives unclassified (typed, queued, accepted as a suggestion or spoken), a message from their chat app, their phone or an SDK host, or a plugin sending their words. An unstamped one counts too. Any other, a background task's notification for one, names tickets that are not theirs to read; a kind not listed here is skipped, so a new one fails closed. */
+function isDevelopersOwn({ origin }: { origin?: PromptOrigin }): boolean {
+  if (origin === undefined) return true
+  switch (origin.kind) {
+    case 'composer':
+    case 'unclassified':
+    case 'channel':
+    case 'bridge':
+    case 'sdk':
+      return true
+    case 'plugin':
+      return origin.asUser === true
+    default:
+      return false
+  }
+}
+
 export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
+    if (!isDevelopersOwn(e)) return next(e)
     const named = referencesIn(e.text)
     if (named.length === 0) return next(e)
 
@@ -86,17 +107,21 @@ export const register: Register = on => {
       const ref = issueRef(repo, number)
       if (!resolved.has(ref)) resolved.set(ref, { repo, number })
     }
-    const chosen = [...resolved].slice(0, MAX_REFERENCES)
-
-    for (const [ref, target] of chosen) {
+    // A closed ticket takes no slot: the cap counts the tickets appended.
+    let looked = 0
+    for (const [ref, target] of resolved) {
+      if (blocks.length === MAX_REFERENCES) break
+      looked++
       try {
-        blocks.push(describeTicket(ref, await fetchTicket(run, target)))
+        const ticket = await fetchTicket(run, target)
+        if (ticket.open) blocks.push(describeTicket(ref, ticket))
+        else notes.push(`${$.plugin.name}: ${ref} is closed, not appended`)
       } catch (error) {
         notes.push(`${$.plugin.name}: could not fetch ${ref}: ${firstLine(error)}`)
       }
     }
-    if (resolved.size > chosen.length) {
-      notes.push(`${$.plugin.name}: ${resolved.size} tickets named, the first ${chosen.length} fetched.`)
+    if (resolved.size > looked) {
+      notes.push(`${$.plugin.name}: ${resolved.size} tickets named, the first ${looked} fetched.`)
     }
     for (const note of notes) $.ui.toast(note)
     return next({ ...e, context: [...(e.context ?? []), ...blocks, ...notes] })
