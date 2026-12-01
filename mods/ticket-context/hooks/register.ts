@@ -32,7 +32,7 @@ async function currentRepo(run: Run): Promise<RepoSlug> {
 
 /** The ticket and its open blockers; the blockers failing alone leaves them unknown rather than losing the ticket. */
 async function fetchTicket(run: Run, { repo, number }: Resolved): Promise<Ticket> {
-  const issue = parseIssue(await gh(run, 'issue', 'view', String(number), '--repo', repo, '--json', 'title,body,labels'))
+  const issue = parseIssue(await gh(run, 'issue', 'view', String(number), '--repo', repo, '--json', 'title,body,labels,state'))
   try {
     const out = await gh(
       run,
@@ -96,7 +96,8 @@ export const register: Register = on => {
 
     for (const [ref, target] of chosen) {
       try {
-        blocks.push(describeTicket(ref, await fetchTicket(run, target)))
+        const ticket = await fetchTicket(run, target)
+        if (ticket.open) blocks.push(describeTicket(ref, ticket))
       } catch (error) {
         notes.push(`${$.plugin.name}: could not fetch ${ref}: ${firstLine(error)}`)
       }

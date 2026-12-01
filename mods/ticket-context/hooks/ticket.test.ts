@@ -30,7 +30,7 @@ describe('referencesIn', () => {
 
 describe('parseIssue', () => {
   it('reads a null body as empty and missing labels as none', () => {
-    assert.deepEqual(parseIssue('{"title":"T","body":null}'), { title: 'T', body: '', labels: [] })
+    assert.deepEqual(parseIssue('{"title":"T","body":null}'), { title: 'T', open: true, body: '', labels: [] })
   })
 
   it('reads label names', () => {
@@ -52,13 +52,13 @@ describe('describeTicket', () => {
   const ref = issueRef(REPO, referencesIn('#5')[0]!.number)
 
   it('says none and (no body) for an empty ticket', () => {
-    const text = describeTicket(ref, { title: 'T', body: ' ', labels: [], blockers: [] })
+    const text = describeTicket(ref, { title: 'T', open: true, body: ' ', labels: [], blockers: [] })
     assert.match(text, /Labels: none/)
     assert.match(text, /Blocked by: none/)
     assert.match(text, /\(no body\)/)
   })
 
   it('says unknown when the blockers could not be fetched', () => {
-    assert.match(describeTicket(ref, { title: 'T', body: 'b', labels: ['x'], blockers: null }), /Blocked by: unknown/)
+    assert.match(describeTicket(ref, { title: 'T', open: true, body: 'b', labels: ['x'], blockers: null }), /Blocked by: unknown/)
   })
 })

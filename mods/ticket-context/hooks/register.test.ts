@@ -21,7 +21,7 @@ function engine(on: On, answers: Record<string, { exitCode?: number; stdout?: st
 }
 
 const ACME_42 = {
-  'gh issue view 42 --repo acme/pilot --json title,body,labels': { stdout: ISSUE },
+  'gh issue view 42 --repo acme/pilot --json title,body,labels,state': { stdout: ISSUE },
   'gh api --paginate repos/acme/pilot/issues/42/dependencies/blocked_by --jq .[] | select(.state == "open") | (.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring)': {
     stdout: 'acme/pilot#7\n',
   },
@@ -55,7 +55,7 @@ test('a bare #n resolves against the session repo', async ($, on) => {
 test('several references each get their context, up to a cap', async ($, on) => {
   const answers: Parameters<typeof engine>[1] = {}
   for (let n = 1; n <= 7; n++) {
-    answers[`gh issue view ${n} --repo acme/pilot --json title,body,labels`] = {
+    answers[`gh issue view ${n} --repo acme/pilot --json title,body,labels,state`] = {
       stdout: JSON.stringify({ title: `Ticket ${n}`, body: '', labels: [] }),
     }
   }
@@ -70,7 +70,7 @@ test('several references each get their context, up to a cap', async ($, on) => 
 
 test('a reference that cannot be fetched leaves the prompt as typed, with a one-line note', async ($, on) => {
   const toasts: string[] = []
-  engine(on, { ...ACME_42, 'gh issue view 9 --repo acme/pilot --json title,body,labels': { exitCode: 1, stderr: 'no such issue\nsecond line' } })
+  engine(on, { ...ACME_42, 'gh issue view 9 --repo acme/pilot --json title,body,labels,state': { exitCode: 1, stderr: 'no such issue\nsecond line' } })
   on('ui.toast', (_$, e) => {
     toasts.push(e.text)
     return { value: undefined } as never
@@ -108,7 +108,7 @@ test('a bare #n and the same ticket spelled out are fetched once', async ($, on)
 
 test('blockers failing keeps the ticket and says its blockers are unknown', async ($, on) => {
   engine(on, {
-    'gh issue view 42 --repo acme/pilot --json title,body,labels': { stdout: ISSUE },
+    'gh issue view 42 --repo acme/pilot --json title,body,labels,state': { stdout: ISSUE },
     'gh api --paginate repos/acme/pilot/issues/42/dependencies/blocked_by --jq .[] | select(.state == "open") | (.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring)': {
       exitCode: 1,
       stderr: 'forbidden',
@@ -125,4 +125,12 @@ test('a prompt the developer did not type is left alone, its references unread',
   const entered = await $.prompt.submit({ text: 'recipes #42 finished, see acme/pilot#42', origin: { kind: 'task-notification' } } as never)
   expect(entered.context).toBeUndefined()
   expect(seen.runs.length).toBe(0)
+})
+
+test('a closed ticket is not appended', async ($, on) => {
+  engine(on, {
+    'gh issue view 42 --repo acme/pilot --json title,body,labels,state': { stdout: JSON.stringify({ title: 'Old', body: 'Do it.', labels: [], state: 'CLOSED' }) },
+  })
+  const entered = await $.prompt.submit({ text: 'acme/pilot#42' })
+  expect(entered.context ?? []).toEqual([])
 })

@@ -73,16 +73,16 @@ export function referencesIn(text: string): Reference[] {
 }
 
 /** What the tracker holds about one ticket. */
-export type Ticket = { title: string; body: string; labels: readonly string[]; blockers: readonly IssueRef[] | null }
+export type Ticket = { title: string; open: boolean; body: string; labels: readonly string[]; blockers: readonly IssueRef[] | null }
 
-/** What `gh issue view --json title,body,labels` printed, checked: a missing body or labels read as empty, a missing title throws. */
-export function parseIssue(json: string): Pick<Ticket, 'title' | 'body' | 'labels'> {
+/** What `gh issue view --json title,body,labels,state` printed, checked: a missing body or labels read as empty, a missing state as open, a missing title throws. */
+export function parseIssue(json: string): Pick<Ticket, 'title' | 'open' | 'body' | 'labels'> {
   const issue: unknown = JSON.parse(json)
   if (typeof issue !== 'object' || issue === null) throw new TypeError('gh issue view did not answer with an object')
-  const { title, body, labels } = issue as Record<string, unknown>
+  const { title, body, labels, state } = issue as Record<string, unknown>
   if (typeof title !== 'string') throw new TypeError('gh issue view answered without a title')
   const names = Array.isArray(labels) ? labels.flatMap(label => (typeof label?.name === 'string' ? [label.name as string] : [])) : []
-  return { title, body: typeof body === 'string' ? body : '', labels: names }
+  return { title, open: state !== 'CLOSED', body: typeof body === 'string' ? body : '', labels: names }
 }
 
 /** The blockers `gh api ...blocked_by --jq` printed, one `owner/repo#n` a line; lines of any other shape are dropped. */
