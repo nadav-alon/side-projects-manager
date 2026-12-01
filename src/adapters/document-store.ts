@@ -864,7 +864,7 @@ function parseModelDefault(
   if (effort === undefined) {
     return { model };
   }
-  if (!isEffortLevel(effort)) {
+  if (typeof effort !== "string" || !isEffortLevel(effort)) {
     throw new Error(
       `${where} has an "effort" that must be one of ${EFFORT_LEVELS.join(", ")}: ${JSON.stringify(effort)}`,
     );
