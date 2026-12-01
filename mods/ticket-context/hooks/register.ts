@@ -56,9 +56,9 @@ function firstLine(error: unknown): string {
 /** How many named tickets one prompt may pull in; the rest are left as typed. */
 const MAX_REFERENCES = 5
 
-/** Whether the developer wrote the prompt: their own Enter, their phone or an SDK host, or a plugin sending their words. Any other, a background task's notification for one, names tickets that are not theirs to read. */
-function isTyped({ origin }: { origin: PromptOrigin }): boolean {
-  return origin.kind === 'composer' || origin.kind === 'bridge' || origin.kind === 'sdk' || (origin.kind === 'plugin' && origin.asUser === true)
+/** Whether the developer wrote the prompt (an unstamped one is the developer's own): their own Enter, their phone or an SDK host, or a plugin sending their words. Any other, a background task's notification for one, names tickets that are not theirs to read. */
+function isTyped({ origin }: { origin?: PromptOrigin }): boolean {
+  return origin === undefined || origin.kind === 'composer' || origin.kind === 'bridge' || origin.kind === 'sdk' || (origin.kind === 'plugin' && origin.asUser === true)
 }
 
 export const register: Register = on => {
