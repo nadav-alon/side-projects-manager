@@ -10349,7 +10349,7 @@ describe("morningLoop", () => {
 
       // Oldest first: #7 on its label, then #8 on the image's pin.
       const body = ports.tracker.summaries[0]?.body ?? "";
-      assert.match(body, /tokens on opus\n- .*tokens on the image's model/);
+      assert.match(body, /tokens on opus \(model label\)\n- .*tokens on the image's model/);
     });
 
     it("names a model from the model defaults in the summary", async () => {
@@ -10371,7 +10371,7 @@ describe("morningLoop", () => {
       await morningLoop(ports);
 
       const body = ports.tracker.summaries[0]?.body ?? "";
-      assert.match(body, /## Attempts\n- .*tokens on haiku at low effort/);
+      assert.match(body, /## Attempts\n- .*tokens on haiku at low effort \(model defaults\)/);
     });
   });
 

@@ -84,11 +84,11 @@ import {
   sameRepo,
   runSpanFor,
   ticketKind,
-  type EffortLevel,
-  type ModelName,
   ticketKey,
   ticketReference,
   tokenCount,
+  type EffortLevel,
+  type ModelName,
   uniformFilesAmong,
 } from "./ports/index.ts";
 import type { ImageTag } from "./ports/image-tag.ts";
@@ -554,7 +554,7 @@ export async function morningLoop(
               outcomeSlots[slot] = {
                 repo,
                 ticket,
-                ...(model !== undefined && modelParts(model)),
+                ...(model !== undefined && { ...modelParts(model), modelSource: model.source }),
                 estimateCharged,
                 estimateBasis,
                 ...iteration,

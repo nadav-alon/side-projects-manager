@@ -1374,9 +1374,19 @@ function attemptsSection(iterations: IterationOutcome[]): string {
     if (ranNothing(iteration)) {
       return `- ${describeIteration(iteration)} — nothing run`;
     }
-    return `- ${describeIteration(iteration)}${costClause(iteration)} on ${iteration.model ?? "the image's model"}${iteration.effort === undefined ? "" : ` at ${iteration.effort} effort`}`;
+    return `- ${describeIteration(iteration)}${costClause(iteration)}${modelClause(iteration)}`;
   });
   return ["## Attempts", ...lines].join("\n");
+}
+
+/**
+ * The model an attempt was started on, with the effort it started at and what
+ * named the model: ` on haiku at low effort (model defaults)`.
+ */
+function modelClause(iteration: IterationOutcome): string {
+  const effort = iteration.effort === undefined ? "" : ` at ${iteration.effort} effort`;
+  const source = iteration.modelSource === undefined ? "" : ` (${iteration.modelSource})`;
+  return ` on ${iteration.model ?? "the image's model"}${effort}${source}`;
 }
 
 /**

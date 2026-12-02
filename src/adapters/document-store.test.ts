@@ -894,7 +894,10 @@ describe("the model defaults document", () => {
       await home({ models: await readFile(new URL("../../models.json", import.meta.url), "utf8") }),
     );
 
-    assert.deepEqual((await store.loadModelDefaults())["ux-review"], { model: modelName("fable"), effort: effortLevel("medium") });
+    assert.deepEqual((await store.loadModelDefaults())["ux-review"], {
+      model: modelName("fable"),
+      effort: effortLevel("medium"),
+    });
   });
 
   it("reads fable as the checked-in default for a design review", async () => {
@@ -902,7 +905,10 @@ describe("the model defaults document", () => {
       await home({ models: await readFile(new URL("../../models.json", import.meta.url), "utf8") }),
     );
 
-    assert.deepEqual((await store.loadModelDefaults())["design-review"], { model: modelName("fable"), effort: effortLevel("medium") });
+    assert.deepEqual((await store.loadModelDefaults())["design-review"], {
+      model: modelName("fable"),
+      effort: effortLevel("medium"),
+    });
   });
 
   it("reads the recommended model and effort for every kind from the checked-in document", async () => {
