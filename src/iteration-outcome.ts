@@ -6,6 +6,7 @@ import type {
   Branch,
   Checkout,
   CommitSha,
+  EffortLevel,
   ModelName,
   ModelRefusal,
   PullRequestResolution,
@@ -559,6 +560,10 @@ export interface Attempt<T extends Ticket = Ticket> {
   repo: RepoSlug;
   ticket: T;
   model?: ModelName;
+  /** The effort level the run started at, absent where the CLI's own default decided. */
+  effort?: EffortLevel;
+  /** What named `model`: the ticket's label, or the model defaults. Absent exactly when `model` is. */
+  modelSource?: ModelSource;
   /**
    * The run estimate the gate's go-ahead charged for this ticket, per
    * `CONTEXT.md`'s "Run estimate". Absent from a ticket handed back ahead of

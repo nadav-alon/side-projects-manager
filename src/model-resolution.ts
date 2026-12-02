@@ -1,4 +1,5 @@
 import type {
+  EffortLevel,
   ModelDefaults,
   ModelName,
   ModelRefusal,
@@ -11,6 +12,12 @@ import type { ModelRefused, ModelSource, UnusableModelLabel } from "./iteration-
 export interface ResolvedModel {
   name: ModelName;
   source: ModelSource;
+  /**
+   * The effort level the run starts at. Present only for a model the model
+   * defaults named, with an effort of its own: an effort was chosen for the
+   * kind's default model, so a model label's model never carries one.
+   */
+  effort?: EffortLevel;
 }
 
 /**
@@ -61,7 +68,11 @@ export function resolveModel(
         ? { kind: "none" }
         : {
             kind: "resolved",
-            model: { name: modelDefault.model, source: "model defaults" },
+            model: {
+              name: modelDefault.model,
+              source: "model defaults",
+              ...(modelDefault.effort !== undefined && { effort: modelDefault.effort }),
+            },
           };
     }
   }

@@ -894,7 +894,10 @@ describe("the model defaults document", () => {
       await home({ models: await readFile(new URL("../../models.json", import.meta.url), "utf8") }),
     );
 
-    assert.deepEqual((await store.loadModelDefaults())["ux-review"], { model: modelName("fable") });
+    assert.deepEqual((await store.loadModelDefaults())["ux-review"], {
+      model: modelName("fable"),
+      effort: effortLevel("medium"),
+    });
   });
 
   it("reads fable as the checked-in default for a design review", async () => {
@@ -902,7 +905,27 @@ describe("the model defaults document", () => {
       await home({ models: await readFile(new URL("../../models.json", import.meta.url), "utf8") }),
     );
 
-    assert.deepEqual((await store.loadModelDefaults())["design-review"], { model: modelName("fable") });
+    assert.deepEqual((await store.loadModelDefaults())["design-review"], {
+      model: modelName("fable"),
+      effort: effortLevel("medium"),
+    });
+  });
+
+  it("reads the recommended model and effort for every kind from the checked-in document", async () => {
+    const store = documentStore(
+      await home({ models: await readFile(new URL("../../models.json", import.meta.url), "utf8") }),
+    );
+
+    const sonnet = modelName("sonnet");
+    assert.deepEqual(await store.loadModelDefaults(), {
+      implementation: { model: sonnet },
+      review: { model: sonnet, effort: effortLevel("high") },
+      "apply-review": { model: sonnet, effort: effortLevel("medium") },
+      rebase: { model: sonnet, effort: effortLevel("low") },
+      "spec-review": { model: modelName("fable"), effort: effortLevel("medium") },
+      "ux-review": { model: modelName("fable"), effort: effortLevel("medium") },
+      "design-review": { model: modelName("fable"), effort: effortLevel("medium") },
+    });
   });
 
   /**

@@ -34,6 +34,7 @@ import {
   pullRequestNumber,
   sameInvocation,
   localDay,
+  effortLevel,
   modelName,
   nits as toNits,
   processId,
@@ -9928,6 +9929,51 @@ describe("morningLoop", () => {
       assert.equal(ports.sandbox.runs[0]?.model, undefined);
     });
 
+    it("starts a run at the effort its kind's default names, and a review at its own kind's", async () => {
+      const { ports } = oneTicket();
+      ports.tracker.addEligibleTicket(PILOT, {
+        number: issueNumber(42),
+        title: reviewTitle({ repo: PILOT, number: issueNumber(6), title: "Earlier" }),
+        pullRequest: {
+          kind: "review",
+          url: pullRequestUrl("https://github.com/nadav-alon/pilot/pull/12"),
+        },
+      });
+      ports.store.modelDefaults = {
+        implementation: { model: OPUS },
+        review: { model: HAIKU, effort: effortLevel("high") },
+      };
+
+      await morningLoop(ports);
+
+      assert.equal(ports.sandbox.runs[0]?.effort, undefined);
+      assert.equal(ports.sandbox.reviews[0]?.effort, effortLevel("high"));
+    });
+
+    it("starts a run at its kind's default effort", async () => {
+      const { ports } = oneTicket();
+      ports.store.modelDefaults = {
+        implementation: { model: OPUS, effort: effortLevel("low") },
+      };
+
+      await morningLoop(ports);
+
+      assert.equal(ports.sandbox.runs[0]?.effort, effortLevel("low"));
+    });
+
+    it("starts a run on a model label with no effort, whatever its kind's default names", async () => {
+      const { ports, ticket } = oneTicket();
+      ports.tracker.addLabel(ticket, "model:opus");
+      ports.store.modelDefaults = {
+        implementation: { model: HAIKU, effort: effortLevel("low") },
+      };
+
+      await morningLoop(ports);
+
+      assert.equal(ports.sandbox.runs[0]?.model, OPUS);
+      assert.equal(ports.sandbox.runs[0]?.effort, undefined);
+    });
+
     it("runs a ticket on its model label rather than the default for its kind", async () => {
       const { ports, ticket } = oneTicket();
       ports.tracker.addLabel(ticket, "model:opus");
@@ -10303,7 +10349,7 @@ describe("morningLoop", () => {
 
       // Oldest first: #7 on its label, then #8 on the image's pin.
       const body = ports.tracker.summaries[0]?.body ?? "";
-      assert.match(body, /tokens on opus\n- .*tokens on the image's model/);
+      assert.match(body, /tokens on opus \(model label\)\n- .*tokens on the image's model/);
     });
 
     it("names a model from the model defaults in the summary", async () => {
@@ -10314,6 +10360,18 @@ describe("morningLoop", () => {
 
       const body = ports.tracker.summaries[0]?.body ?? "";
       assert.match(body, /## Attempts\n- .*tokens on haiku/);
+    });
+
+    it("names the effort a run started at in the summary, beside its model", async () => {
+      const { ports } = oneTicket();
+      ports.store.modelDefaults = {
+        implementation: { model: HAIKU, effort: effortLevel("low") },
+      };
+
+      await morningLoop(ports);
+
+      const body = ports.tracker.summaries[0]?.body ?? "";
+      assert.match(body, /## Attempts\n- .*tokens on haiku at low effort \(model defaults\)/);
     });
   });
 
