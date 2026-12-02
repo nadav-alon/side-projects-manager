@@ -1374,7 +1374,7 @@ function attemptsSection(iterations: IterationOutcome[]): string {
     if (ranNothing(iteration)) {
       return `- ${describeIteration(iteration)} — nothing run`;
     }
-    return `- ${describeIteration(iteration)}${costClause(iteration)} on ${iteration.model ?? "the image's model"}`;
+    return `- ${describeIteration(iteration)}${costClause(iteration)} on ${iteration.model ?? "the image's model"}${iteration.effort === undefined ? "" : ` at ${iteration.effort} effort`}`;
   });
   return ["## Attempts", ...lines].join("\n");
 }

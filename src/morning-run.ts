@@ -554,7 +554,7 @@ export async function morningLoop(
               outcomeSlots[slot] = {
                 repo,
                 ticket,
-                ...(model !== undefined && { model: model.name }),
+                ...(model !== undefined && modelParts(model)),
                 estimateCharged,
                 estimateBasis,
                 ...iteration,

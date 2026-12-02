@@ -10361,6 +10361,18 @@ describe("morningLoop", () => {
       const body = ports.tracker.summaries[0]?.body ?? "";
       assert.match(body, /## Attempts\n- .*tokens on haiku/);
     });
+
+    it("names the effort a run started at in the summary, beside its model", async () => {
+      const { ports } = oneTicket();
+      ports.store.modelDefaults = {
+        implementation: { model: HAIKU, effort: effortLevel("low") },
+      };
+
+      await morningLoop(ports);
+
+      const body = ports.tracker.summaries[0]?.body ?? "";
+      assert.match(body, /## Attempts\n- .*tokens on haiku at low effort/);
+    });
   });
 
   describe("the summary issue", () => {
