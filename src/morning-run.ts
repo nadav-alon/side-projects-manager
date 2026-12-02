@@ -84,6 +84,8 @@ import {
   sameRepo,
   runSpanFor,
   ticketKind,
+  type EffortLevel,
+  type ModelName,
   ticketKey,
   ticketReference,
   tokenCount,
@@ -1823,7 +1825,7 @@ async function attemptRun(
             ticket,
             checkout,
             spendCeiling,
-            model: model.name,
+            ...modelParts(model),
             ...parts,
             ...writable,
             onProgress,
@@ -2062,7 +2064,7 @@ async function runReview(
     model === undefined
       ? ports.sandbox.review({ ticket, checkout, spendCeiling, ...parts, onProgress }, onStarted)
       : ports.sandbox.review(
-          { ticket, checkout, spendCeiling, model: model.name, ...parts, onProgress },
+          { ticket, checkout, spendCeiling, ...modelParts(model), ...parts, onProgress },
           onStarted,
         ),
   );
@@ -2248,7 +2250,7 @@ async function runSpecReview(
     model === undefined
       ? ports.sandbox.specReview({ ticket, checkout, spendCeiling, ...parts, onProgress }, onStarted)
       : ports.sandbox.specReview(
-          { ticket, checkout, spendCeiling, model: model.name, ...parts, onProgress },
+          { ticket, checkout, spendCeiling, ...modelParts(model), ...parts, onProgress },
           onStarted,
         ),
   );
@@ -2277,7 +2279,7 @@ async function runUxReview(
     model === undefined
       ? ports.sandbox.uxReview({ ticket, checkout, spendCeiling, ...parts, onProgress }, onStarted)
       : ports.sandbox.uxReview(
-          { ticket, checkout, spendCeiling, model: model.name, ...parts, onProgress },
+          { ticket, checkout, spendCeiling, ...modelParts(model), ...parts, onProgress },
           onStarted,
         ),
   );
@@ -2305,7 +2307,7 @@ async function runDesignReview(
     model === undefined
       ? ports.sandbox.designReview({ ticket, checkout, spendCeiling, ...parts, onProgress }, onStarted)
       : ports.sandbox.designReview(
-          { ticket, checkout, spendCeiling, model: model.name, ...parts, onProgress },
+          { ticket, checkout, spendCeiling, ...modelParts(model), ...parts, onProgress },
           onStarted,
         ),
   );
@@ -2541,7 +2543,7 @@ async function runApplyReview(
             ticket,
             checkout,
             spendCeiling,
-            model: model.name,
+            ...modelParts(model),
             ...parts,
             onProgress,
             ...(manager !== undefined && { manager }),
@@ -3421,7 +3423,7 @@ async function runRebase(
             ticket,
             checkout,
             spendCeiling,
-            model: model.name,
+            ...modelParts(model),
             ...parts,
             onProgress,
             ...(manager !== undefined && { manager }),
@@ -3561,3 +3563,14 @@ async function handRebaseBack(
   };
 }
 
+
+/**
+ * What a run request carries of `model`: its name, and the effort level the
+ * model defaults named for it, where they named one.
+ */
+function modelParts(model: ResolvedModel): { model: ModelName; effort?: EffortLevel } {
+  return {
+    model: model.name,
+    ...(model.effort !== undefined && { effort: model.effort }),
+  };
+}
