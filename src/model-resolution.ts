@@ -56,10 +56,13 @@ export function resolveModel(
     case "named":
       return { kind: "resolved", model: { name: label.name, source: "model label" } };
     case undefined: {
-      const name = defaults[ticketKind(ticket)];
-      return name === undefined
+      const modelDefault = defaults[ticketKind(ticket)];
+      return modelDefault === undefined
         ? { kind: "none" }
-        : { kind: "resolved", model: { name, source: "model defaults" } };
+        : {
+            kind: "resolved",
+            model: { name: modelDefault.model, source: "model defaults" },
+          };
     }
   }
 }

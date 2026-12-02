@@ -440,6 +440,16 @@ when the ticket carries no `model:<name>` label — the same for every project:
 { "implementation": "sonnet", "review": "opus" }
 ```
 
+A kind may instead be an object, naming an effort level beside the model:
+
+```json
+{ "review": { "model": "opus", "effort": "high" }, "implementation": "sonnet" }
+```
+
+`model` is required in the object and `effort` is optional: one of `low`, `medium`, `high`,
+`xhigh` or `max`. A bare name reads as that model with no effort. An object with any other field,
+with no `model`, or with any other `effort` fails the invocation.
+
 The kinds are `implementation`, `review`, `apply-review`, `rebase`, `spec-review`,
 `ux-review` and `design-review`. Every kind is optional, and so is the file. A kind you leave out, and every kind on a machine with no
 `models.json`, runs on the model the sandbox image is pinned to. A name is passed to the agent CLI
@@ -452,7 +462,7 @@ its own labels, never the ticket it reviews. A ticket carrying two model labels 
 without being run, and so is one whose model the agent CLI refuses — the comment names the model
 and whether the label or `models.json` named it. The summary says which model each run used.
 
-A key that is not one of those five kinds fails the invocation, and so does a name that is not a
+A key that is not one of the kinds above fails the invocation, and so does a name that is not a
 usable string. Every kind is optional, so `"reveiw"` would otherwise read as no review default at
 all, and your reviews would quietly run on the image's model.
 

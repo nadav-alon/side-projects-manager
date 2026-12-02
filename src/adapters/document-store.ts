@@ -24,8 +24,8 @@ import type {
   JournaledProject,
   JournaledSummaryFailure,
   KeptSummaryPath,
+  ModelDefault,
   ModelDefaults,
-  ModelName,
   OpenInvocation,
   ProcessId,
   ProjectState,
@@ -78,6 +78,8 @@ import {
   isIssueUrl,
   isIterationLimit,
   isKeptSummaryPath,
+  EFFORT_LEVELS,
+  isEffortLevel,
   isModelName,
   isPriority,
   isProcessId,
@@ -830,20 +832,44 @@ function parseModelDefaults(document: unknown, file: string): ModelDefaults {
   }
   rejectUnknownFields(document, TICKET_KINDS, "kind", file);
 
-  const defaults: Partial<Record<TicketKind, ModelName>> = {};
+  const defaults: Partial<Record<TicketKind, ModelDefault>> = {};
   for (const kind of TICKET_KINDS) {
-    const name = fieldOf(document, kind, file);
-    if (name === undefined) {
+    const entry = fieldOf(document, kind, file);
+    if (entry === undefined) {
       continue;
     }
-    if (typeof name !== "string" || !isModelName(name)) {
-      throw new Error(
-        `${file}: "${kind}" must be ${MODEL_NAME_SHAPE}: ${JSON.stringify(name)}`,
-      );
-    }
-    defaults[kind] = name;
+    defaults[kind] = parseModelDefault(entry, kind, file);
   }
   return defaults;
+}
+
+/** A kind's entry: a bare model name, or `{ "model": …, "effort"?: … }`. */
+function parseModelDefault(
+  entry: unknown,
+  kind: TicketKind,
+  file: string,
+): ModelDefault {
+  const where = `${file}: "${kind}"`;
+  const model = isRecord(entry) ? entry["model"] : entry;
+  if (typeof model !== "string" || !isModelName(model)) {
+    throw new Error(
+      `${where} must be ${MODEL_NAME_SHAPE}, or an object with such a "model": ${JSON.stringify(model)}`,
+    );
+  }
+  if (!isRecord(entry)) {
+    return { model };
+  }
+  rejectUnknownFields(entry, ["model", "effort"], "field", where);
+  const effort = entry["effort"];
+  if (effort === undefined) {
+    return { model };
+  }
+  if (typeof effort !== "string" || !isEffortLevel(effort)) {
+    throw new Error(
+      `${where} has an "effort" that must be one of ${EFFORT_LEVELS.join(", ")}: ${JSON.stringify(effort)}`,
+    );
+  }
+  return { model, effort };
 }
 
 /**
