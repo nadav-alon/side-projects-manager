@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import { modelProblem, modelRefused, resolveModel } from "./model-resolution.ts";
 import {
+  effortLevel,
   issueNumber,
   modelLabelOf,
   modelName,
@@ -59,6 +60,21 @@ describe("resolveModel", () => {
       ticket: implementationTicket(),
       defaults: { implementation: { model: modelName("haiku") } },
       expected: { kind: "resolved", model: { name: modelName("haiku"), source: "model defaults" } },
+    },
+    {
+      name: "no label, and a model default with an effort",
+      ticket: implementationTicket(),
+      defaults: { implementation: { model: modelName("haiku"), effort: effortLevel("low") } },
+      expected: {
+        kind: "resolved",
+        model: { name: modelName("haiku"), source: "model defaults", effort: effortLevel("low") },
+      },
+    },
+    {
+      name: "a named model label, over a model default with an effort",
+      ticket: implementationTicket(["model:opus"]),
+      defaults: { implementation: { model: modelName("haiku"), effort: effortLevel("low") } },
+      expected: { kind: "resolved", model: { name: modelName("opus"), source: "model label" } },
     },
     {
       name: "no label, and a model default for a different kind",
