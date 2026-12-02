@@ -460,7 +460,9 @@ not start with `-`. Nothing writes this document: not the loop, and not `new-pro
 A ticket's own `model:<name>` label wins over the default for its kind, and a review ticket reads
 its own labels, never the ticket it reviews. A ticket carrying two model labels is handed back
 without being run, and so is one whose model the agent CLI refuses — the comment names the model
-and whether the label or `models.json` named it. The summary says which model each run used.
+and whether the label or `models.json` named it. The summary says which model each run used, and the
+effort it started at. A run starts at the effort its kind names; one on a `model:<name>` label starts
+with no `--effort`, since the effort was chosen for the kind's own model.
 
 A key that is not one of the kinds above fails the invocation, and so does a name that is not a
 usable string. Every kind is optional, so `"reveiw"` would otherwise read as no review default at

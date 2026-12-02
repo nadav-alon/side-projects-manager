@@ -1,1 +1,1 @@
-{"apply-review": "sonnet", "implementation": "sonnet", "rebase": "claude-opus-5-5", "review": "claude-opus-5-5", "spec-review": "fable", "ux-review": "fable", "design-review": "fable"}
+{"apply-review": {"model": "sonnet", "effort": "medium"}, "implementation": "sonnet", "rebase": {"model": "sonnet", "effort": "low"}, "review": {"model": "sonnet", "effort": "high"}, "spec-review": {"model": "fable", "effort": "medium"}, "ux-review": {"model": "fable", "effort": "medium"}, "design-review": {"model": "fable", "effort": "medium"}}
