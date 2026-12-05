@@ -10,6 +10,7 @@ import {
 import {
   DEFAULT_BUDGET,
   issueNumber,
+  modelName,
   pullRequestUrl,
   recordRun,
   reserveFraction,
@@ -242,6 +243,33 @@ describe("invocationBudgetGate", () => {
 
       assert.equal(before.standDown, undefined);
       assert.equal(after.standDown?.reason, "weekly-reserve");
+    });
+
+    it("gives the same verdict for runs with and without the kind, repo, ticket, size and model", async () => {
+      const verdictFor = async (extra: Partial<RunCost>) => {
+        const store = new FakeStore();
+        store.markWorked(PILOT, YESTERDAY, {
+          at: YESTERDAY,
+          tokensUsed: tokenCount(SPENDABLE_THIS_WEEK + 1),
+          ...extra,
+        });
+        const ledger = new FakeUsageLedger();
+        ledger.reports(spent({ weekly: 0 }));
+        const gate = await openGate(store, ledger);
+        return (await gate.consult(TICKET, [])).standDown;
+      };
+
+      const bare = await verdictFor({});
+      const described = await verdictFor({
+        kind: "implementation",
+        repo: PILOT,
+        number: issueNumber(7),
+        size: "M",
+        model: modelName("opus"),
+      });
+
+      assert.equal(bare?.reason, "weekly-reserve");
+      assert.deepEqual(described, bare);
     });
 
     it("counts every project's runs, not just the ticket's own", async () => {

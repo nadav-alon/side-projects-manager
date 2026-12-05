@@ -1470,21 +1470,18 @@ describe("morningLoop", () => {
       ["spec-review", (ports: ReturnType<typeof fakePorts>) => ports.tracker.addSpecReviewTicket(PILOT, { number: issueNumber(7), title: "Spec" })],
       ["ux-review", (ports: ReturnType<typeof fakePorts>) => ports.tracker.addUxReviewTicket(PILOT, { number: issueNumber(7), title: "UX" })],
       ["design-review", (ports: ReturnType<typeof fakePorts>) => ports.tracker.addDesignReviewTicket(PILOT, { number: issueNumber(7), title: "Design" })],
-      ...(["review"] as const).map(
-        (pullKind) =>
-          [
-            pullKind,
-            (ports: ReturnType<typeof fakePorts>) =>
-              ports.tracker.addEligibleTicket(PILOT, {
-                number: issueNumber(7),
-                title: "Pull request ticket",
-                pullRequest: {
-                  kind: pullKind,
-                  url: pullRequestUrl("https://github.com/nadav-alon/pilot/pull/12"),
-                },
-              }),
-          ] as const,
-      ),
+      [
+        "review",
+        (ports: ReturnType<typeof fakePorts>) =>
+          ports.tracker.addEligibleTicket(PILOT, {
+            number: issueNumber(7),
+            title: "Pull request ticket",
+            pullRequest: {
+              kind: "review",
+              url: pullRequestUrl("https://github.com/nadav-alon/pilot/pull/12"),
+            },
+          }),
+      ],
     ] as const) {
       it(`records a ${kind} run as a ${kind}`, async () => {
         const ports = fakePorts();
