@@ -81,8 +81,21 @@ export interface ProjectState {
 }
 
 /**
+ * How long the state document keeps runs and run spans: four weeks, longer
+ * than the one week the budget gate reads, so the reserve can be calibrated
+ * against more history than the gate itself needs.
+ */
+export const RETENTION_MS = milliseconds(4 * 7 * 24 * 60 * 60 * 1000);
+
+/** Whether something last active at `at` is still within retention of `anchor`. */
+function retained(at: Date, anchor: Date): boolean {
+  return at.getTime() >= anchor.getTime() - RETENTION_MS;
+}
+
+/**
  * `previous` with `cost` recorded against it: the run appended, and the
- * project marked worked at the moment the run finished.
+ * project marked worked at the moment the run finished. Runs finished more
+ * than `RETENTION_MS` before `cost` are dropped as it is written.
  *
  * Lives beside `ProjectState` rather than in the loop, so that what one run
  * does to a project's state is written down once, whoever is recording it.
@@ -95,7 +108,12 @@ export function recordRun(
 ): ProjectState {
   return {
     lastWorkedAt: cost.at,
-    runs: [...(previous?.runs ?? []), cost],
+    runs: [
+      ...(previous?.runs ?? []).filter(
+        (run) => retained(run.at, cost.at),
+      ),
+      cost,
+    ],
   };
 }
 
@@ -268,6 +286,8 @@ export interface RunSpan extends WorkedTicket {
  * `previous` with `ticket`'s run span recorded as started at `startedAt`,
  * opened by `openedBy` when given, in place of whatever span it carried
  * before: a ticket run more than once keeps only its latest run's span.
+ * Spans that ended, or began if still open, more than `RETENTION_MS` before
+ * `startedAt` are dropped as it is written.
  */
 export function recordRunSpanStarted(
   previous: RunSpan[] | undefined,
@@ -276,7 +296,11 @@ export function recordRunSpanStarted(
   openedBy?: OpenInvocation,
 ): RunSpan[] {
   return [
-    ...(previous ?? []).filter((span) => ticketKey(span) !== ticketKey(ticket)),
+    ...(previous ?? []).filter(
+      (span) =>
+        ticketKey(span) !== ticketKey(ticket) &&
+        retained(span.endedAt ?? span.startedAt, startedAt),
+    ),
     {
       repo: ticket.repo,
       number: ticket.number,
