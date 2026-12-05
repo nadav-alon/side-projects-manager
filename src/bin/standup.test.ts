@@ -22,4 +22,21 @@ describe("the standup command", () => {
     assert.equal(stderr, "");
     assert.deepEqual(JSON.parse(stdout), []);
   });
+
+  it("prints nothing on stdout and exits 1 when the registry cannot be read", async () => {
+    const home = await tempHome("standup-bin-failure");
+    await writeFile(path.join(home, "registry.json"), "not json");
+
+    await assert.rejects(
+      execFileAsync(process.execPath, [entryPoint], {
+        env: { ...process.env, SIDE_PROJECTS_MANAGER_HOME: home },
+      }),
+      (error: { code: number; stdout: string; stderr: string }) => {
+        assert.equal(error.code, 1);
+        assert.equal(error.stdout, "");
+        assert.match(error.stderr, /^standup failed: /);
+        return true;
+      },
+    );
+  });
 });
