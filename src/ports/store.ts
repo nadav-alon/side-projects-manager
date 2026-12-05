@@ -73,8 +73,9 @@ export interface RunCost {
    * What the run was and what it ran on, so a run's real cost can be set
    * against the `sizes` and `kinds` estimates it was gated on. Every one is
    * absent on an entry recorded before they were kept, which still reads and
-   * writes back unchanged; `size` is also absent for an unsized ticket, and
-   * `model` where the run took the image's own.
+   * writes back unchanged; `size` is also absent for an unsized ticket and for
+   * every pull request ticket (review, apply-review, rebase), which never
+   * inherits its parent's size, and `model` where the run took the image's own.
    */
   kind?: TicketKind;
   repo?: RepoSlug;
