@@ -15,11 +15,7 @@ Run `npm run standup` and read the JSON on stdout: one entry per unpaused repo i
 
 The command does not do the following; these stay steps of this skill:
 
-- Blockers of every `ready-for-agent` ticket the last `Passed over` line of `trigger.log` names (straight after a rotation the line may be only in a rotated file, so when the live log has none open the rotated files newest first and stop at the first that has one), chained as the report's **Blocked** bucket:
-
-  ```sh
-  gh api graphql -f query='{repository(owner:"O",name:"R"){issue(number:N){blockedBy(first:10){nodes{number state repository{name}}}}}}'
-  ```
+- The **Blocked** bucket's chains: start from `blockedTickets`, which already gives each `ready-for-agent` ticket with its open blockers, and keep only the tickets the last `Passed over` line of `trigger.log` names (straight after a rotation the line may be only in a rotated file, so when the live log has none open the rotated files newest first and stop at the first that has one). Chain them by reading `blockedTickets` again for each blocker; use `gh` only for a blocker outside the read (another repo, or beyond `truncated`).
 
 - The once-a-week rule: a review kind is offered at most once a week per project. When the newest ticket carrying its label, open or closed, was created less than 7 days ago (`gh issue list --repo O/R --label <kind> --state all --limit 200 --json createdAt`, the largest `createdAt`), leave that kind out for that project, here and in rapid fire, whatever its `uiChanges` says.
 
