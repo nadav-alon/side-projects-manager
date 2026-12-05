@@ -17,7 +17,8 @@ whenever `origin` is not a GitHub remote.
 
 `gh issue view <ticket>`. Take from it the screens to walk and the scenario to seed the app with.
 With no scenario named, use `owner-with-items`. Done when you hold a list of screens and one
-scenario name.
+scenario name, and the app if the ticket names one on a line
+`App: <name>`. A ticket naming none is for a single-app project.
 
 ## 2. Start the app
 
