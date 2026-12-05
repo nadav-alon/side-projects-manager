@@ -40,6 +40,18 @@ describe("recordRun", () => {
 });
 
 describe("recordRunSpanStarted", () => {
+  it("drops spans that ended, or began if open, beyond the retention window", () => {
+    const at = SPAN.startedAt;
+    const before = (ms: number) => new Date(at.getTime() - ms);
+    const goneEnded = { ...SPAN, number: issueNumber(1), startedAt: before(RETENTION_MS + 9), endedAt: before(RETENTION_MS + 1) };
+    const goneOpen = { ...SPAN, number: issueNumber(2), startedAt: before(RETENTION_MS + 1) };
+    const keptEnded = { ...SPAN, number: issueNumber(3), startedAt: before(RETENTION_MS + 9), endedAt: before(RETENTION_MS) };
+
+    const spans = recordRunSpanStarted([goneEnded, goneOpen, keptEnded], TICKET_7, at);
+
+    assert.deepEqual(spans, [keptEnded, SPAN]);
+  });
+
   it("stamps the span with the invocation that opened it, when given one", () => {
     const spans = recordRunSpanStarted(undefined, TICKET_7, SPAN.startedAt, OPENER);
 

@@ -281,6 +281,8 @@ export interface RunSpan extends WorkedTicket {
  * `previous` with `ticket`'s run span recorded as started at `startedAt`,
  * opened by `openedBy` when given, in place of whatever span it carried
  * before: a ticket run more than once keeps only its latest run's span.
+ * Spans that ended, or began if still open, more than `RETENTION_MS` before
+ * `startedAt` are dropped as it is written.
  */
 export function recordRunSpanStarted(
   previous: RunSpan[] | undefined,
@@ -289,7 +291,12 @@ export function recordRunSpanStarted(
   openedBy?: OpenInvocation,
 ): RunSpan[] {
   return [
-    ...(previous ?? []).filter((span) => ticketKey(span) !== ticketKey(ticket)),
+    ...(previous ?? []).filter(
+      (span) =>
+        ticketKey(span) !== ticketKey(ticket) &&
+        (span.endedAt ?? span.startedAt).getTime() >=
+          startedAt.getTime() - RETENTION_MS,
+    ),
     {
       repo: ticket.repo,
       number: ticket.number,
