@@ -1439,9 +1439,63 @@ describe("morningLoop", () => {
 
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT)?.runs, [
-        { at: FROZEN_NOW, tokensUsed: tokenCount(42_000) },
+        {
+          at: FROZEN_NOW,
+          tokensUsed: tokenCount(42_000),
+          kind: "implementation",
+          repo: PILOT,
+          number: issueNumber(7),
+        },
       ]);
     });
+
+    it("records the size label and the model an implementation run ran on", async () => {
+      const ports = fakePorts();
+      ports.store.register(PILOT);
+      const ticket = ports.tracker.addEligibleTicket(PILOT, {
+        number: issueNumber(7),
+        title: "Add the thing",
+      });
+      ports.tracker.addLabel(ticket, "size:M");
+      ports.tracker.addLabel(ticket, "model:opus");
+
+      await morningLoop(ports);
+
+      const [run] = (await ports.store.loadState()).projects.get(PILOT)?.runs ?? [];
+      assert.equal(run?.size, "M");
+      assert.equal(run?.model, modelName("opus"));
+    });
+
+    for (const [kind, add] of [
+      ["spec-review", (ports: ReturnType<typeof fakePorts>) => ports.tracker.addSpecReviewTicket(PILOT, { number: issueNumber(7), title: "Spec" })],
+      ["ux-review", (ports: ReturnType<typeof fakePorts>) => ports.tracker.addUxReviewTicket(PILOT, { number: issueNumber(7), title: "UX" })],
+      ["design-review", (ports: ReturnType<typeof fakePorts>) => ports.tracker.addDesignReviewTicket(PILOT, { number: issueNumber(7), title: "Design" })],
+      [
+        "review",
+        (ports: ReturnType<typeof fakePorts>) =>
+          ports.tracker.addEligibleTicket(PILOT, {
+            number: issueNumber(7),
+            title: "Pull request ticket",
+            pullRequest: {
+              kind: "review",
+              url: pullRequestUrl("https://github.com/nadav-alon/pilot/pull/12"),
+            },
+          }),
+      ],
+    ] as const) {
+      it(`records a ${kind} run as a ${kind}`, async () => {
+        const ports = fakePorts();
+        ports.store.register(PILOT);
+        add(ports);
+
+        await morningLoop(ports);
+
+        const runs = (await ports.store.loadState()).projects.get(PILOT)?.runs ?? [];
+        assert.equal(runs.length, 1);
+        assert.equal(runs[0]?.kind, kind);
+        assert.equal(runs[0]?.number, issueNumber(7));
+      });
+    }
 
     it("keeps the runs earlier invocations recorded", async () => {
       const ports = fakePorts();
@@ -2044,8 +2098,8 @@ describe("morningLoop", () => {
       assert.deepEqual(state.projects.get(PILOT), {
         lastWorkedAt: FROZEN_NOW,
         runs: [
-          { at: FROZEN_NOW, tokensUsed: tokenCount(42_000) },
-          { at: FROZEN_NOW, tokensUsed: tokenCount(3_000) },
+          { at: FROZEN_NOW, tokensUsed: tokenCount(42_000), kind: "implementation", repo: PILOT, number: issueNumber(7) },
+          { at: FROZEN_NOW, tokensUsed: tokenCount(3_000), kind: "review", repo: PILOT, number: issueNumber(8) },
         ],
       });
     });
@@ -2122,7 +2176,7 @@ describe("morningLoop", () => {
       assert.equal(ports.tracker.handbacks[0]?.ticket.number, ticket.number);
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT)?.runs, [
-        { at: FROZEN_NOW, tokensUsed: tokenCount(42_000) },
+        { at: FROZEN_NOW, tokensUsed: tokenCount(42_000), kind: "implementation", repo: PILOT, number: issueNumber(7) },
       ]);
     });
 
@@ -2770,8 +2824,8 @@ describe("morningLoop", () => {
       );
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT)?.runs, [
-        { at: FROZEN_NOW, tokensUsed: tokenCount(42_000) },
-        { at: FROZEN_NOW, tokensUsed: tokenCount(42_000) },
+        { at: FROZEN_NOW, tokensUsed: tokenCount(42_000), kind: "implementation", repo: PILOT, number: issueNumber(7) },
+        { at: FROZEN_NOW, tokensUsed: tokenCount(42_000), kind: "implementation", repo: PILOT, number: issueNumber(8) },
       ]);
     });
 
@@ -3882,7 +3936,7 @@ describe("morningLoop", () => {
 
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT)?.runs, [
-        { at: FROZEN_NOW, tokensUsed: tokenCount(3_000) },
+        { at: FROZEN_NOW, tokensUsed: tokenCount(3_000), kind: "review", repo: PILOT, number: issueNumber(42) },
       ]);
     });
 
@@ -3975,6 +4029,9 @@ describe("morningLoop", () => {
       assert.deepEqual(state.projects.get(PILOT)?.runs[0], {
         at: FROZEN_NOW,
         tokensUsed: tokenCount(9_000),
+        kind: "review",
+        repo: PILOT,
+        number: issueNumber(42),
       });
     });
 
@@ -4160,7 +4217,7 @@ describe("morningLoop", () => {
 
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT)?.runs, [
-        { at: FROZEN_NOW, tokensUsed: tokenCount(9_000) },
+        { at: FROZEN_NOW, tokensUsed: tokenCount(9_000), kind: "review", repo: PILOT, number: issueNumber(42) },
       ]);
     });
 
@@ -4665,7 +4722,7 @@ describe("morningLoop", () => {
 
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT)?.runs, [
-        { at: FROZEN_NOW, tokensUsed: tokenCount(3_000) },
+        { at: FROZEN_NOW, tokensUsed: tokenCount(3_000), kind: "ux-review", repo: PILOT, number: issueNumber(61) },
       ]);
     });
 
@@ -4786,7 +4843,7 @@ describe("morningLoop", () => {
 
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT)?.runs, [
-        { at: FROZEN_NOW, tokensUsed: tokenCount(3_000) },
+        { at: FROZEN_NOW, tokensUsed: tokenCount(3_000), kind: "spec-review", repo: PILOT, number: issueNumber(51) },
       ]);
     });
 
@@ -5830,7 +5887,7 @@ describe("morningLoop", () => {
 
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT)?.runs, [
-        { at: FROZEN_NOW, tokensUsed: tokenCount(9_000) },
+        { at: FROZEN_NOW, tokensUsed: tokenCount(9_000), kind: "apply-review", repo: PILOT, number: issueNumber(43) },
       ]);
     });
 
@@ -7391,7 +7448,7 @@ describe("morningLoop", () => {
 
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT)?.runs, [
-        { at: FROZEN_NOW, tokensUsed: tokenCount(9_000) },
+        { at: FROZEN_NOW, tokensUsed: tokenCount(9_000), kind: "rebase", repo: PILOT, number: issueNumber(44) },
       ]);
     });
 
@@ -7685,7 +7742,7 @@ describe("morningLoop", () => {
 
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT)?.runs, [
-        { at: FROZEN_NOW, tokensUsed: tokenCount(42_000) },
+        { at: FROZEN_NOW, tokensUsed: tokenCount(42_000), kind: "implementation", repo: PILOT, number: issueNumber(7) },
       ]);
       assert.equal(failureOf(report.iterations[0])?.kind, "infrastructure");
       assert.equal(ports.tracker.handbacks.length, 0);
@@ -7928,7 +7985,7 @@ describe("morningLoop", () => {
 
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT)?.runs, [
-        { at: FROZEN_NOW, tokensUsed: tokenCount(42_000) },
+        { at: FROZEN_NOW, tokensUsed: tokenCount(42_000), kind: "implementation", repo: PILOT, number: issueNumber(7) },
       ]);
     });
 

@@ -26,6 +26,7 @@ import type {
   KeptSummaryPath,
   ModelDefault,
   ModelDefaults,
+  ModelName,
   OpenInvocation,
   ProcessId,
   ProjectState,
@@ -1151,9 +1152,30 @@ function parseRun(run: unknown, where: string): RunCost {
       `${where}: "tokensUsed" must be a whole number of 0 or more: ${JSON.stringify(tokensUsed)}`,
     );
   }
+  const optional = <T,>(
+    name: string,
+    isValid: (value: unknown) => value is T,
+    expected: string,
+  ): T | undefined => {
+    const value = fieldOf(run, name, where);
+    if (value !== undefined && !isValid(value)) {
+      throw new Error(`${where}: "${name}" must be ${expected}: ${JSON.stringify(value)}`);
+    }
+    return value;
+  };
+  const kind = optional("kind", (v): v is TicketKind => typeof v === "string" && isTicketKind(v), "a ticket kind");
+  const repo = optional("repo", (v): v is RepoSlug => typeof v === "string" && isRepoSlug(v), "a repo slug, as owner/repo");
+  const number = optional("number", (v): v is IssueNumber => typeof v === "number" && isIssueNumber(v), "an issue number");
+  const size = optional("size", (v): v is Size => typeof v === "string" && isSize(v), "a ticket size");
+  const model = optional("model", (v): v is ModelName => typeof v === "string" && isModelName(v), "a model name");
   return {
     at: parseInstant(fieldOf(run, "at", where), `${where}: "at"`),
     tokensUsed,
+    ...(kind !== undefined && { kind }),
+    ...(repo !== undefined && { repo }),
+    ...(number !== undefined && { number }),
+    ...(size !== undefined && { size }),
+    ...(model !== undefined && { model }),
   };
 }
 
@@ -1220,6 +1242,11 @@ function formatState(state: State): string {
         runs: project.runs.map((run) => ({
           at: run.at.toISOString(),
           tokensUsed: run.tokensUsed,
+          ...(run.kind !== undefined && { kind: run.kind }),
+          ...(run.repo !== undefined && { repo: run.repo }),
+          ...(run.number !== undefined && { number: run.number }),
+          ...(run.size !== undefined && { size: run.size }),
+          ...(run.model !== undefined && { model: run.model }),
         })),
       },
     ]),

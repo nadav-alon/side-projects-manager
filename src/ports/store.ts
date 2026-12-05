@@ -2,7 +2,7 @@ import type { Branch } from "./branch.ts";
 import type { Budget } from "./budget.ts";
 import type { Day } from "./day.ts";
 import type { IssueNumber } from "./issue-number.ts";
-import type { IssueReference } from "./issue-tracker.ts";
+import type { IssueReference, TicketKind } from "./issue-tracker.ts";
 import {
   inFlight,
   sameInvocation,
@@ -15,12 +15,14 @@ import {
 import type { KeptSummaryPath } from "./kept-summary-path.ts";
 import { type Milliseconds, milliseconds } from "./milliseconds.ts";
 import type { ModelDefaults } from "./model-defaults.ts";
+import type { ModelName } from "./model-name.ts";
 import type { Priority } from "./priority.ts";
 import type { PullRequestUrl } from "./pull-request-url.ts";
 import type { ReadOnlyMount } from "./read-only-mount.ts";
 import type { RecordedDiscovery } from "./recorded-discovery.ts";
 import type { RepoSlug } from "./repo-slug.ts";
 import type { RunProgress } from "./sandbox.ts";
+import type { Size } from "./size.ts";
 import type { TokenCount } from "./token-count.ts";
 
 /**
@@ -67,6 +69,19 @@ export interface RunCost {
   /** When the run finished. */
   at: Date;
   tokensUsed: TokenCount;
+  /**
+   * What the run was and what it ran on, so a run's real cost can be set
+   * against the `sizes` and `kinds` estimates it was gated on. Every one is
+   * absent on an entry recorded before they were kept, which still reads and
+   * writes back unchanged; `size` is also absent for an unsized ticket and for
+   * every pull request ticket (review, apply-review, rebase), which never
+   * inherits its parent's size, and `model` where the run took the image's own.
+   */
+  kind?: TicketKind;
+  repo?: RepoSlug;
+  number?: IssueNumber;
+  size?: Size;
+  model?: ModelName;
 }
 
 /** What the machine has recorded about one project. */
