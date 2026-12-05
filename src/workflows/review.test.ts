@@ -41,10 +41,16 @@ async function runReviewScript(env: Record<string, string>): Promise<void> {
   });
 }
 
+/** Whether no call was `gh issue create`; `gh label create` runs on the way and doesn't count. */
+function noIssueCreated(calls: string[][]): boolean {
+  return calls.every((c) => !(c.includes("issue") && c.includes("create")));
+}
+
 /** A `gh` answering the calls the script makes: the pull request it reads, no review ticket open yet, the new one created at issue 100. */
 function fakeGh(
   pullRequest: { state: string; isDraft: boolean; body: string },
   openIssues: unknown[] = [],
+  refused: { link?: boolean; edit?: boolean } = {},
 ): string {
   return [
     `case "$1" in`,
@@ -59,6 +65,7 @@ function fakeGh(
     `  issue)`,
     `    case "$2" in`,
     `      list) echo '${JSON.stringify(openIssues)}' ;;`,
+    `      edit) ${refused.edit ? `echo 'edit refused' >&2; exit 1` : "exit 0"} ;;`,
     `      create) printf 'Creating issue in ${REPO}\\n%s\\n' 'https://github.com/${REPO}/issues/100' ;;`,
     `    esac`,
     `    ;;`,
@@ -66,6 +73,9 @@ function fakeGh(
     `  api)`,
     `    case "$*" in`,
     `      *"--jq .id"*) echo '"gid-1"' ;;`,
+    ...(refused.link
+      ? [`      *sub_issues*) echo 'link refused' >&2; exit 1 ;;`]
+      : []),
     `    esac`,
     `    ;;`,
     `esac`,
@@ -109,10 +119,7 @@ describe("review.sh", () => {
     await runReviewScript({});
 
     const calls = await gh.calls();
-    assert.equal(
-      calls.some((call) => call.includes("create")),
-      false,
-    );
+    assert.equal(noIssueCreated(calls), true);
     const replied = callWith(calls, "api", `repos/${REPO}/issues/7/comments`);
     assert.match(valueOf(replied, "-f") ?? "", /names no Closes\/Fixes\/Resolves #N/);
   });
@@ -126,10 +133,7 @@ describe("review.sh", () => {
     await runReviewScript({});
 
     const calls = await gh.calls();
-    assert.equal(
-      calls.some((call) => call.includes("create")),
-      false,
-    );
+    assert.equal(noIssueCreated(calls), true);
     const replied = callWith(calls, "api", `repos/${REPO}/issues/7/comments`);
     assert.match(valueOf(replied, "-f") ?? "", /not a draft/);
   });
@@ -148,15 +152,65 @@ describe("review.sh", () => {
     await runReviewScript({});
 
     const calls = await gh.calls();
-    assert.equal(
-      calls.some((call) => call.includes("create")),
-      false,
-    );
+    assert.equal(noIssueCreated(calls), true);
     const replied = callWith(calls, "api", `repos/${REPO}/issues/7/comments`);
     assert.equal(
       valueOf(replied, "-f"),
       "body=There is already an open review ticket for this: #55.",
     );
+  });
+
+  it("opens no ticket for a pull request that is closed", async (t: TestContext) => {
+    const gh = await recordingGh(
+      t,
+      fakeGh({ state: "CLOSED", isDraft: true, body: "Closes #42" }),
+    );
+
+    await runReviewScript({});
+
+    const calls = await gh.calls();
+    assert.equal(noIssueCreated(calls), true);
+    const replied = callWith(calls, "api", `repos/${REPO}/issues/7/comments`);
+    assert.match(valueOf(replied, "-f") ?? "", /not open \(state: CLOSED\)/);
+  });
+
+  it("falls back to Part of #N in the body when the sub-issue link is refused", async (t: TestContext) => {
+    const gh = await recordingGh(
+      t,
+      fakeGh({ state: "OPEN", isDraft: true, body: "Closes #42" }, [], {
+        link: true,
+      }),
+    );
+
+    await runReviewScript({});
+
+    const calls = await gh.calls();
+    const edited = callWith(calls, "issue", "edit");
+    assert.match(valueOf(edited, "--body") ?? "", /^Part of #42\.\n\nReview /);
+    const replied = callWith(calls, "api", `repos/${REPO}/issues/7/comments`);
+    const reply = valueOf(replied, "-f") ?? "";
+    assert.match(reply, /isn't linked as a sub-issue of #42 \(link refused\)/);
+    assert.match(reply, /body opens with `Part of #42\.` instead/);
+  });
+
+  it("asks for a hand link when both the sub-issue link and the body edit are refused", async (t: TestContext) => {
+    const gh = await recordingGh(
+      t,
+      fakeGh({ state: "OPEN", isDraft: true, body: "Closes #42" }, [], {
+        link: true,
+        edit: true,
+      }),
+    );
+
+    await runReviewScript({});
+
+    const calls = await gh.calls();
+    const replied = callWith(calls, "api", `repos/${REPO}/issues/7/comments`);
+    const reply = valueOf(replied, "-f") ?? "";
+    assert.match(reply, /isn't linked to #42 at all/);
+    assert.match(reply, /\(link refused\)/);
+    assert.match(reply, /\(edit refused\)/);
+    assert.match(reply, /Link it by hand/);
   });
 
   it("does nothing for a comment that is not exactly /review", async (t: TestContext) => {
