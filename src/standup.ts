@@ -7,8 +7,6 @@ import { gatherProject, type ProjectWaiting, type WaitingListPorts } from "./wai
 /** The verbs a standup calls: what both gatherers need. */
 export type StandupPorts = WaitingListPorts & UiChangesPorts;
 
-const UI_REVIEW_KINDS: readonly UiReviewKind[] = [UX_REVIEW_LABEL, DESIGN_REVIEW_LABEL];
-
 /** One project's part of the standup: what it waits on, or why that could not be read. */
 export type StandupProject =
   | {
@@ -38,11 +36,11 @@ export async function gatherStandup(
           if (project.ui !== true) {
             return { repo: project.repo, waiting };
           }
-          const uiChanges = Object.fromEntries(
-            await Promise.all(
-              UI_REVIEW_KINDS.map(async (kind) => [kind, await gatherUiChanges(ports, project.repo, kind)]),
-            ),
-          ) as Record<UiReviewKind, UiChanges | OpenReview>;
+          const [ux, design] = await Promise.all([
+            gatherUiChanges(ports, project.repo, UX_REVIEW_LABEL),
+            gatherUiChanges(ports, project.repo, DESIGN_REVIEW_LABEL),
+          ]);
+          const uiChanges = { [UX_REVIEW_LABEL]: ux, [DESIGN_REVIEW_LABEL]: design };
           return { repo: project.repo, waiting, uiChanges };
         } catch (error) {
           return { repo: project.repo, error: errorMessage(error) };
