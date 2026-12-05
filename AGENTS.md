@@ -52,6 +52,11 @@ Single-context: `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/
 Commenting `/apply-review` on a draft pull request opens a ticket asking an agent to work every open
 review thread on it. See `.github/workflows/apply-review.yml`.
 
+### Review
+
+Commenting `/review` on a draft pull request opens a ticket asking an agent to review it. See
+`.github/workflows/review.yml`, whose logic is `.github/workflows/scripts/review.sh`.
+
 ### Rebase
 
 Commenting `/rebase` on an open pull request, draft or ready, opens a ticket asking an agent to

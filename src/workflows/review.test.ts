@@ -114,7 +114,7 @@ describe("review.sh", () => {
       false,
     );
     const replied = callWith(calls, "api", `repos/${REPO}/issues/7/comments`);
-    assert.match(valueOf(replied, "-f"), /names no Closes\/Fixes\/Resolves #N/);
+    assert.match(valueOf(replied, "-f") ?? "", /names no Closes\/Fixes\/Resolves #N/);
   });
 
   it("opens no ticket for a pull request that is ready", async (t: TestContext) => {
@@ -131,7 +131,7 @@ describe("review.sh", () => {
       false,
     );
     const replied = callWith(calls, "api", `repos/${REPO}/issues/7/comments`);
-    assert.match(valueOf(replied, "-f"), /not a draft/);
+    assert.match(valueOf(replied, "-f") ?? "", /not a draft/);
   });
 
   it("points at the open review ticket instead of opening a second", async (t: TestContext) => {

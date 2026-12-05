@@ -656,7 +656,8 @@ _Avoid_: mergeability sweep, conflict scan, rebase sweep, rebase check, sibling 
 
 **Review ticket**:
 A sub-issue of an implementation ticket asking for that ticket's draft pull request to be reviewed.
-Created by the manager, born ready-for-agent, and selected after apply-review tickets but before any
+Created by the manager, or by a workflow in the project repo when the developer comments `/review` on
+the draft pull request, born ready-for-agent, and selected after apply-review tickets but before any
 implementation ticket. Once a review has posted — findings confirmed, or a clean review with none —
 the ticket closes and its pull request is labelled — see the Reviewed label — and, for a clean
 review, marked ready for review too, since there is nothing left on it for the developer to act on. A
