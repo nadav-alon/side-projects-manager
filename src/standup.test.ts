@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { commitSha, issueNumber, repoSlug, type RegisteredProject } from "./ports/index.ts";
+import { gatherStandup } from "./standup.ts";
+import { FakeIssueTracker } from "./testing/fake-issue-tracker.ts";
+import { FakeRepoHost } from "./testing/fake-repo-host.ts";
+
+const PILOT = repoSlug("nadav-alon/pilot");
+const ATLAS = repoSlug("nadav-alon/atlas");
+const FIRST = commitSha("1111111111111111111111111111111111111111");
+
+function project(repo: typeof PILOT, rest: Partial<RegisteredProject> = {}): RegisteredProject {
+  return { repo, paused: false, turbo: false, ...rest };
+}
+
+describe("gatherStandup", () => {
+  it("reports each project's waiting list, and UI changes per kind for a UI project only", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "Ready" });
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
+
+    const standup = await gatherStandup({ tracker, repoHost }, [project(PILOT, { ui: true }), project(ATLAS)]);
+
+    const [pilot, atlas] = standup;
+    assert.ok(pilot !== undefined && "waiting" in pilot);
+    assert.equal(pilot.waiting.issuesByLabel["ready-for-agent"].length, 1);
+    assert.deepEqual(Object.keys(pilot.uiChanges ?? {}), ["ux-review", "design-review"]);
+    assert.deepEqual(pilot.uiChanges?.["ux-review"], {
+      outcome: "changes",
+      base: FIRST,
+      files: [{ path: "a.tsx", patch: "x" }],
+      tooBig: false,
+    });
+    assert.ok(atlas !== undefined && "waiting" in atlas);
+    assert.equal(atlas.uiChanges, undefined);
+  });
+
+  it("skips a paused project", async () => {
+    const standup = await gatherStandup(
+      { tracker: new FakeIssueTracker(), repoHost: new FakeRepoHost() },
+      [project(PILOT, { paused: true }), project(ATLAS)],
+    );
+
+    assert.deepEqual(standup.map(({ repo }) => repo), [ATLAS]);
+  });
+
+  it("reports a project whose read fails with its error, and still reports the rest", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const listOpen = repoHost.listOpenPullRequests.bind(repoHost);
+    repoHost.listOpenPullRequests = async (repo) => {
+      if (repo === PILOT) {
+        throw new Error("rate limited");
+      }
+      return listOpen(repo);
+    };
+
+    const standup = await gatherStandup({ tracker, repoHost }, [project(PILOT), project(ATLAS)]);
+
+    assert.deepEqual(standup[0], { repo: PILOT, error: "rate limited" });
+    assert.ok(standup[1] !== undefined && "waiting" in standup[1]);
+  });
+
+  it("reports a UI project whose UI changes fail with its error alone, dropping its waiting list", async () => {
+    const repoHost = new FakeRepoHost();
+    repoHost.readFirstCommit = async () => {
+      throw new Error("no commits");
+    };
+
+    const standup = await gatherStandup({ tracker: new FakeIssueTracker(), repoHost }, [
+      project(PILOT, { ui: true }),
+    ]);
+
+    assert.deepEqual(standup, [{ repo: PILOT, error: "no commits" }]);
+  });
+});

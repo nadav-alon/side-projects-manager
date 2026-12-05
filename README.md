@@ -295,6 +295,15 @@ an older install may still leave behind: no network call, and nothing written ba
 npm run status
 ```
 
+`npm run standup` is the networked counterpart: it runs the waiting-list and UI-changes gatherers over
+every unpaused registered project and prints one JSON document on stdout, per project the waiting list
+and, for a `ui: true` project, the UI changes per review kind. A project whose read fails appears with
+its `error` instead of failing the rest.
+
+```sh
+npm run standup
+```
+
 `status --watch` redraws the same report every 30 seconds, or every `N` given as `--watch N`, clearing
 the screen and stamping the current time on top each time. Ctrl+C exits it cleanly. Watching an
 invocation that is still in flight prints its close once more and then exits by itself; watching with
