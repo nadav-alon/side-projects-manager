@@ -63,4 +63,17 @@ describe("gatherStandup", () => {
     assert.deepEqual(standup[0], { repo: PILOT, error: "rate limited" });
     assert.ok(standup[1] !== undefined && "waiting" in standup[1]);
   });
+
+  it("reports a UI project whose UI changes fail with its error alone, dropping its waiting list", async () => {
+    const repoHost = new FakeRepoHost();
+    repoHost.readFirstCommit = async () => {
+      throw new Error("no commits");
+    };
+
+    const standup = await gatherStandup({ tracker: new FakeIssueTracker(), repoHost }, [
+      project(PILOT, { ui: true }),
+    ]);
+
+    assert.deepEqual(standup, [{ repo: PILOT, error: "no commits" }]);
+  });
 });
