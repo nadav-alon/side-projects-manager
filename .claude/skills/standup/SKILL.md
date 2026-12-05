@@ -8,28 +8,26 @@ Two phases: a **standup** report, then **rapid fire** through what only the deve
 
 ## 1. Gather
 
-For every repo in `registry.json`:
+Run `npm run standup` and read the JSON on stdout: one entry per unpaused repo in `registry.json`. An entry is either `{repo, error}`, a project whose read failed (report the error as that project's item and go on), or:
 
-- Open pull requests: draft or ready, `mergeable`, labels.
-- Open issues with labels.
-- Blockers of every `ready-for-agent` ticket the last `Passed over` line of `trigger.log` names (straight after a rotation the line may be only in a rotated file, so when the live log has none open the rotated files newest first and stop at the first that has one):
+- `waiting`: the open pull requests (`draft`, `merge`, `labels`), `issuesByLabel` (the open issues carrying each triage label), `truncated` (more open issues than were read, so say the list is only the newest), and `blockedTickets` (`ready-for-agent` tickets with an open blocker).
+- `uiChanges`, only for a repo `registry.json` marks `ui: true`, keyed by review kind (`ux-review`, `design-review`). Each is `{outcome: "open-review", review}` (a review of that kind is open: no offer) or `{outcome: "changes", base, files, tooBig}`: `base` is the commit the changes are counted from, `files` the UI files (`.tsx`, `.css`, `.html`) changed since, with their patches, and `tooBig` set when a patch is missing or the compare was cut off (offer the review anyway, naming the file or the cut-off). An empty `files` is no change.
+
+The command does not do the following; these stay steps of this skill:
+
+- The **Blocked** bucket's chains: start from `blockedTickets`, which already gives each `ready-for-agent` ticket with its open blockers, and keep only the tickets the last `Passed over` line of `trigger.log` names (straight after a rotation the line may be only in a rotated file, so when the live log has none open the rotated files newest first and stop at the first that has one). Chain them by reading `blockedTickets` again for each blocker; use `gh` only for a blocker outside the read (another repo, or beyond `truncated`).
+
+- The once-a-week rule: a review kind is offered at most once a week per project. When the newest ticket carrying its label, open or closed, was created less than 7 days ago (`gh issue list --repo O/R --label <kind> --state all --limit 200 --json createdAt`, the largest `createdAt`), leave that kind out for that project, here and in rapid fire, whatever its `uiChanges` says.
+
+- The household-ui bump, which the command's `files` leave out because `package.json` is not a UI file there. Per kind, from that kind's `base`, read the `package.json` diff hunk for the project's `github:nadav-alon/household-ui#v…` pin:
 
   ```sh
-  gh api graphql -f query='{repository(owner:"O",name:"R"){issue(number:N){blockedBy(first:10){nodes{number state repository{name}}}}}}'
+  gh api -X GET "repos/O/R/compare/<base>...<default>" -f per_page=100 -f page=N --jq '.files[] | select(.filename == "package.json") | {filename,patch}'
   ```
 
-- For every repo `registry.json` marks `ui: true`, the UI changes since its last UX review and, separately, since its last design review. A kind is offered at most once a week per project: when the newest ticket carrying its label, open or closed, was created less than 7 days ago (`gh issue list --repo O/R --label <kind> --state all --limit 200 --json createdAt`, the largest `createdAt`), leave that kind out for that project, here and in rapid fire. Otherwise, once per review kind, `ux-review` and then `design-review`, each with its own `<base>`: the last review of that kind is the closed ticket carrying its label with the largest `closedAt` (`gh issue list --repo O/R --label <kind> --state closed --limit 200 --json number,closedAt`, then take the largest `closedAt`, not the first row). Either kind ends in hand-back as `ready-for-human`, so it counts only once the developer closes it. With none of that kind closed, `<base>` is the repo's first commit (`git rev-list --max-parents=0 <default>` on a clone, or the last page of `commits`). Otherwise `<base>` is the commit on the default branch (`<default>`, from `gh repo view O/R --json defaultBranchRef`) at that ticket's `closedAt`. List and diff only the UI files (`.tsx`, `.css`, `.html`) and `package.json`, the one set this bullet names:
+  `<default>` is `gh repo view O/R --json defaultBranchRef`'s. Page until a page returns fewer than 100 files. When `package.json` has no `patch` or falls past the cut-off, read the pin directly at both SHAs instead (`gh api repos/O/R/contents/package.json?ref=<sha> --jq .content | base64 -d`). A pin whose tag differs between `<base>` and `<default>`, whatever the release, a semver patch included, counts as a UI change for this kind, since the kit's theme and components restyle the app without touching a UI file. Note the old and new tag; a pin added or removed counts the same, naming the tag it has on one side only.
 
-  ```sh
-  gh api -X GET repos/O/R/commits -f sha=<default> -f until=<closedAt> -f per_page=1 --jq '.[0].sha'
-  gh api -X GET "repos/O/R/compare/<base>...<default>" -f per_page=100 -f page=N --jq '.files[] | select((.filename|test("\\.(tsx|css|html)$")) or .filename == "package.json") | {filename,patch}'
-  ```
-
-  The SHA the first command prints is `<base>`. Page the compare until a page returns fewer than 100 files. A UI file without a `patch`, or a compare that reaches 300 files, is too big to summarise: offer the review anyway, naming the file or the cut-off. When `package.json` itself has no `patch` or falls past the cut-off, read the pin directly at both SHAs instead (`gh api repos/O/R/contents/package.json?ref=<sha> --jq .content | base64 -d`, once for `<base>`, once for `<default>`).
-
-  The same compare decides a household-ui bump: read the `package.json` diff hunk for the project's `github:nadav-alon/household-ui#v…` pin. A pin whose tag differs between `<base>` and `<default>`, whatever the release, a semver patch included, counts as a UI change for this kind, since the kit's theme and components restyle the app without touching a UI file. Note the old and new tag; a pin added or removed counts the same, naming the tag it has on one side only.
-
-  Read the patches and summarise which screens changed, one summary per kind from that kind's own diff, so the design offer never reuses the UX offer's. A bump with no UI file in the diff is summarised from the kit's release notes between the two tags (`gh release list -R nadav-alon/household-ui` finds the tags in range, then `gh release view <tag> -R nadav-alon/household-ui --json body` for each), or reported as a bump with its screens unknown. No UI file and no household-ui pin change in the diff means no change to offer a review for.
+Read the patches and summarise which screens changed, one summary per kind from that kind's own `files`, so the design offer never reuses the UX offer's. A bump with no UI file is summarised from the kit's release notes between the two tags (`gh release list -R nadav-alon/household-ui` finds the tags in range, then `gh release view <tag> -R nadav-alon/household-ui --json body` for each), or reported as a bump with its screens unknown. No UI file and no household-ui pin change means no change to offer a review for.
 
 - Latest `journal.json` records and the `trigger.log` tail (when the live log is too short to show it, open the rotated files newest first until there is enough, and read the joined tail oldest first): what the loop last worked, and whether it is idling on a dry queue.
 - The newest loop summary issue in the manager repo: its **Waiting on you** and **Discoveries** sections.
