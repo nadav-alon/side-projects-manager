@@ -16,14 +16,16 @@ whenever `origin` is not a GitHub remote.
 
 `gh issue view <ticket>`. Take from it the flows or screens to walk and the scenario to seed the
 app with. With no scenario named, use `owner-with-items`. Done when you hold a list of flows and
-one scenario name.
+one scenario name, and the app if the ticket names one on a line
+`App: <name>`. A ticket naming none is for a single-app project.
 
 ## 2. Start the app
 
 Check `package.json` for a `ux` script. With none, stop: hand back saying the project has no `ux`
 script, and report nothing else.
 
-Otherwise run `npm ci`, then `npm run ux -- --scenario <name>` in the background. Wait for the
+Otherwise run `npm ci`, then `npm run ux -- --app <app> --scenario <name>` in the background when step 1 found an app, and
+`npm run ux -- --scenario <name>` when it did not. Wait for the
 URL it prints, and use that URL for every step below. Done when the URL answers.
 
 ## 3. Walk the flows
