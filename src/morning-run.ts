@@ -83,6 +83,7 @@ import {
   pullRequestRepo,
   sameRepo,
   runSpanFor,
+  declaredSize,
   ticketKind,
   ticketKey,
   ticketReference,
@@ -1592,6 +1593,7 @@ async function runInSandbox<Outcome extends { tokensUsed: TokenCount }>(
   project: RegisteredProject,
   ticket: Ticket,
   spendCeiling: Usd,
+  model: ResolvedModel | undefined,
   invocation: RunRecording,
   sandboxCall: (
     checkout: Checkout,
@@ -1601,6 +1603,7 @@ async function runInSandbox<Outcome extends { tokensUsed: TokenCount }>(
   ) => Promise<Outcome>,
 ): Promise<SandboxResult<Outcome> | Failed> {
   const { repo, mounts } = project;
+  const size = declaredSize(ticket);
   let checkout: Checkout;
   try {
     checkout = await ports.repoHost.clone(repo);
@@ -1708,6 +1711,11 @@ async function runInSandbox<Outcome extends { tokensUsed: TokenCount }>(
     invocation.recordRunCost(repo, {
       at: ports.clock.now(),
       tokensUsed: outcome.tokensUsed,
+      kind: ticketKind(ticket),
+      repo,
+      number: ticket.number,
+      ...(size !== undefined && { size }),
+      ...(model !== undefined && { model: model.name }),
     });
 
     return { kind: "ran", outcome, checkout };
@@ -1801,7 +1809,7 @@ async function attemptRun(
   const { project } = selection;
   const writable = await liveWriteGranted(ports, project, ticket, invocation);
 
-  return runInSandbox(ports, project, ticket, spendCeiling, invocation, (checkout, onStarted, parts, onProgress) =>
+  return runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
     // Built as two distinct calls rather than one call with `model` spread in
     // conditionally: `Sandbox.run` is overloaded on whether `model` is
     // present precisely so that a run given none can never come back with a
@@ -2057,7 +2065,7 @@ async function runReview(
   const implementation = await implementationTicketOrUndefined(ports, ticket);
   const mergeGateContext: MergeGateContext | undefined = turbo ? { implementation, invocation } : undefined;
 
-  const result = await runInSandbox(ports, project, ticket, spendCeiling, invocation, (checkout, onStarted, parts, onProgress) =>
+  const result = await runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
     // As `attemptRun`: two distinct calls so each resolves the `Sandbox.review`
     // overload that actually matches, rather than one call TypeScript could
     // not resolve to either.
@@ -2244,7 +2252,7 @@ async function runSpecReview(
   spendCeiling: Usd,
   model: ResolvedModel | undefined,
 ): Promise<ReportedReviewEnding> {
-  const result = await runInSandbox(ports, project, ticket, spendCeiling, invocation, (checkout, onStarted, parts, onProgress) =>
+  const result = await runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
     // As `attemptRun`: two distinct calls so each resolves the
     // `Sandbox.specReview` overload that actually matches.
     model === undefined
@@ -2273,7 +2281,7 @@ async function runUxReview(
   spendCeiling: Usd,
   model: ResolvedModel | undefined,
 ): Promise<ReportedReviewEnding> {
-  const result = await runInSandbox(ports, project, ticket, spendCeiling, invocation, (checkout, onStarted, parts, onProgress) =>
+  const result = await runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
     // As `attemptRun`: two distinct calls so each resolves the
     // `Sandbox.uxReview` overload that actually matches.
     model === undefined
@@ -2301,7 +2309,7 @@ async function runDesignReview(
   spendCeiling: Usd,
   model: ResolvedModel | undefined,
 ): Promise<ReportedReviewEnding> {
-  const result = await runInSandbox(ports, project, ticket, spendCeiling, invocation, (checkout, onStarted, parts, onProgress) =>
+  const result = await runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
     // As `attemptRun`: two distinct calls so each resolves the
     // `Sandbox.designReview` overload that actually matches.
     model === undefined
@@ -2530,7 +2538,7 @@ async function runApplyReview(
     );
   }
 
-  const result = await runInSandbox(ports, project, ticket, spendCeiling, invocation, (checkout, onStarted, parts, onProgress) =>
+  const result = await runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
     // As `attemptRun`: two distinct calls so each resolves the overload that
     // actually matches.
     model === undefined
@@ -3410,7 +3418,7 @@ async function runRebase(
     return finishRebase(ports, ticket, { kind: "rebased" });
   }
 
-  const result = await runInSandbox(ports, project, ticket, spendCeiling, invocation, (checkout, onStarted, parts, onProgress) =>
+  const result = await runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
     // As `attemptRun`: two distinct calls so each resolves the overload that
     // actually matches.
     model === undefined
