@@ -26,6 +26,7 @@ import type {
   KeptSummaryPath,
   ModelDefault,
   ModelDefaults,
+  ModelName,
   OpenInvocation,
   ProcessId,
   ProjectState,
@@ -1151,28 +1152,22 @@ function parseRun(run: unknown, where: string): RunCost {
       `${where}: "tokensUsed" must be a whole number of 0 or more: ${JSON.stringify(tokensUsed)}`,
     );
   }
-  const kind = fieldOf(run, "kind", where);
-  if (kind !== undefined && (typeof kind !== "string" || !isTicketKind(kind))) {
-    throw new Error(`${where}: "kind" must be a ticket kind: ${JSON.stringify(kind)}`);
-  }
-  const repo = fieldOf(run, "repo", where);
-  if (repo !== undefined && (typeof repo !== "string" || !isRepoSlug(repo))) {
-    throw new Error(
-      `${where}: "repo" must be a repo slug, as owner/repo: ${JSON.stringify(repo)}`,
-    );
-  }
-  const number = fieldOf(run, "number", where);
-  if (number !== undefined && (typeof number !== "number" || !isIssueNumber(number))) {
-    throw new Error(`${where}: "number" must be an issue number: ${JSON.stringify(number)}`);
-  }
-  const size = fieldOf(run, "size", where);
-  if (size !== undefined && (typeof size !== "string" || !isSize(size))) {
-    throw new Error(`${where}: "size" must be a ticket size: ${JSON.stringify(size)}`);
-  }
-  const model = fieldOf(run, "model", where);
-  if (model !== undefined && (typeof model !== "string" || !isModelName(model))) {
-    throw new Error(`${where}: "model" must be a model name: ${JSON.stringify(model)}`);
-  }
+  const optional = <T,>(
+    name: string,
+    isValid: (value: unknown) => value is T,
+    expected: string,
+  ): T | undefined => {
+    const value = fieldOf(run, name, where);
+    if (value !== undefined && !isValid(value)) {
+      throw new Error(`${where}: "${name}" must be ${expected}: ${JSON.stringify(value)}`);
+    }
+    return value;
+  };
+  const kind = optional("kind", (v): v is TicketKind => typeof v === "string" && isTicketKind(v), "a ticket kind");
+  const repo = optional("repo", (v): v is RepoSlug => typeof v === "string" && isRepoSlug(v), "a repo slug, as owner/repo");
+  const number = optional("number", (v): v is IssueNumber => typeof v === "number" && isIssueNumber(v), "an issue number");
+  const size = optional("size", (v): v is Size => typeof v === "string" && isSize(v), "a ticket size");
+  const model = optional("model", (v): v is ModelName => typeof v === "string" && isModelName(v), "a model name");
   return {
     at: parseInstant(fieldOf(run, "at", where), `${where}: "at"`),
     tokensUsed,
