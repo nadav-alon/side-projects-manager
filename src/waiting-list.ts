@@ -102,7 +102,7 @@ export async function gatherWaitingList(
   return gathered.filter((waiting) => waiting !== undefined);
 }
 
-async function gatherProject(ports: WaitingListPorts, repo: RepoSlug): Promise<ProjectWaiting> {
+export async function gatherProject(ports: WaitingListPorts, repo: RepoSlug): Promise<ProjectWaiting> {
   const open = await ports.repoHost.listOpenPullRequests(repo);
   const pullRequests = await Promise.all(
     open.map(async ({ url, labels }) => ({
