@@ -85,7 +85,12 @@ export interface ProjectState {
  * than the one week the budget gate reads, so the reserve can be calibrated
  * against more history than the gate itself needs.
  */
-export const RETENTION_MS = 4 * 7 * 24 * 60 * 60 * 1000;
+export const RETENTION_MS = milliseconds(4 * 7 * 24 * 60 * 60 * 1000);
+
+/** Whether something last active at `at` is still within retention of `anchor`. */
+function retained(at: Date, anchor: Date): boolean {
+  return at.getTime() >= anchor.getTime() - RETENTION_MS;
+}
 
 /**
  * `previous` with `cost` recorded against it: the run appended, and the
@@ -105,7 +110,7 @@ export function recordRun(
     lastWorkedAt: cost.at,
     runs: [
       ...(previous?.runs ?? []).filter(
-        (run) => run.at.getTime() >= cost.at.getTime() - RETENTION_MS,
+        (run) => retained(run.at, cost.at),
       ),
       cost,
     ],
@@ -294,8 +299,7 @@ export function recordRunSpanStarted(
     ...(previous ?? []).filter(
       (span) =>
         ticketKey(span) !== ticketKey(ticket) &&
-        (span.endedAt ?? span.startedAt).getTime() >=
-          startedAt.getTime() - RETENTION_MS,
+        retained(span.endedAt ?? span.startedAt, startedAt),
     ),
     {
       repo: ticket.repo,
