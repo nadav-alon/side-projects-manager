@@ -6,7 +6,8 @@ import type { InvocationRecord, Journal, OpenInvocation } from "./journal.ts";
 import { processId } from "./process-id.ts";
 import { repoSlug } from "./repo-slug.ts";
 import type { RunSpan } from "./store.ts";
-import { recordGrant, recordRunSpanStarted, runSpanInProgress, withoutGrant } from "./store.ts";
+import { tokenCount } from "./token-count.ts";
+import { RETENTION_MS, recordGrant, recordRun, recordRunSpanStarted, runSpanInProgress, withoutGrant } from "./store.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
 const TICKET_7 = { repo: PILOT, number: issueNumber(7) };
@@ -24,6 +25,19 @@ const SPAN: RunSpan = {
 function journalOf(records: InvocationRecord[]): Journal {
   return { records };
 }
+
+describe("recordRun", () => {
+  it("drops runs finished more than the retention window before the new one", () => {
+    const at = new Date("2026-01-01T09:00:00.000Z");
+    const old = { at: new Date(at.getTime() - RETENTION_MS - 1), tokensUsed: tokenCount(1) };
+    const edge = { at: new Date(at.getTime() - RETENTION_MS), tokensUsed: tokenCount(2) };
+    const cost = { at, tokensUsed: tokenCount(3) };
+
+    const state = recordRun({ runs: [old, edge] }, cost);
+
+    assert.deepEqual(state.runs, [edge, cost]);
+  });
+});
 
 describe("recordRunSpanStarted", () => {
   it("stamps the span with the invocation that opened it, when given one", () => {

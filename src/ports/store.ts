@@ -81,8 +81,16 @@ export interface ProjectState {
 }
 
 /**
+ * How long the state document keeps runs and run spans: four weeks, longer
+ * than the one week the budget gate reads, so the reserve can be calibrated
+ * against more history than the gate itself needs.
+ */
+export const RETENTION_MS = 4 * 7 * 24 * 60 * 60 * 1000;
+
+/**
  * `previous` with `cost` recorded against it: the run appended, and the
- * project marked worked at the moment the run finished.
+ * project marked worked at the moment the run finished. Runs finished more
+ * than `RETENTION_MS` before `cost` are dropped as it is written.
  *
  * Lives beside `ProjectState` rather than in the loop, so that what one run
  * does to a project's state is written down once, whoever is recording it.
@@ -95,7 +103,12 @@ export function recordRun(
 ): ProjectState {
   return {
     lastWorkedAt: cost.at,
-    runs: [...(previous?.runs ?? []), cost],
+    runs: [
+      ...(previous?.runs ?? []).filter(
+        (run) => run.at.getTime() >= cost.at.getTime() - RETENTION_MS,
+      ),
+      cost,
+    ],
   };
 }
 
