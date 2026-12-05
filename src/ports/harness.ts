@@ -48,7 +48,9 @@ export const UNIFORM_FILES = [
   "docs/agents/domain.md",
   ".github/workflows/apply-review.yml",
   ".github/workflows/rebase.yml",
+  ".github/workflows/review.yml",
   ".github/workflows/scripts/rebase.sh",
+  ".github/workflows/scripts/review.sh",
 ] as const;
 
 /**
