@@ -1067,6 +1067,59 @@ describe("the state document", () => {
     assert.deepEqual(await store.loadState(), state);
   });
 
+  it("round-trips a run's kind, repo, ticket, size and model, and an old run unchanged beside it", async () => {
+    const store = documentStore(await home());
+    const state = {
+      projects: new Map([
+        [
+          PILOT,
+          {
+            lastWorkedAt: YESTERDAY,
+            runs: [
+              { at: YESTERDAY, tokensUsed: tokenCount(90_000) },
+              {
+                at: YESTERDAY,
+                tokensUsed: tokenCount(120_000),
+                kind: "review" as const,
+                repo: PILOT,
+                number: issueNumber(7),
+                size: "M" as const,
+                model: modelName("sonnet"),
+              },
+              {
+                at: YESTERDAY,
+                tokensUsed: tokenCount(10_000),
+                kind: "rebase" as const,
+                repo: PILOT,
+                number: issueNumber(8),
+              },
+            ],
+          },
+        ],
+      ]),
+    };
+
+    await store.saveState(state);
+
+    assert.deepEqual(await store.loadState(), state);
+  });
+
+  it("refuses a run whose kind is not a ticket kind", async () => {
+    const store = documentStore(
+      await home({
+        state: JSON.stringify({
+          projects: {
+            [PILOT]: {
+              runs: [{ at: YESTERDAY.toISOString(), tokensUsed: 1, kind: "nap" }],
+            },
+          },
+        }),
+      }),
+    );
+
+    await assert.rejects(store.loadState(), /"kind"/);
+  });
+
   it("writes a document a developer can read in a diff", async () => {
     const directory = await home();
     const store = documentStore(directory);

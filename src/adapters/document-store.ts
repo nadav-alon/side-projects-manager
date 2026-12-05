@@ -1151,9 +1151,36 @@ function parseRun(run: unknown, where: string): RunCost {
       `${where}: "tokensUsed" must be a whole number of 0 or more: ${JSON.stringify(tokensUsed)}`,
     );
   }
+  const kind = fieldOf(run, "kind", where);
+  if (kind !== undefined && (typeof kind !== "string" || !isTicketKind(kind))) {
+    throw new Error(`${where}: "kind" must be a ticket kind: ${JSON.stringify(kind)}`);
+  }
+  const repo = fieldOf(run, "repo", where);
+  if (repo !== undefined && (typeof repo !== "string" || !isRepoSlug(repo))) {
+    throw new Error(
+      `${where}: "repo" must be a repo slug, as owner/repo: ${JSON.stringify(repo)}`,
+    );
+  }
+  const number = fieldOf(run, "number", where);
+  if (number !== undefined && (typeof number !== "number" || !isIssueNumber(number))) {
+    throw new Error(`${where}: "number" must be an issue number: ${JSON.stringify(number)}`);
+  }
+  const size = fieldOf(run, "size", where);
+  if (size !== undefined && (typeof size !== "string" || !isSize(size))) {
+    throw new Error(`${where}: "size" must be a ticket size: ${JSON.stringify(size)}`);
+  }
+  const model = fieldOf(run, "model", where);
+  if (model !== undefined && (typeof model !== "string" || !isModelName(model))) {
+    throw new Error(`${where}: "model" must be a model name: ${JSON.stringify(model)}`);
+  }
   return {
     at: parseInstant(fieldOf(run, "at", where), `${where}: "at"`),
     tokensUsed,
+    ...(kind !== undefined && { kind }),
+    ...(repo !== undefined && { repo }),
+    ...(number !== undefined && { number }),
+    ...(size !== undefined && { size }),
+    ...(model !== undefined && { model }),
   };
 }
 
@@ -1220,6 +1247,11 @@ function formatState(state: State): string {
         runs: project.runs.map((run) => ({
           at: run.at.toISOString(),
           tokensUsed: run.tokensUsed,
+          ...(run.kind !== undefined && { kind: run.kind }),
+          ...(run.repo !== undefined && { repo: run.repo }),
+          ...(run.number !== undefined && { number: run.number }),
+          ...(run.size !== undefined && { size: run.size }),
+          ...(run.model !== undefined && { model: run.model }),
         })),
       },
     ]),
