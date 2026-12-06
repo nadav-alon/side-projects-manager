@@ -11,7 +11,7 @@ Two phases: a **standup** report, then **rapid fire** through what only the deve
 Run `npm run standup` and read the JSON on stdout: one entry per unpaused repo in `registry.json`. An entry is either `{repo, error}`, a project whose read failed (report the error as that project's item and go on), or:
 
 - `waiting`: the open pull requests (`draft`, `merge`, `labels`), `issuesByLabel` (the open issues carrying each triage label), `truncated` (more open issues than were read, so say the list is only the newest), and `blockedTickets` (`ready-for-agent` tickets with an open blocker).
-- `uiChanges`, only for a repo `registry.json` marks `ui: true`, keyed by review kind (`ux-review`, `design-review`). Each is `{outcome: "open-review", review}` (a review of that kind is open: no offer) or `{outcome: "changes", base, files, tooBig}`: `base` is the commit the changes are counted from, `files` the UI files (`.tsx`, `.css`, `.html`) changed since, each `{path, status?, previous?, additions?, deletions?}` and never a patch, and `tooBig` set when the compare was cut off (offer the review anyway, naming the cut-off; the command names no file). An empty `files` is no change.
+- `uiChanges`, only for a repo `registry.json` marks `ui: true`, keyed by review kind (`ux-review`, `design-review`). Each is `{outcome: "open-review", review}` (a review of that kind is open: no offer) or `{outcome: "changes", base, files, tooBig}`: `base` is the commit the changes are counted from, `files` the UI files (`.tsx`, `.css`, `.html`) and the root `package.json` changed since, each `{path, status?, previous?, additions?, deletions?}` and no patch, except `package.json`, which carries its `patch` for the household-ui pin, and `tooBig` set when the compare was cut off (offer the review anyway, naming the cut-off; the command names no file). An empty `files` is no change; a `package.json` entry whose pin did not change is none either.
 
 The command does not do the following; these stay steps of this skill:
 
@@ -19,15 +19,9 @@ The command does not do the following; these stay steps of this skill:
 
 - The once-a-week rule: a review kind is offered at most once a week per project. When the newest ticket carrying its label, open or closed, was created less than 7 days ago (`gh issue list --repo O/R --label <kind> --state all --limit 200 --json createdAt`, the largest `createdAt`), leave that kind out for that project, here and in rapid fire, whatever its `uiChanges` says.
 
-- The household-ui bump, which the command's `files` leave out because `package.json` is not a UI file there. Per kind, from that kind's `base`, read the `package.json` diff hunk for the project's `github:nadav-alon/household-ui#v…` pin:
+- The household-ui bump. Per kind, read the project's `github:nadav-alon/household-ui#v…` pin from the `package.json` entry of that kind's `files`, the one file there that carries its `patch`; no entry means the pin did not change. When the entry has no `patch`, or `tooBig` is set, read the pin directly at both SHAs instead (`gh api repos/O/R/contents/package.json?ref=<sha> --jq .content | base64 -d`, `<sha>` being `base` and the default branch's head). A pin whose tag differs between `<base>` and `<default>`, whatever the release, a semver patch included, counts as a UI change for this kind, since the kit's theme and components restyle the app without touching a UI file. Note the old and new tag; a pin added or removed counts the same, naming the tag it has on one side only.
 
-  ```sh
-  gh api -X GET "repos/O/R/compare/<base>...<default>" -f per_page=100 -f page=N --jq '.files[] | select(.filename == "package.json") | {filename,patch}'
-  ```
-
-  `<default>` is `gh repo view O/R --json defaultBranchRef`'s. Page until a page returns fewer than 100 files. When `package.json` has no `patch` or falls past the cut-off, read the pin directly at both SHAs instead (`gh api repos/O/R/contents/package.json?ref=<sha> --jq .content | base64 -d`). A pin whose tag differs between `<base>` and `<default>`, whatever the release, a semver patch included, counts as a UI change for this kind, since the kit's theme and components restyle the app without touching a UI file. Note the old and new tag; a pin added or removed counts the same, naming the tag it has on one side only.
-
-Read patches only for a kind that survives the once-a-week rule and has no open review, and only then: the command prints none, so the output stays small. Fetch them from that kind's `base`, paging as the household-ui read above does:
+Read patches only for a kind that survives the once-a-week rule and has no open review, and only then: the command prints none, so the output stays small. Fetch them from that kind's `base`, paging through the compare:
 
   ```sh
   gh api -X GET "repos/O/R/compare/<base>...<default>" -f per_page=100 -f page=N --jq '.files[] | select(.filename | test("\\.(tsx|css|html)$")) | {filename,patch}'
