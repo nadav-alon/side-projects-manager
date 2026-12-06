@@ -33,13 +33,14 @@ export function avoidedTermsIn(context: string): AvoidedTerm[] {
 
 /**
  * The avoided terms `text` uses, once each; a term avoided for several entries names them all in `preferred`.
- * A match inside an identifier (`runId`, `re_run`, `run-id`) does not count.
+ * A match inside an identifier (`runId`, `re_run`, `run-id`) or a file name (`package.json`, `run.sh`) does
+ * not count; a full stop closing a sentence is no part of a name, so only one joining two word characters is.
  */
 export function avoidedUses(text: string, terms: readonly AvoidedTerm[]): AvoidedTerm[] {
   const used = new Map<string, string[]>()
   for (const { avoided, preferred } of terms) {
     const escaped = avoided.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
-    if (!new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`, 'i').test(text)) continue
+    if (!new RegExp(`(?<![\\w-])(?<!\\w\\.)${escaped}(?![\\w-])(?!\\.\\w)`, 'i').test(text)) continue
     const names = used.get(avoided) ?? []
     if (!names.includes(preferred)) names.push(preferred)
     used.set(avoided, names)
@@ -52,6 +53,14 @@ const SLASH_COMMENTS = /\.(ts|tsx|js|jsx|mjs|cjs|java|go|rs|c|h|cpp|cs|swift|kt|
 const HASH_COMMENTS = /\.(ya?ml|sh|bash|py|rb|toml)$/i
 
 /**
+ * Markdown without its code: fenced blocks and inline code spans. A fence may be indented, and is closed by a
+ * fence of the same character at least as long as the opening one.
+ */
+export function withoutMarkdownCode(markdown: string): string {
+  return markdown.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[`~]*[ \t]*$/gm, '').replace(/`[^`\n]*`/g, '')
+}
+
+/**
  * The prose of what is written to `path`: a document without its code, source code as its comments alone.
  * Empty for a file whose comment syntax is unknown, so it is never flagged, and for CONTEXT.md, which lists
  * the avoided terms. A `//` after a colon is a URL, not a comment.
@@ -59,8 +68,7 @@ const HASH_COMMENTS = /\.(ya?ml|sh|bash|py|rb|toml)$/i
 export function proseOf(path: string, content: string): string {
   if (/(^|\/)CONTEXT\.md$/.test(path)) return ''
   if (DOCUMENT.test(path)) {
-    // A fence may be indented, and is closed by a fence of the same character at least as long as the opening one.
-    return content.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[`~]*[ \t]*$/gm, '').replace(/`[^`\n]*`/g, '')
+    return withoutMarkdownCode(content)
   }
   if (SLASH_COMMENTS.test(path)) {
     return [...content.matchAll(/\/\*[\s\S]*?\*\/|(?<!:)\/\/[^\n]*/g)].map(m => m[0]).join('\n')
@@ -69,4 +77,19 @@ export function proseOf(path: string, content: string): string {
     return [...content.matchAll(/(?:^|\s)#[^\n]*/g)].map(m => m[0]).join('\n')
   }
   return ''
+}
+
+/**
+ * Whether `path` lies inside the checkout at `root`: a relative path is the checkout's own, an absolute one
+ * must sit under `root`, and a `..` that climbs out of it does not. The comparison is by name alone: a symlink
+ * is not resolved, so a link inside the checkout that points out of it counts as inside.
+ */
+export function insideCheckout(path: string, root: string): boolean {
+  const parts: string[] = []
+  for (const part of (path.startsWith('/') ? path : `${root}/${path}`).split('/')) {
+    if (part === '..') parts.pop()
+    else if (part !== '' && part !== '.') parts.push(part)
+  }
+  const base = root.split('/').filter(part => part !== '' && part !== '.')
+  return base.every((part, i) => parts[i] === part)
 }

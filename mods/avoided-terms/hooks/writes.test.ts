@@ -16,6 +16,12 @@ describe('ghWrites', () => {
     assert.equal(write.text, 'Each run\na session')
   })
 
+  it('leaves out code spans and fenced code of the body', () => {
+    const write = only('gh issue comment 5 --body "Use `run` here.\n```json\n{\\"session\\": 1}\n```\nDone."')
+    assert.ok(!/run|session/.test(write.text), write.text)
+    assert.equal(write.text, 'Use  here.\n\nDone.')
+  })
+
   it('finds no write in a command that is not an issue or pull request write', () => {
     assert.deepEqual(ghWrites('gh issue list --repo o/r && echo "gh issue create"'), [])
   })
