@@ -71,3 +71,17 @@ export function proseOf(path: string, content: string): string {
   }
   return ''
 }
+
+/**
+ * Whether `path` lies inside the checkout at `root`: a relative path is the checkout's own, an absolute one
+ * must sit under `root`, and a `..` that climbs out of it does not.
+ */
+export function insideCheckout(path: string, root: string): boolean {
+  const parts: string[] = []
+  for (const part of (path.startsWith('/') ? path : `${root}/${path}`).split('/')) {
+    if (part === '..') parts.pop()
+    else if (part !== '' && part !== '.') parts.push(part)
+  }
+  const base = root.split('/').filter(part => part !== '' && part !== '.')
+  return base.every((part, i) => parts[i] === part)
+}

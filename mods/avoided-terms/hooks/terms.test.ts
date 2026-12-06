@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
-import { avoidedTermsIn, avoidedUses, proseOf } from './terms.ts'
+import { avoidedTermsIn, avoidedUses, insideCheckout, proseOf } from './terms.ts'
 
 const CONTEXT = `# Glossary
 
@@ -73,6 +73,20 @@ describe('avoidedUses in a file name', () => {
 
   it('still flags a term that ends a sentence or opens one', () => {
     assert.deepEqual(avoidedUses('It ends the run. Then a session.', TERMS).map(t => t.avoided), ['run', 'session'])
+  })
+})
+
+describe('insideCheckout', () => {
+  it('holds a file under the root, absolute or relative', () => {
+    assert.equal(insideCheckout('/repo/docs/a.md', '/repo'), true)
+    assert.equal(insideCheckout('docs/a.md', '/repo'), true)
+  })
+
+  it('does not hold a file elsewhere, a sibling folder or one reached by climbing out', () => {
+    assert.equal(insideCheckout('/tmp/job/wizard.sh', '/repo'), false)
+    assert.equal(insideCheckout('/repo-two/a.md', '/repo'), false)
+    assert.equal(insideCheckout('/repo/../tmp/a.md', '/repo'), false)
+    assert.equal(insideCheckout('../a.md', '/repo'), false)
   })
 })
 

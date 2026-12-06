@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 
-import { avoidedUses, proseOf, type AvoidedTerm } from './terms'
+import { avoidedUses, insideCheckout, proseOf, type AvoidedTerm } from './terms'
 import { vocabularySources } from './sources'
 import type { ShellTrail } from './target-repo/target'
 import { sessionTerms, usesIn } from './vocabulary'
@@ -31,6 +31,8 @@ export const register: Register = on => {
     on('tool.call', { tool }, async ($, e, next) => {
       const result = await next(e)
       if (!wrote(result)) return result
+      // A file outside the session's repo is not written in its vocabulary.
+      if (!insideCheckout(e.file_path, await $.session.cwd())) return result
       const terms = await sessionTerms(vocabularySources($, CHECKOUT_ROOT))
       if (terms.length === 0) return result
       const prose = proseOf(e.file_path, e.tool === 'Edit' ? e.new_string : e.content)
