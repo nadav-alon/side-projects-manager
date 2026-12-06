@@ -36,6 +36,23 @@ describe("gatherUiChanges", () => {
     ]);
   });
 
+  it("lists a changed package.json with its patch, and counts a change to it alone", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [{ path: "package.json", status: "modified", changes: 2, additions: 1, deletions: 1, patch: "@@ pin @@" }],
+      cutOff: false,
+    });
+
+    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review"), {
+      outcome: "changes",
+      base: FIRST,
+      files: [{ path: "package.json", status: "modified", additions: 1, deletions: 1, patch: "@@ pin @@" }],
+      tooBig: false,
+    });
+  });
+
   it("counts from the repo's first commit when no review of the kind closed", async () => {
     const tracker = new FakeIssueTracker();
     const repoHost = new FakeRepoHost();

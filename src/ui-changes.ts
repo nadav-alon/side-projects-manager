@@ -17,12 +17,17 @@ export interface UiChangesPorts {
 /** The file extensions that make a file part of a project's UI. */
 const UI_EXTENSIONS = [".tsx", ".css", ".html"] as const;
 
+/** The manifest whose diff carries the household-ui pin, listed with its patch. */
+const MANIFEST = "package.json";
+
 /**
- * One UI file changed since the base: its path and line counts, never its
- * patch. A patch is read for a review kind only once that kind is offered, so
- * a standup stays small however much the UI changed.
+ * One file changed since the base that bears on the UI: its path and line
+ * counts, never the patch of a UI file. A UI file's patch is read for a review
+ * kind only once that kind is offered, so a standup stays small however much
+ * the UI changed. The root `package.json` alone keeps its patch, for the
+ * household-ui pin; it is small.
  */
-export type UiFile = Omit<ComparedFile, "patch" | "changes">;
+export type UiFile = Omit<ComparedFile, "patch" | "changes"> & { patch?: string };
 
 /**
  * The UI changes since a project's last review of a kind: the commit they are
@@ -81,13 +86,13 @@ export async function gatherUiChanges(
   return {
     outcome: "changes",
     base,
-    files: uiFiles.map(withoutPatch),
+    files: files.filter((file) => uiFiles.includes(file) || file.path === MANIFEST).map(withoutBulk),
     tooBig: cutOff || uiFiles.some(lacksPatchForSize),
   };
 }
 
-function withoutPatch({ patch: _patch, changes: _changes, ...file }: ComparedFile): UiFile {
-  return file;
+function withoutBulk({ patch, changes: _changes, ...file }: ComparedFile): UiFile {
+  return file.path === MANIFEST && patch !== undefined ? { ...file, patch } : file;
 }
 
 /**
