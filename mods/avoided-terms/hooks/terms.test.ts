@@ -66,6 +66,16 @@ describe('avoidedUses', () => {
   })
 })
 
+describe('avoidedUses in a file name', () => {
+  it('does not flag a term in a file name', () => {
+    assert.deepEqual(avoidedUses('edit run.sh, token.session.py and src/app.json', TERMS), [])
+  })
+
+  it('still flags a term that ends a sentence or opens one', () => {
+    assert.deepEqual(avoidedUses('It ends the run. Then a session.', TERMS).map(t => t.avoided), ['run', 'session'])
+  })
+})
+
 describe('proseOf', () => {
   it('leaves out fenced code and inline code in a document', () => {
     assert.equal(avoidedUses(proseOf('a.md', 'Use `run` here.\n```ts\nconst run = 1\n```\nDone.'), TERMS).length, 0)

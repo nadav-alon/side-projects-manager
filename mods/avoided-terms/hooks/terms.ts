@@ -33,13 +33,14 @@ export function avoidedTermsIn(context: string): AvoidedTerm[] {
 
 /**
  * The avoided terms `text` uses, once each; a term avoided for several entries names them all in `preferred`.
- * A match inside an identifier (`runId`, `re_run`, `run-id`) does not count.
+ * A match inside an identifier (`runId`, `re_run`, `run-id`) or a file name (`package.json`, `run.sh`) does
+ * not count; a full stop closing a sentence is no part of a name, so only one joining two word characters is.
  */
 export function avoidedUses(text: string, terms: readonly AvoidedTerm[]): AvoidedTerm[] {
   const used = new Map<string, string[]>()
   for (const { avoided, preferred } of terms) {
     const escaped = avoided.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
-    if (!new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`, 'i').test(text)) continue
+    if (!new RegExp(`(?<![\\w-])(?<!\\w\\.)${escaped}(?![\\w-])(?!\\.\\w)`, 'i').test(text)) continue
     const names = used.get(avoided) ?? []
     if (!names.includes(preferred)) names.push(preferred)
     used.set(avoided, names)
