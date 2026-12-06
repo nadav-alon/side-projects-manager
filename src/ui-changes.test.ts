@@ -53,6 +53,50 @@ describe("gatherUiChanges", () => {
     });
   });
 
+  it("strips a UI file's patch beside a package.json that keeps its own", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [
+        { path: "a.tsx", status: "modified", patch: "@@ ui @@" },
+        { path: "package.json", status: "modified", patch: "@@ pin @@" },
+      ],
+      cutOff: false,
+    });
+
+    assert.deepEqual((await changes(tracker, repoHost, "ux-review")).files, [
+      { path: "a.tsx", status: "modified" },
+      { path: "package.json", status: "modified", patch: "@@ pin @@" },
+    ]);
+  });
+
+  it("does not set tooBig for a package.json without a patch", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [{ path: "package.json", status: "modified" }],
+      cutOff: false,
+    });
+
+    const gathered = await changes(tracker, repoHost, "ux-review");
+    assert.equal(gathered.tooBig, false);
+    assert.deepEqual(gathered.files, [{ path: "package.json", status: "modified" }]);
+  });
+
+  it("leaves out a nested package.json", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [{ path: "apps/x/package.json", status: "modified", patch: "@@ pin @@" }],
+      cutOff: false,
+    });
+
+    assert.deepEqual((await changes(tracker, repoHost, "ux-review")).files, []);
+  });
+
   it("counts from the repo's first commit when no review of the kind closed", async () => {
     const tracker = new FakeIssueTracker();
     const repoHost = new FakeRepoHost();

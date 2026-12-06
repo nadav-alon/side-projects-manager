@@ -82,17 +82,18 @@ export async function gatherUiChanges(
   const { files, cutOff } = await ports.repoHost.compareFilesSince(repo, base);
   const isUi = (path: string): boolean => UI_EXTENSIONS.some((extension) => path.endsWith(extension));
   // A file renamed out of a UI name counts too: the UI lost a file.
-  const uiFiles = files.filter(({ path, previous }) => isUi(path) || (previous !== undefined && isUi(previous)));
-  return {
-    outcome: "changes",
-    base,
-    files: files.filter((file) => uiFiles.includes(file) || file.path === MANIFEST).map(withoutBulk),
-    tooBig: cutOff || uiFiles.some(lacksPatchForSize),
-  };
-}
-
-function withoutBulk({ patch, changes: _changes, ...file }: ComparedFile): UiFile {
-  return file.path === MANIFEST && patch !== undefined ? { ...file, patch } : file;
+  const listed: UiFile[] = [];
+  let tooBig = cutOff;
+  for (const file of files) {
+    const { patch, changes: _changes, ...listing } = file;
+    if (isUi(file.path) || (file.previous !== undefined && isUi(file.previous))) {
+      listed.push(listing);
+      tooBig ||= lacksPatchForSize(file);
+    } else if (file.path === MANIFEST) {
+      listed.push(patch === undefined ? listing : { ...listing, patch });
+    }
+  }
+  return { outcome: "changes", base, files: listed, tooBig };
 }
 
 /**
