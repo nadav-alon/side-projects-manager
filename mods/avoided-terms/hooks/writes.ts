@@ -1,6 +1,6 @@
 import { optionalRepo, urlRepo, type RepoSlug } from './repo.ts'
 import { simpleCommands } from './shell.ts'
-import { proseOf } from './terms.ts'
+import { withoutMarkdownCode } from './terms.ts'
 import { walkCommands, type CommandContext, type ShellTrail } from './target-repo/target.ts'
 
 /**
@@ -72,7 +72,7 @@ function visit(words: readonly string[], context: CommandContext<RepoSlug>): GhW
     .filter(({ name }) => TEXT_FLAGS.has(name))
     .map(({ value }) => value)
     .join('\n')
-  return { text: proseOf('ticket.md', text), repo, context }
+  return { text: withoutMarkdownCode(text), repo, context }
 }
 
 /**

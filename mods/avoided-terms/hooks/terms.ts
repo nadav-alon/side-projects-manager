@@ -53,6 +53,14 @@ const SLASH_COMMENTS = /\.(ts|tsx|js|jsx|mjs|cjs|java|go|rs|c|h|cpp|cs|swift|kt|
 const HASH_COMMENTS = /\.(ya?ml|sh|bash|py|rb|toml)$/i
 
 /**
+ * Markdown without its code: fenced blocks and inline code spans. A fence may be indented, and is closed by a
+ * fence of the same character at least as long as the opening one.
+ */
+export function withoutMarkdownCode(markdown: string): string {
+  return markdown.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[`~]*[ \t]*$/gm, '').replace(/`[^`\n]*`/g, '')
+}
+
+/**
  * The prose of what is written to `path`: a document without its code, source code as its comments alone.
  * Empty for a file whose comment syntax is unknown, so it is never flagged, and for CONTEXT.md, which lists
  * the avoided terms. A `//` after a colon is a URL, not a comment.
@@ -60,8 +68,7 @@ const HASH_COMMENTS = /\.(ya?ml|sh|bash|py|rb|toml)$/i
 export function proseOf(path: string, content: string): string {
   if (/(^|\/)CONTEXT\.md$/.test(path)) return ''
   if (DOCUMENT.test(path)) {
-    // A fence may be indented, and is closed by a fence of the same character at least as long as the opening one.
-    return content.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[`~]*[ \t]*$/gm, '').replace(/`[^`\n]*`/g, '')
+    return withoutMarkdownCode(content)
   }
   if (SLASH_COMMENTS.test(path)) {
     return [...content.matchAll(/\/\*[\s\S]*?\*\/|(?<!:)\/\/[^\n]*/g)].map(m => m[0]).join('\n')
@@ -74,7 +81,8 @@ export function proseOf(path: string, content: string): string {
 
 /**
  * Whether `path` lies inside the checkout at `root`: a relative path is the checkout's own, an absolute one
- * must sit under `root`, and a `..` that climbs out of it does not.
+ * must sit under `root`, and a `..` that climbs out of it does not. The comparison is by name alone: a symlink
+ * is not resolved, so a link inside the checkout that points out of it counts as inside.
  */
 export function insideCheckout(path: string, root: string): boolean {
   const parts: string[] = []
