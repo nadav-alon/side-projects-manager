@@ -31,7 +31,7 @@ describe("gatherStandup", () => {
     assert.deepEqual(pilot.uiChanges?.["ux-review"], {
       outcome: "changes",
       base: FIRST,
-      files: [{ path: "a.tsx", patch: "x" }],
+      files: [{ path: "a.tsx" }],
       tooBig: false,
     });
     assert.ok(atlas !== undefined && "waiting" in atlas);

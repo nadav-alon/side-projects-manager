@@ -3297,6 +3297,22 @@ describe("comparing a repo's default branch with a base", () => {
     assert.ok((await gh.calls()).some((call) => call[1]?.startsWith(`repos/nadav-alon/pilot/compare/${BASE}...main`)));
   });
 
+  it("carries a file's additions and deletions apart", async (t) => {
+    await recordingGh(
+      t,
+      [
+        `case "$1" in`,
+        `  repo) echo main ;;`,
+        `  *) printf '%s\\n' '{"path":"a.tsx","changes":5,"additions":3,"deletions":2}' ;;`,
+        `esac`,
+      ].join("\n"),
+    );
+
+    assert.deepEqual((await githubRepoHost().compareFilesSince(PILOT, BASE)).files, [
+      { path: "a.tsx", changes: 5, additions: 3, deletions: 2 },
+    ]);
+  });
+
   it("reads the first page only and so never iterates a page without files", async (t) => {
     const gh = await recordingGh(
       t,
