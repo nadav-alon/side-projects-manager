@@ -878,13 +878,13 @@ export function githubRepoHost(
         "api",
         `repos/${repo}/compare/${base}...${defaultBranch}`,
         "--jq",
-        ".files[]? | {path: .filename, status, previous: .previous_filename, changes, patch}",
+        ".files[]? | {path: .filename, status, previous: .previous_filename, changes, additions, deletions, patch}",
       ]);
       const files = stdout
         .split("\n")
         .filter((line) => line.trim().length > 0)
         .map((line): ComparedFile => {
-          const { path, status, previous, changes, patch } = objectAt(jsonIn(line, `compare of ${repo}`), `compare of ${repo}`);
+          const { path, status, previous, changes, additions, deletions, patch } = objectAt(jsonIn(line, `compare of ${repo}`), `compare of ${repo}`);
           if (typeof path !== "string") {
             throw new Error(`compare of ${repo}: a file has no path.`);
           }
@@ -893,6 +893,8 @@ export function githubRepoHost(
             ...(typeof status === "string" && { status }),
             ...(typeof previous === "string" && { previous }),
             ...(typeof changes === "number" && { changes }),
+            ...(typeof additions === "number" && { additions }),
+            ...(typeof deletions === "number" && { deletions }),
             ...(typeof patch === "string" && { patch }),
           };
         });

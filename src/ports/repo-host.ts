@@ -362,13 +362,16 @@ export const COMPARE_FILE_LIMIT = 300;
  * a file too large to diff, a binary one, or one renamed with no change to
  * its content. `status` is GitHub's own word for what happened to it
  * (`added`, `removed`, `renamed`, ...), `previous` the path a renamed file
- * left, `changes` the number of lines added and deleted in it.
+ * left, `changes` the number of lines added and deleted in it, `additions` and
+ * `deletions` those two counts apart.
  */
 export interface ComparedFile {
   path: string;
   status?: string;
   previous?: string;
   changes?: number;
+  additions?: number;
+  deletions?: number;
   patch?: string;
 }
 
