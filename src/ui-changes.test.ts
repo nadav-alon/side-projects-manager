@@ -22,6 +22,20 @@ async function changes(
 }
 
 describe("gatherUiChanges", () => {
+  it("lists each UI file with its line counts and no patch", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [{ path: "a.tsx", status: "modified", changes: 5, additions: 3, deletions: 2, patch: "@@ big @@" }],
+      cutOff: false,
+    });
+
+    assert.deepEqual((await changes(tracker, repoHost, "ux-review")).files, [
+      { path: "a.tsx", status: "modified", additions: 3, deletions: 2 },
+    ]);
+  });
+
   it("counts from the repo's first commit when no review of the kind closed", async () => {
     const tracker = new FakeIssueTracker();
     const repoHost = new FakeRepoHost();
@@ -41,9 +55,9 @@ describe("gatherUiChanges", () => {
       outcome: "changes",
       base: FIRST,
       files: [
-        { path: "src/app.tsx", patch: "a" },
-        { path: "src/app.css", patch: "b" },
-        { path: "index.html", patch: "c" },
+        { path: "src/app.tsx" },
+        { path: "src/app.css" },
+        { path: "index.html" },
       ],
       tooBig: false,
     });
@@ -67,7 +81,7 @@ describe("gatherUiChanges", () => {
     assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review"), {
       outcome: "changes",
       base: atLatest,
-      files: [{ path: "a.tsx", patch: "x" }],
+      files: [{ path: "a.tsx" }],
       tooBig: false,
     });
   });
@@ -95,7 +109,7 @@ describe("gatherUiChanges", () => {
     assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "design-review"), {
       outcome: "changes",
       base: FIRST,
-      files: [{ path: "a.tsx", patch: "x" }, { path: "huge.css" }],
+      files: [{ path: "a.tsx" }, { path: "huge.css" }],
       tooBig: true,
     });
   });

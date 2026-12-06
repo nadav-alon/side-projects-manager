@@ -17,8 +17,12 @@ export interface UiChangesPorts {
 /** The file extensions that make a file part of a project's UI. */
 const UI_EXTENSIONS = [".tsx", ".css", ".html"] as const;
 
-/** One UI file changed since the base, with its patch where there is one. */
-export type UiFile = ComparedFile;
+/**
+ * One UI file changed since the base: its path and line counts, never its
+ * patch. A patch is read for a review kind only once that kind is offered, so
+ * a standup stays small however much the UI changed.
+ */
+export type UiFile = Omit<ComparedFile, "patch" | "changes">;
 
 /**
  * The UI changes since a project's last review of a kind: the commit they are
@@ -74,13 +78,22 @@ export async function gatherUiChanges(
   const isUi = (path: string): boolean => UI_EXTENSIONS.some((extension) => path.endsWith(extension));
   // A file renamed out of a UI name counts too: the UI lost a file.
   const uiFiles = files.filter(({ path, previous }) => isUi(path) || (previous !== undefined && isUi(previous)));
-  return { outcome: "changes", base, files: uiFiles, tooBig: cutOff || uiFiles.some(lacksPatchForSize) };
+  return {
+    outcome: "changes",
+    base,
+    files: uiFiles.map(withoutPatch),
+    tooBig: cutOff || uiFiles.some(lacksPatchForSize),
+  };
+}
+
+function withoutPatch({ patch: _patch, changes: _changes, ...file }: ComparedFile): UiFile {
+  return file;
 }
 
 /**
  * Whether a file has no patch because it is too big to diff. A pure rename
  * has none either, with nothing changed in it, and is not too big.
  */
-function lacksPatchForSize({ patch, status, changes }: UiFile): boolean {
+function lacksPatchForSize({ patch, status, changes }: ComparedFile): boolean {
   return patch === undefined && !(status === "renamed" && changes === 0);
 }
