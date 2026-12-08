@@ -18,9 +18,9 @@ import {
   MergeabilityUnknown,
   NEEDS_REBASE,
   READY_FOR_AGENT_LABEL,
-  TURBOABLE_LABEL,
   READY_FOR_HUMAN_LABEL,
   READY_FOR_HUMAN_PULL_REQUEST_LABEL,
+  TURBOABLE_LABEL,
   PENDING_MERGE_LIMIT,
   REBASE_COMMENT,
   REVIEWED_LABEL,
@@ -2558,6 +2558,32 @@ describe("morningLoop", () => {
               entry.ticket.number === ticket.number &&
               entry.comment.includes(`#${opened?.number}`),
           ),
+        );
+      });
+
+      it("keeps a ticket ready-for-agent and turboable when a provider-failed run filed only a prerequisite that opened a ticket", async () => {
+        const ports = fakePorts();
+        const ticket = ran(ports, {});
+        ports.sandbox.result = (t) => ({
+          kind: "provider-failed",
+          branch: branch(`fake/${t.repo}/${t.number}`),
+          commits: [],
+          words: PROVIDER_FAILURE_PROSE,
+          tokensUsed: tokenCount(0),
+          discoveries: [
+            { kind: "prerequisite", title: "Release the data platform", body: "Not ticketed." },
+          ],
+        });
+        await ports.tracker.labelTurboable(ticket);
+
+        await morningLoop(ports);
+
+        assert.equal(ports.tracker.discoveredTickets[0]?.blocking, true);
+        assert.equal(ports.tracker.carriesLabel(ticket, READY_FOR_AGENT_LABEL), true);
+        assert.equal(ports.tracker.carriesLabel(ticket, TURBOABLE_LABEL), true);
+        assert.equal(
+          ports.tracker.handbacks.some((entry) => entry.ticket.number === ticket.number),
+          false,
         );
       });
 
@@ -9942,9 +9968,9 @@ describe("morningLoop", () => {
         tokensUsed: tokenCount(0),
         discoveries: [
           {
-            kind: "prerequisite",
-            title: "Needs the widget port first",
-            body: "There is no widget port to build this against yet.",
+            kind: "correction",
+            title: "The ticket names a widget port that does not exist",
+            body: "The ticket's premise is wrong.",
           },
         ],
       });
