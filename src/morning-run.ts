@@ -133,6 +133,7 @@ import {
   priorDiscoveriesFor,
   routeRunDiscoveries,
   type DiscoveryReport,
+  type FiledDiscovery,
   type RoutedDiscoveries,
 } from "./discovery-routing.ts";
 import { errorMessage } from "./error-message.ts";
@@ -963,6 +964,7 @@ async function work(
   // same as any other gave-up run's branch; see CONTEXT.md's "Salvage".
   const routing = await routeOrBlock(ports, selection.ticket, run, {
     worked: { checkout, salvages, run },
+    ownTicketStaysReady: true,
   });
   if ("blocked" in routing) {
     return routing.blocked;
@@ -978,7 +980,7 @@ async function work(
   // so it is the one place that still has to check.
   if (routed !== undefined && blockedOnExistingOwnTicket(routed)) {
     await retireSalvage(ports, checkout, salvages, selection.ticket, run.branch);
-    return blockedOnExistingOutcome(ports, checkout, run, routed);
+    return blockedOnExistingOutcome(ports, checkout, run, routed, selection.ticket);
   }
   if (run.kind === "finished") {
     await retireSalvage(ports, checkout, salvages, selection.ticket, run.branch);
@@ -1039,7 +1041,50 @@ function withDiscoveries<T extends { discoveryReport?: DiscoveryReport }>(
  * the kind at all, which still goes on to finish or give up exactly as before.
  */
 function leavesBlockedOnExisting(routed: RoutedDiscoveries): boolean {
-  return routed.routing.filed.some((filed) => filed.action === "blocked-on-existing");
+  return routed.routing.filed.some(
+    (filed) => filed.action === "blocked-on-existing" || opensBlockingTicket(filed),
+  );
+}
+
+/**
+ * Whether `filed` is a prerequisite that opened a discovered ticket, which
+ * `createDiscoveredTicket` blocked its target on with a native `blocked_by`
+ * edge.
+ */
+function opensBlockingTicket(filed: FiledDiscovery): boolean {
+  return filed.discovery.kind === "prerequisite" && filed.action === "discovered-ticket";
+}
+
+/**
+ * `routed`, when `ownTicketStaysReady` and the discoveries landed on the run's
+ * own ticket, with every prerequisite that opened a discovered ticket no
+ * longer counted blocking: per CONTEXT.md's "Discovery" the `blocked_by` edge
+ * alone holds the ticket back, so it keeps ready-for-agent and its grants
+ * rather than being handed back. A correction still blocks, and with it the
+ * hand-back, so every prerequisite stays blocking beside one.
+ */
+function withoutOpenedPrerequisites(
+  routed: RoutedDiscoveries | undefined,
+  ownTicketStaysReady: boolean,
+): RoutedDiscoveries | undefined {
+  if (routed === undefined || !ownTicketStaysReady || routed.crossTarget !== undefined) {
+    return routed;
+  }
+  const { routing } = routed;
+  if (routing.blocking.some((discovery) => discovery.kind === "correction")) {
+    return routed;
+  }
+  const opened = new Set(routing.filed.filter(opensBlockingTicket).map((filed) => filed.discovery));
+  if (opened.size === 0) {
+    return routed;
+  }
+  return {
+    ...routed,
+    routing: {
+      ...routing,
+      blocking: routing.blocking.filter((discovery) => !opened.has(discovery)),
+    },
+  };
 }
 
 /**
@@ -1064,7 +1109,20 @@ async function blockedOnExistingOutcome(
   checkout: Checkout,
   run: RunFinished | RunGaveUp,
   routed: RoutedDiscoveries,
+  ticket: Ticket,
 ): Promise<BlockedOnExisting> {
+  // `fileDiscovery` names an existing blocker in its own comment; a ticket it
+  // opened is named here instead, best effort, since the edge is what blocks.
+  for (const filed of routed.routing.filed) {
+    if (opensBlockingTicket(filed) && filed.action === "discovered-ticket") {
+      await ports.tracker
+        .comment(
+          ticket,
+          `Blocked on ${ticketReference(filed.ticket)} until it closes: ${filed.discovery.title}`,
+        )
+        .catch(() => undefined);
+    }
+  }
   const discard = await discardBranch(ports.repoHost, checkout, run);
   return {
     kind: "blocked-on-existing",
@@ -1412,6 +1470,9 @@ async function discoveryBlockedOutcome(
  * `cutOff` is set only on a cut-off run's own call, so a block still carries
  * what stands the invocation down. `output`, passed only by a spec review
  * run, is its own report — see `discoveryBlockedOutcome`.
+ * `ownTicketStaysReady`, passed only by an implementation run's own call, lets
+ * a prerequisite that opened a discovered ticket leave the run's own ticket
+ * ready-for-agent — see `withoutOpenedPrerequisites`.
  */
 async function routeOrBlock(
   ports: MorningLoopPorts,
@@ -1426,13 +1487,17 @@ async function routeOrBlock(
     worked?: WorkedBranch & { salvages: Salvages };
     cutOff?: DiscoveryBlockedCutOff;
     output?: string;
+    ownTicketStaysReady?: boolean;
   },
 ): Promise<{ routed: RoutedDiscoveries | undefined } | { blocked: DiscoveryBlocked }> {
-  const routed = await routeRunDiscoveries(
-    ports.tracker,
-    ticket,
-    outcome.discoveries,
-    outcome.discoveriesDropped,
+  const routed = withoutOpenedPrerequisites(
+    await routeRunDiscoveries(
+      ports.tracker,
+      ticket,
+      outcome.discoveries,
+      outcome.discoveriesDropped,
+    ),
+    options?.ownTicketStaysReady === true,
   );
   if (routed !== undefined && hasBlockingDiscovery(routed.routing)) {
     const { worked } = options ?? {};

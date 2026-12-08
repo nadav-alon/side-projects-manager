@@ -18,6 +18,7 @@ import {
   MergeabilityUnknown,
   NEEDS_REBASE,
   READY_FOR_AGENT_LABEL,
+  TURBOABLE_LABEL,
   READY_FOR_HUMAN_LABEL,
   READY_FOR_HUMAN_PULL_REQUEST_LABEL,
   PENDING_MERGE_LIMIT,
@@ -2522,6 +2523,83 @@ describe("morningLoop", () => {
         );
         assert.match(comment?.comment ?? "", /Blocked on nadav-alon\/pilot#9 until it closes\./);
         assert.doesNotMatch(comment?.comment ?? "", /blocking discovery/);
+      });
+
+      it("keeps a ticket ready-for-agent and turboable, blocked by the discovered ticket a prerequisite opened, discarding its branch and opening no pull request", async () => {
+        const ports = fakePorts();
+        const ticket = ran(ports, {
+          commits: [commitSha("c0ffee1")],
+          discoveries: [
+            {
+              kind: "prerequisite",
+              title: "Release the data platform",
+              body: "Nothing ticketed releases it yet.",
+            },
+          ],
+        });
+        await ports.tracker.labelTurboable(ticket);
+
+        const report = await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.pullRequests, []);
+        assert.equal(ports.tracker.discoveredTickets.length, 1);
+        assert.equal(ports.tracker.discoveredTickets[0]?.blocking, true);
+        assert.equal(blockedOnExisting(report.iterations[0])?.discard.kind, "discarded");
+        assert.equal(ports.tracker.carriesLabel(ticket, READY_FOR_AGENT_LABEL), true);
+        assert.equal(ports.tracker.carriesLabel(ticket, TURBOABLE_LABEL), true);
+        assert.equal(
+          ports.tracker.handbacks.some((entry) => entry.ticket.number === ticket.number),
+          false,
+        );
+        const opened = ports.tracker.discoveredTickets[0]?.ticket;
+        assert.ok(
+          ports.tracker.comments.some(
+            (entry) =>
+              entry.ticket.number === ticket.number &&
+              entry.comment.includes(`#${opened?.number}`),
+          ),
+        );
+      });
+
+      it("selects the ticket again once the discovered ticket a prerequisite opened closes, and not before", async () => {
+        const ports = fakePorts();
+        const ticket = ran(ports, {
+          discoveries: [
+            { kind: "prerequisite", title: "Release the data platform", body: "Not ticketed." },
+          ],
+        });
+        await morningLoop(ports);
+        const opened = ports.tracker.discoveredTickets[0]?.ticket;
+        assert.ok(opened !== undefined);
+
+        const { tickets: blocked } = backlogIn(await ports.tracker.listOpenIssues(PILOT));
+        assert.ok(blocked.find((entry) => entry.number === ticket.number)?.openBlockers);
+
+        ports.tracker.closeOutOfBand(opened);
+        const { tickets: unblocked } = backlogIn(await ports.tracker.listOpenIssues(PILOT));
+        assert.equal(
+          unblocked.find((entry) => entry.number === ticket.number)?.openBlockers ?? 0,
+          0,
+        );
+        assert.equal(ports.tracker.carriesLabel(ticket, READY_FOR_AGENT_LABEL), true);
+      });
+
+      it("hands the ticket back when the run filed a correction as well as a prerequisite that opened a ticket", async () => {
+        const ports = fakePorts();
+        const ticket = ran(ports, {
+          discoveries: [
+            correction(),
+            { kind: "prerequisite", title: "Release the data platform", body: "Not ticketed." },
+          ],
+        });
+
+        const report = await morningLoop(ports);
+
+        assert.equal(report.iterations[0]?.kind, "discovery-blocked");
+        assert.equal(
+          ports.tracker.handbacks.some((entry) => entry.ticket.number === ticket.number),
+          true,
+        );
       });
 
       it("discards the branch of a run blocked on an existing issue, even though it committed", async () => {

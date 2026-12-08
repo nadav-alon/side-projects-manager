@@ -1956,7 +1956,11 @@ function describeIteration(iteration: IterationOutcome): string {
  */
 function blockedOnExistingRefs(routing: DiscoveryRouting): string[] {
   return routing.filed.flatMap((filed) =>
-    filed.action === "blocked-on-existing" ? [ticketReference(filed.blocker)] : [],
+    filed.action === "blocked-on-existing"
+      ? [ticketReference(filed.blocker)]
+      : filed.discovery.kind === "prerequisite" && filed.action === "discovered-ticket"
+        ? [ticketReference(filed.ticket)]
+        : [],
   );
 }
 
