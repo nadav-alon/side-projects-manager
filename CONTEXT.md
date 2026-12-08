@@ -70,6 +70,9 @@ acquires it, every other invocation record still **in flight** belongs to one th
 could close: every entry that names one of those is **freed**, selectable by this invocation, and
 named in its **summary** along with the dead invocation it came from. An entry naming an invocation
 that closed, one missing from the journal, or this same invocation, stays passed over, as today.
+A record stays **in flight** for as long as it has no `closedAt`, so a dead one stays so for good; the
+loop pane reads only the journal's latest record as the invocation now running, since a later record
+means its invocation already took the lease.
 _Avoid_: seen, attempted, cooldown
 
 **Freed**:

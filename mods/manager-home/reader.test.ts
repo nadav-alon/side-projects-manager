@@ -104,6 +104,13 @@ describe('the in-flight invocation', () => {
     assert.equal((await reader(files([closed, dead])).inFlightInvocation())?.pid, 1)
   })
 
+  it('is nothing known when the journal has no records, or its latest record is not an object', async () => {
+    const files = (records: unknown[]) => ({ [`${HOME}/journal.json`]: JSON.stringify({ records }) })
+
+    assert.equal(await reader(files([])).inFlightInvocation(), undefined)
+    assert.equal(await reader(files([open, 5])).inFlightInvocation(), undefined)
+  })
+
   it('is nothing known when every record is closed', async () => {
     const files = { [`${HOME}/journal.json`]: JSON.stringify({ records: [closed] }) }
     assert.equal(await reader(files).inFlightInvocation(), undefined)
