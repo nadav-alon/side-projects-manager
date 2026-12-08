@@ -390,9 +390,11 @@ move from ready-for-agent to ready-for-human. Also the whole of the no-retry rul
 without ready-for-agent is not eligible the next morning. Only those: a run that was an
 infrastructure failure, a provider failure, or that the provider limit refused, says nothing about
 the ticket, so the ticket is left exactly as it was — unless it also filed a blocking discovery,
-which hands it back all the same (see **Discovery**). Checked against the tracker first: a ticket
-already closed — by an overlapping run that finished it first, most commonly — is left exactly as it
-is, no comment and no label touched, and the summary does not list it as waiting on the developer.
+which hands it back all the same (see **Discovery**), except that a prerequisite which only opened a
+discovered ticket for an implementation ticket's own run leaves it `ready-for-agent`, not handed
+back. Checked against the tracker first: a ticket already closed — by an overlapping run that
+finished it first, most commonly — is left exactly as it is, no comment and no label touched, and
+the summary does not list it as waiting on the developer.
 _Avoid_: return, bounce, escalate, reassign
 
 **Gave up**:
@@ -416,7 +418,15 @@ naming an issue that is already ticketed and still open is the one exception, ro
 it was filed against still stops exactly as any other blocking prerequisite's does — no pull request
 opens and its branch is discarded, whatever it committed or would otherwise have finished — but the
 target it names is not handed back for it, keeping `ready-for-agent` instead, with only the comment
-naming the blocker. An apply-review ticket's own run reaching that same exception is not stopped
+naming the blocker.
+
+A prerequisite that opened a discovered ticket is a second such exception, for an implementation
+ticket's own run with no correction beside it. The run stops the same way, but its own ticket keeps
+`ready-for-agent` and its grants, blocked by the discovered ticket with a comment naming it, and is
+selected again once that ticket closes. A correction filed too hands it back as any blocking
+discovery does, and a pull request or spec review ticket's run keeps handing itself back.
+
+An apply-review ticket's own run reaching the existing-issue exception is not stopped
 either — it has no branch or pull request of its own to discard — but the pull request it is
 closing out has its own closing reference for the implementation ticket demoted from `Closes #N.`
 to `Part of #N.` before it is marked ready, so merging it leaves the implementation ticket open
@@ -424,23 +434,26 @@ until the blocker clears, rather than closing it out from under the still-unmet 
 it. Never a **Nit**: touching only names, glossary entries, prose, comments or
 wrapping is never a discovery of any kind, whichever kind a run is tempted to file it as. Always about
 the ticket, never the diff — what a reviewer says about the diff is a review finding, posted to the pull
-request. A blocking discovery stops the run and hands its ticket back; an advisory one rides alongside a
-run that finishes. Stops the run whichever way it was already ending, a cut-off by the provider
-included: a limit refusal or a provider failure that also filed one hands its ticket back instead of
-leaving it eligible, discarding rather than salvaging whatever it committed, but the invocation still
-stands down over it exactly as it would without the discovery (see **Cut off**). One filed by a pull
-request ticket's run is about the implementation ticket it belongs to, and lands there, while the pull
-request ticket is the one handed back. One filed by a spec review ticket's run is about the supertask it
-reviews, and lands there, while the spec review ticket is the one handed back. Neither is the agent
-giving up nor the setup failing: the ticket itself is wrong or incomplete. By kind: a correction or a
-clarification becomes a comment on the target; a prerequisite becomes a discovered ticket that blocks
-it, unless it named an already-ticketed, still-open issue, in which case it blocks that one directly
-instead, with a comment naming it, and opens no ticket; a suggestion becomes a discovered ticket with no
+request. A blocking discovery stops the run and hands its ticket back, except as above; an advisory
+one rides alongside a run that finishes. Stops the run whichever way it was already ending, a
+cut-off by the provider included: a limit refusal or a provider failure that also filed one hands
+its ticket back instead of leaving it eligible — unless it is the opened-ticket prerequisite above,
+which leaves the ticket `ready-for-agent` exactly as it does for a finished run — discarding rather
+than salvaging whatever it committed, but the invocation still stands down over it exactly as it
+would without the discovery (see **Cut off**). One filed by a pull request ticket's run is about the
+implementation ticket it belongs to, and lands there, while the pull request ticket is the one
+handed back. One filed by a spec review ticket's run is about the supertask it reviews, and lands
+there, while the spec review ticket is the one handed back. Neither is the agent giving up nor the
+setup failing: the ticket itself is wrong or incomplete. By kind: a correction or a clarification
+becomes a comment on the target; a prerequisite becomes a discovered ticket that blocks it, unless
+it named an already-ticketed, still-open issue, in which case it blocks that one directly instead,
+with a comment naming it, and opens no ticket; a suggestion becomes a discovered ticket with no
 edge, but at most the first one a run files is acted on — the rest are dropped and counted, since a
 run's own ticket already carries what it found and a pile of unread suggestions helps nobody.
-Clarifications carry no such cap. Every run's prompt also lists, by number and title, the open issues
-already discovered against its target — those whose body carries "Discovered while working #N" for it —
-and tells the agent not to file a suggestion one of them covers; closed ones are not listed.
+Clarifications carry no such cap. Every run's prompt also lists, by number and title, the open
+issues already discovered against its target — those whose body carries "Discovered while working
+#N" for it — and tells the agent not to file a suggestion one of them covers; closed ones are not
+listed.
 _Avoid_: finding, note, observation, feedback
 
 **Nit**:

@@ -6,7 +6,7 @@ import type {
   ConflictSweepOutcome,
   ConflictSweepRefusal,
 } from "./conflict-sweep.ts";
-import { isBlockingDiscoveryKind } from "./discovery-routing.ts";
+import { isBlockingDiscoveryKind, opensBlockingTicket } from "./discovery-routing.ts";
 import type { PackageBumpOutcome } from "./package-bump-sweep.ts";
 import type { DiscoveryReport, DiscoveryRouting } from "./discovery-routing.ts";
 import { errorMessage } from "./error-message.ts";
@@ -1956,7 +1956,11 @@ function describeIteration(iteration: IterationOutcome): string {
  */
 function blockedOnExistingRefs(routing: DiscoveryRouting): string[] {
   return routing.filed.flatMap((filed) =>
-    filed.action === "blocked-on-existing" ? [ticketReference(filed.blocker)] : [],
+    filed.action === "blocked-on-existing"
+      ? [ticketReference(filed.blocker)]
+      : opensBlockingTicket(filed)
+        ? [ticketReference(filed.ticket)]
+        : [],
   );
 }
 

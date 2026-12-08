@@ -100,6 +100,16 @@ export type FiledDiscovery =
   | { discovery: Discovery; action: "discovered-ticket"; ticket: Ticket };
 
 /**
+ * Whether `filed` is a prerequisite that opened a discovered ticket, which
+ * blocked its target with a native `blocked_by` edge.
+ */
+export function opensBlockingTicket(
+  filed: FiledDiscovery,
+): filed is Extract<FiledDiscovery, { action: "discovered-ticket" }> {
+  return filed.discovery.kind === "prerequisite" && filed.action === "discovered-ticket";
+}
+
+/**
  * Whether a filed discovery still blocks the run that filed it from
  * finishing normally, per CONTEXT.md's "Discovery": a correction always
  * does; a prerequisite does unless it named an already-ticketed, still-open
