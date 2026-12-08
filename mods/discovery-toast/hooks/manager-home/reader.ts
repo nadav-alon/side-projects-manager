@@ -128,7 +128,7 @@ const ROTATED_TRIGGER_LOGS = 3
 const TRIGGER_LOG = 'trigger.log'
 
 export interface ManagerHomeReader {
-  /** The newest journal record with no `closedAt`, or `undefined` when none is open or the journal is unreadable. */
+  /** The journal's latest record when it has no `closedAt`, or `undefined` when it closed, the journal is empty or it is unreadable. */
   inFlightInvocation(): Promise<InFlightInvocation | undefined>
   /**
    * The 5-hour window's usage at `now`, with the budget's allowance and reserve fraction. A missing
@@ -162,8 +162,10 @@ export function managerHomeReader(fs: HomeFs, home: string, sessionLogs?: string
       const records = isRecord(journal) ? journal.records : undefined
       if (!Array.isArray(records)) return undefined
 
-      const open = records.filter(record => isRecord(record) && record.closedAt === undefined).at(-1)
-      if (!isRecord(open)) return undefined
+      // Only the latest record can be current: a later one means its invocation already took the lease
+      // and freed this one's entries, leaving a dead record in flight in the append-only journal for good.
+      const open = records.at(-1)
+      if (!isRecord(open) || open.closedAt !== undefined) return undefined
       const openedAt = instant(open.openedAt)
       const pid = open.process
       if (openedAt === undefined || typeof pid !== 'number' || !isProcessId(pid)) return undefined

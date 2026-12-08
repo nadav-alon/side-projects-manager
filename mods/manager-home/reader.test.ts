@@ -95,6 +95,22 @@ describe('the in-flight invocation', () => {
     assert.deepEqual(await reader({ ...journal, [`${HOME}/state.json`]: '{nope' }).inFlightInvocation(), expected)
   })
 
+  it('is not an in-flight record that a later record follows', async () => {
+    const dead = { ...open, process: 1 }
+    const files = (records: unknown[]) => ({ [`${HOME}/journal.json`]: JSON.stringify({ records }) })
+
+    assert.equal(await reader(files([dead, closed])).inFlightInvocation(), undefined)
+    assert.equal((await reader(files([dead, closed, open])).inFlightInvocation())?.pid, 4242)
+    assert.equal((await reader(files([closed, dead])).inFlightInvocation())?.pid, 1)
+  })
+
+  it('is nothing known when the journal has no records, or its latest record is not an object', async () => {
+    const files = (records: unknown[]) => ({ [`${HOME}/journal.json`]: JSON.stringify({ records }) })
+
+    assert.equal(await reader(files([])).inFlightInvocation(), undefined)
+    assert.equal(await reader(files([open, 5])).inFlightInvocation(), undefined)
+  })
+
   it('is nothing known when every record is closed', async () => {
     const files = { [`${HOME}/journal.json`]: JSON.stringify({ records: [closed] }) }
     assert.equal(await reader(files).inFlightInvocation(), undefined)
