@@ -35,6 +35,14 @@ rebase tickets first, then apply-review tickets, then review tickets, then spec 
 then UX review and design review tickets, then ticket priority, then the oldest ticket.
 _Avoid_: picking, scheduling, prioritisation
 
+**Selection queue**:
+Every non-paused project in the order the loop walks them, each with its verdict and its eligible
+tickets in selection order: projects with an eligible ticket first, ranked on their first ticket
+only, then the rest in registry order. Not one flat sequence of tickets — the loop re-ranks the
+projects once the first ticket is worked. Not a **Dry queue**, which is the case where no project in
+it has an eligible ticket.
+_Avoid_: backlog (one project's tickets only)
+
 **Dry queue**:
 No registered project had an eligible ticket. A normal quiet morning, reported explicitly rather
 than silently.

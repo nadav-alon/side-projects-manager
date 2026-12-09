@@ -2026,7 +2026,11 @@ describe("invocationSelection", () => {
 
   describe("selectionQueue", () => {
     /** The queue over what `tracker` holds now, with nothing worked or in progress. */
-    async function queueOf(store: FakeStore, tracker: FakeIssueTracker) {
+    async function queueOf(
+      store: FakeStore,
+      tracker: FakeIssueTracker,
+      pullRequestsInProgress: ReadonlySet<PullRequestUrl> = NO_PULL_REQUESTS,
+    ) {
       const registry = await store.loadRegistry();
       const issues = new Map<RepoSlug, OpenIssues>();
       for (const project of registry) {
@@ -2039,7 +2043,7 @@ describe("invocationSelection", () => {
         projectStates: new Map(state.projects),
         issues,
         passingOver: invocation,
-        pullRequestsInProgress: NO_PULL_REQUESTS,
+        pullRequestsInProgress,
       });
     }
 
@@ -2119,6 +2123,66 @@ describe("invocationSelection", () => {
       assert.deepEqual(pilot?.eligible, []);
       assert.deepEqual(pilot?.outcome.supertasks?.map((ticket) => ticket.number), [66]);
       assert.deepEqual(pilot?.outcome.blocked?.map((ticket) => ticket.number), [56]);
+    });
+
+    it("reads a project whose only ticket was worked today as already worked today", async () => {
+      const store = new FakeStore();
+      const tracker = new FakeIssueTracker();
+      store.register(PILOT);
+      tracker.addEligibleTicket(PILOT, { number: issueNumber(7), title: "Add the thing" });
+      store.markWorkedOn(TODAY, { repo: PILOT, number: issueNumber(7) });
+
+      const queue = await queueOf(store, tracker);
+
+      assert.deepEqual(
+        queue.map((entry) => [entry.project.repo, entry.outcome.verdict]),
+        [[PILOT, "already-worked-today"]],
+      );
+      assert.deepEqual(queue[0]?.eligible, []);
+    });
+
+    it("holds back a ticket bound to a pull request in progress, without flagging it", async () => {
+      const store = new FakeStore();
+      const tracker = new FakeIssueTracker();
+      store.register(PILOT);
+      const inProgress = pullRequestUrl("https://github.com/nadav-alon/pilot/pull/1");
+      tracker.addEligibleTicket(PILOT, {
+        number: issueNumber(8),
+        title: `Apply the review on ${inProgress}`,
+        pullRequest: { kind: "apply-review", url: inProgress },
+      });
+      tracker.addEligibleTicket(PILOT, { number: issueNumber(10), title: "Add the thing" });
+
+      const [pilot] = await queueOf(store, tracker, new Set([inProgress]));
+
+      assert.deepEqual(
+        pilot?.eligible.map((ticket) => ticket.number),
+        [10],
+      );
+      assert.equal(pilot?.outcome.blocked, undefined);
+      assert.equal(pilot?.outcome.supertasks, undefined);
+    });
+
+    it("selects the project and ticket invocationSelection selects", async () => {
+      const store = new FakeStore();
+      const tracker = new FakeIssueTracker();
+      store.register(MANAGER);
+      tracker.addEligibleTicket(MANAGER, { number: issueNumber(3), title: "Add another thing" });
+      store.register(PILOT, { priority: priority(1) });
+      tracker.addEligibleTicket(PILOT, { number: issueNumber(7), title: "Add the thing" });
+      tracker.addEligibleTicket(PILOT, {
+        number: issueNumber(8),
+        title: "Add the urgent thing",
+        priority: ticketPriority(1),
+      });
+      const queue = await queueOf(store, tracker);
+      const { selection } = await open(store, tracker);
+
+      const chosen = await selection.next(NO_PULL_REQUESTS);
+
+      const first = queue.find((entry) => entry.outcome.verdict === "selected");
+      assert.equal(chosen?.project.repo, first?.project.repo);
+      assert.equal(chosen?.ticket.number, first?.eligible[0]?.number);
     });
 
     it("leaves a paused project out, however high its priority", async () => {

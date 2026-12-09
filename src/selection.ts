@@ -278,11 +278,13 @@ interface ScanFindings {
  * One scan of the registry: sweeps every non-paused project for conflicts
  * (CONTEXT.md's "Conflict sweep", ADR 0007) and for a supertask whose
  * sub-issues have all just closed (CONTEXT.md's "Spec review sweep", issue
- * #516), reads each one's open issues, orders the lot with `selectionQueue`, then folds this scan's outcomes into the invocation's
- * sticky `outcomesByRepo` before answering with the winner, if any.
+ * #516), reads each one's open issues, orders the lot with `selectionQueue`,
+ * then folds this scan's outcomes into the invocation's sticky
+ * `outcomesByRepo` before answering with the winner, if any.
  *
  * A paused project is passed over without asking the tracker or the repo
- * host anything, because paused means never considered — and never swept.
+ * host anything, because paused means never considered — and never swept —
+ * and `selectionQueue` leaves it out too.
  * A project left with no selectable ticket reads as already worked today
  * when `passingOver` already passes over at least one eligible ticket, and
  * reads the same as an empty backlog otherwise — including when every
@@ -309,10 +311,9 @@ async function scan(
       continue;
     }
 
-    // Read once per project; the ordering below works from this read. A
-    // reassignment on a scan whose spec review sweep opened something, so the
-    // ticket it just opened is selectable this same scan rather than only the
-    // next.
+    // Read once per project, and re-read only when the spec review sweep
+    // opened a ticket, so that ticket is selectable this same scan rather
+    // than only the next.
     let open = await ports.tracker.listOpenIssues(project.repo);
     // The same read the sweep is told about, rather than a second listing —
     // one project is never read twice for the same scan. `next` must not be
@@ -382,9 +383,13 @@ async function scan(
   // Registry order, whatever the walk order: see `outcomesByRepo`.
   const outcomes = new Map<RepoSlug, ProjectOutcome>();
   for (const project of registry) {
+    const entry = queued.get(project.repo);
+    if (entry === undefined && !project.paused) {
+      throw new Error(`selectionQueue: no entry for ${project.repo}`);
+    }
     outcomes.set(
       project.repo,
-      queued.get(project.repo)?.outcome ??
+      entry?.outcome ??
         outcome(project.repo, "paused", projectStates.get(project.repo)),
     );
   }
@@ -422,11 +427,20 @@ export interface QueuedProject {
   eligible: Ticket[];
 }
 
+/** A project with an eligible ticket, held with what its ranking and its verdict need. */
+interface RankedProject {
+  project: RegisteredProject;
+  projectState: ProjectState | undefined;
+  findings: ScanFindings;
+  eligible: Ticket[];
+  candidate: Candidate;
+}
+
 /** What {@link selectionQueue} reads: all of it already read, none of it written. */
 export interface SelectionQueueInput {
   registry: readonly RegisteredProject[];
   projectStates: ReadonlyMap<RepoSlug, ProjectState>;
-  /** Each non-paused project's open issues; a project absent reads as empty. */
+  /** Each non-paused project's open issues; one absent is an error, not an empty backlog. */
   issues: ReadonlyMap<RepoSlug, OpenIssues>;
   passingOver: PassesOverTickets;
   pullRequestsInProgress: ReadonlySet<PullRequestUrl>;
@@ -435,11 +449,20 @@ export interface SelectionQueueInput {
 /**
  * Selection's whole ordering as a pure function: every non-paused project in
  * the order the loop walks them — projects with an eligible ticket first,
- * outranking each other by `compareCandidates`, then the rest in registry
- * order — each with its verdict and its eligible tickets in selection order.
- * The first project with eligible tickets is the one `invocationSelection`
- * selects, and its first ticket the ticket it selects. Makes no writes: it
- * takes what the sweeps and the tracker already produced, and asks for nothing.
+ * outranking each other by `compareCandidates`, then every project without one
+ * in registry order, however high its priority — each with its verdict and its
+ * eligible tickets in selection order. The first project with eligible
+ * tickets is the one `invocationSelection` selects, and its first ticket the
+ * ticket it selects. Makes no writes: it takes what the sweeps and the tracker
+ * already produced, and asks for nothing.
+ *
+ * Not one flat sequence of tickets: projects are ranked on their first ticket
+ * only, and the loop re-ranks them once that ticket is worked or excluded,
+ * when the next one may be of another kind. What the order promises is the
+ * project the loop works next and, within each project, the order of its
+ * tickets — not that one project's second ticket comes before another's first.
+ *
+ * Throws on a non-paused project absent from `issues`.
  */
 export function selectionQueue({
   registry,
@@ -448,7 +471,7 @@ export function selectionQueue({
   passingOver,
   pullRequestsInProgress,
 }: SelectionQueueInput): QueuedProject[] {
-  const withTickets: Array<QueuedProject & { candidate: Candidate }> = [];
+  const withTickets: RankedProject[] = [];
   const without: QueuedProject[] = [];
 
   for (const project of registry) {
@@ -456,10 +479,13 @@ export function selectionQueue({
       continue;
     }
     const projectState = projectStates.get(project.repo);
+    const open = issues.get(project.repo);
+    if (open === undefined) {
+      throw new Error(`selectionQueue: no open issues read for ${project.repo}`);
+    }
     // Worked out over every open issue read, before `backlogIn` keeps only the
     // eligible ones: a spec left ready-for-human, or a ticket passed over as
     // blocked, still passes its priority label on.
-    const open = issues.get(project.repo) ?? { issues: [], truncated: false };
     const ticketPriorities = ticketPrioritiesIn(open);
     const { tickets, truncated: backlogTruncated } = backlogIn(open);
     const backlog = tickets.filter((ticket) => !passingOver.passesOver(ticket));
@@ -530,7 +556,8 @@ export function selectionQueue({
 
     withTickets.push({
       project,
-      outcome: outcome(project.repo, "deferred", projectState, findings),
+      projectState,
+      findings,
       eligible,
       candidate: {
         project,
@@ -547,11 +574,18 @@ export function selectionQueue({
   // `sort` is stable, so projects tied on every level keep registry order.
   const ranked = [...withTickets]
     .sort((a, b) => compareCandidates(a.candidate, b.candidate))
-    .map(({ candidate: _candidate, ...entry }): QueuedProject => entry);
-  const winner = ranked[0];
-  if (winner !== undefined) {
-    winner.outcome = { ...winner.outcome, verdict: "selected" };
-  }
+    .map(
+      ({ project, projectState, findings, eligible }, rank): QueuedProject => ({
+        project,
+        outcome: outcome(
+          project.repo,
+          rank === 0 ? "selected" : "deferred",
+          projectState,
+          findings,
+        ),
+        eligible,
+      }),
+    );
   return [...ranked, ...without];
 }
 
@@ -604,6 +638,21 @@ function compareKinds(a: TicketKind, b: TicketKind): number {
   return SELECTION_RANK[a] - SELECTION_RANK[b];
 }
 
+/**
+ * The within-project order: rebase before apply-review before review before
+ * spec review before UX/design review before implementation, since finishing
+ * beats starting and a review already written is nearer finished than one not
+ * yet written — and a review applied to a branch that cannot merge has to be
+ * rebased afterwards anyway. Among implementation tickets, ticket priority
+ * ascending, read from `ticketPriorities` by issue number and never from a
+ * ticket's own priority label, with a ticket absent from it after every ticket
+ * present; ties, the oldest ticket — the lowest issue number — so the order
+ * the tracker happened to return them in never matters. Two tickets of the
+ * same non-implementation kind go straight to the oldest: ticket priority
+ * orders implementation tickets only, and a pull request ticket or a spec
+ * review ticket alike — each a sub-issue of the ticket it is about — inherits
+ * its parent's priority as such rather than carrying a rank of its own.
+ */
 function compareTickets(
   a: Ticket,
   b: Ticket,
