@@ -127,8 +127,8 @@ describe("gatherWaitingList", () => {
     assert.deepEqual(
       waiting?.unreadyBlockers.map(({ ticket, labels, blockers }) => ({ number: ticket.number, labels, blockers })),
       [
-      { number: root.number, labels: ["ready-for-human"], blockers: [] },
-      { number: grilling.number, labels: ["needs-grilling"], blockers: [{ repo: PILOT, number: root.number }] },
+        { number: root.number, labels: ["ready-for-human"], blockers: [] },
+        { number: grilling.number, labels: ["needs-grilling"], blockers: [{ repo: PILOT, number: root.number }] },
       ],
     );
   });
