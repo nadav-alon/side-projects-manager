@@ -70,7 +70,7 @@ function pullRequestBadges(pullRequest) {
 
 function cardNode(card) {
   const node = element("a", undefined, "card" + (card.blocked ? " blocked" : ""));
-  node.href = card.url;
+  if (/^https:\/\//.test(card.url)) node.href = card.url;
   node.target = "_blank";
   node.rel = "noopener noreferrer";
   node.append(element("div", card.title), element("div", card.repo + "#" + card.number, "ref"));
@@ -102,7 +102,11 @@ function renderFilters() {
   }
   const select = element("select");
   select.append(new Option("All supertasks", ""));
-  for (const entry of supertasksOf(snapshot)) {
+  const entries = supertasksOf(snapshot);
+  if (supertask && !entries.some((entry) => entry.repo === supertask.repo && entry.number === supertask.number)) {
+    supertask = undefined;
+  }
+  for (const entry of entries) {
     const progress = entry.total === undefined ? "" : " " + entry.closed + "/" + entry.total + " closed";
     const key = entry.repo + "#" + entry.number;
     select.append(new Option(key + " " + entry.title + progress, key));
@@ -133,12 +137,22 @@ function render() {
 }
 
 async function load() {
-  const response = await fetch("/api/board");
-  snapshot = await response.json();
-  if (!response.ok) {
-    document.getElementById("columns").textContent = snapshot.error;
+  let fresh;
+  let failure;
+  try {
+    const response = await fetch("/api/board");
+    const body = await response.json().catch(() => undefined);
+    if (response.ok && Array.isArray(body?.projects)) fresh = body;
+    else failure = body?.error ?? "HTTP " + response.status;
+  } catch (error) {
+    failure = error.message;
+  }
+  if (!fresh) {
+    document.getElementById("status").textContent = "Refresh failed: " + failure;
+    if (!snapshot) document.getElementById("columns").textContent = "Could not load the board.";
     return;
   }
+  snapshot = fresh;
   const known = new Set(repos);
   repos.clear();
   for (const project of snapshot.projects) {
