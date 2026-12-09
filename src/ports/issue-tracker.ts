@@ -72,6 +72,12 @@ export const NEEDS_TRIAGE_LABEL = "needs-triage";
 export const NEEDS_INFO_LABEL = "needs-info";
 
 /**
+ * The label a skill applies on its own to an issue that needs a grilling
+ * before it can be specified. The one place the literal lives.
+ */
+export const NEEDS_GRILLING_LABEL = "needs-grilling";
+
+/**
  * The label a freshly discovered ticket is born with, beside
  * `NEEDS_TRIAGE_LABEL`: it says the ticket is new work rather than a report
  * against existing behavior. The one place the literal lives.

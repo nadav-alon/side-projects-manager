@@ -38,7 +38,7 @@ Check against what the report will claim: a PR rebased an hour ago may conflict 
 
 Three buckets, each item a link-worthy `repo#n` with the one fact that makes it the developer's:
 
-- **Waiting on you**: ready pull requests, conflicting ones, `ready-for-human`, `needs-triage`, `needs-grilling` (count per repo), questions a discovery left on a ticket, open loop summaries.
+- **Waiting on you**: ready pull requests, conflicting ones, `ready-for-human`, `needs-triage`, `needs-grilling` (count per repo), open issues carrying no triage label (a group of their own, count per repo; each wants a triage label), questions a discovery left on a ticket, open loop summaries.
 - **Blocked**: dependency chains, written as `#6 → #7 → #8`, naming which link is free now.
 - **Next**: what the next loop run should pick, and any budget overrun a summary reported.
 
