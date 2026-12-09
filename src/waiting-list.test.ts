@@ -50,6 +50,9 @@ describe("gatherWaitingList", () => {
     const triage = tracker.addIneligibleTicket(PILOT, { number: issueNumber(3), title: "Triage" });
     tracker.removeLabel(triage, "ready-for-human");
     tracker.addLabel(triage, "needs-triage");
+    const grilling = tracker.addIneligibleTicket(PILOT, { number: issueNumber(4), title: "Grilling" });
+    tracker.removeLabel(grilling, "ready-for-human");
+    tracker.addLabel(grilling, "needs-grilling");
     tracker.addEligibleTicket(ATLAS, { number: issueNumber(1), title: "Elsewhere" });
 
     const waiting = await gatherWaitingList({ tracker, repoHost }, [PILOT, ATLAS]);
@@ -57,6 +60,7 @@ describe("gatherWaitingList", () => {
     assert.deepEqual(waiting[0]?.issuesByLabel, {
       "needs-triage": [triage],
       "needs-info": [],
+      "needs-grilling": [grilling],
       "ready-for-agent": [ready],
       "ready-for-human": [human],
     });

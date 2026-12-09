@@ -11,6 +11,7 @@ import type {
 import { errorMessage } from "./error-message.ts";
 import {
   carriesLabel,
+  NEEDS_GRILLING_LABEL,
   NEEDS_INFO_LABEL,
   NEEDS_TRIAGE_LABEL,
   READY_FOR_AGENT_LABEL,
@@ -25,6 +26,7 @@ import {
 const WAITING_TRIAGE_LABELS = [
   NEEDS_TRIAGE_LABEL,
   NEEDS_INFO_LABEL,
+  NEEDS_GRILLING_LABEL,
   READY_FOR_AGENT_LABEL,
   READY_FOR_HUMAN_LABEL,
 ] as const;
