@@ -134,3 +134,63 @@ export function filterCards(cards, { repos, supertask } = {}) {
         (card.repo === supertask.repo && card.parent?.number === supertask.number)),
   );
 }
+
+const VERDICTS = {
+  selected: "selected next",
+  paused: "paused",
+  deferred: "waiting behind another project",
+  "already-worked-today": "worked today, nothing else selectable",
+  "no-eligible-tickets": "nothing eligible",
+};
+
+/**
+ * The Queue tab: one section per project in the loop's walk order (the project
+ * it selects next first), each with its verdict and its open tickets — the
+ * eligible ones in selection order, then the held ones, each with the `reason`
+ * it is held (a supertask, blocked, or simply not selectable). A project the
+ * board could not read has an `error` and no tickets.
+ */
+export function queueSections(snapshot) {
+  const rank = (project) => project.queueRank ?? Infinity;
+  return snapshot.projects
+    .map((project, index) => ({ project, index }))
+    .sort((a, b) => (rank(a.project) === rank(b.project) ? a.index - b.index : rank(a.project) < rank(b.project) ? -1 : 1))
+    .map(({ project }) => {
+      if ("error" in project) {
+        return { repo: project.repo, error: project.error, tickets: [] };
+      }
+      const verdict = project.paused ? "paused" : project.verdict;
+      const open = project.issues.filter((issue) => issue.state === "open");
+      const ticket = (issue, reason) => ({
+        title: issue.title,
+        url: issue.url,
+        repo: project.repo,
+        number: issue.number,
+        priority: valueOf(issue, "priority:"),
+        size: valueOf(issue, "size:"),
+        model: valueOf(issue, "model:"),
+        turboable: hasLabel(issue, "turboable"),
+        blockers: (issue.openBlockers ?? []).map(({ repo, number }) => `${repo}#${number}`),
+        ...(issue.pullRequest !== undefined && { pullRequest: issue.pullRequest }),
+        ...(reason !== undefined && { reason }),
+      });
+      return {
+        repo: project.repo,
+        verdict: VERDICTS[verdict] ?? verdict ?? "unknown",
+        tickets: [
+          ...open
+            .filter((issue) => issue.queuePosition !== undefined)
+            .sort((a, b) => a.queuePosition - b.queuePosition)
+            .map((issue) => ticket(issue)),
+          ...open
+            .filter((issue) => issue.queuePosition === undefined)
+            .map((issue) =>
+              ticket(
+                issue,
+                issue.supertask ? "supertask" : (issue.openBlockers ?? []).length > 0 ? "blocked" : "not selectable",
+              ),
+            ),
+        ],
+      };
+    });
+}

@@ -42,3 +42,26 @@ export function filterCards(
   cards: BoardCard[],
   filter?: { repos?: ReadonlySet<string>; supertask?: { repo: RepoSlug; number: IssueNumber } },
 ): BoardCard[];
+
+export interface QueueTicket {
+  title: string;
+  url: string;
+  repo: RepoSlug;
+  number: IssueNumber;
+  priority: string | undefined;
+  size: string | undefined;
+  model: string | undefined;
+  turboable: boolean;
+  blockers: string[];
+  pullRequest?: BoardPullRequest;
+  reason?: "supertask" | "blocked" | "not selectable";
+}
+
+export interface QueueSection {
+  repo: RepoSlug;
+  verdict?: string;
+  error?: string;
+  tickets: QueueTicket[];
+}
+
+export function queueSections(snapshot: BoardSnapshot): QueueSection[];
