@@ -195,7 +195,7 @@ describe("filterCards", () => {
   });
 
   it("narrows to a supertask's children, in its own repo", () => {
-    const narrowed = filterCards(cards, { supertask: { repo: PILOT, number: 3 } });
+    const narrowed = filterCards(cards, { supertask: { repo: PILOT, number: issueNumber(3) } });
 
     assert.deepEqual(narrowed.map((card) => `${card.repo}#${card.number}`), [`${PILOT}#1`]);
   });
