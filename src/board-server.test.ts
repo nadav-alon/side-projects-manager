@@ -83,3 +83,16 @@ describe("boardServer", () => {
     assert.equal(foreign, 403);
   });
 });
+
+describe("boardServer's page logic", () => {
+  it("serves the Board tab's logic as JavaScript at /board-view.js, which the page loads", async (t) => {
+    const { base } = await serving(t);
+
+    const response = await fetch(`${base}/board-view.js`);
+
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") ?? "", /text\/javascript/);
+    assert.match(await response.text(), /export function boardCards/);
+    assert.match(BOARD_PAGE, /from "\/board-view\.js"/);
+  });
+});

@@ -1,33 +1,169 @@
+import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 
 import { boardSnapshot, type BoardPorts } from "./board.ts";
 import { errorMessage } from "./error-message.ts";
 
 /**
- * The page shell `GET /` serves: it fetches `/api/board` and holds no token
- * of its own, since the server reads through the manager's adapters.
+ * The page shell `GET /` serves: a Board tab drawn from `/api/board` by
+ * `/board-view.js`. It holds no token of its own, since the server reads
+ * through the manager's adapters. Text goes in by `textContent` alone, so an
+ * issue title is never read as markup.
  */
 export const BOARD_PAGE = `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Board</title></head>
+<head>
+<meta charset="utf-8">
+<title>Board</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; background: #f4f5f7; color: #1f2328; }
+  header { display: flex; gap: 1rem; align-items: center; padding: .5rem 1rem; background: #fff; border-bottom: 1px solid #d0d7de; }
+  nav button { border: 0; background: none; font: inherit; padding: .4rem .8rem; cursor: pointer; }
+  nav button[aria-selected="true"] { border-bottom: 2px solid #0969da; font-weight: 600; }
+  #filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .5rem 1rem; }
+  #filters label { display: inline-flex; gap: .25rem; align-items: center; background: #fff; border: 1px solid #d0d7de; border-radius: 1rem; padding: .1rem .6rem; }
+  #columns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; padding: 0 1rem 1rem; align-items: start; }
+  .column { background: #e9ecef; border-radius: 6px; padding: .5rem; }
+  .column h2 { font-size: 1rem; margin: 0 0 .5rem; }
+  .card { display: block; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; padding: .5rem; margin-bottom: .5rem; color: inherit; text-decoration: none; }
+  .card.blocked { opacity: .55; }
+  .ref { color: #57606a; font-size: .85em; }
+  .badge { display: inline-block; font-size: .75em; border-radius: .6rem; padding: 0 .5rem; margin: .2rem .2rem 0 0; background: #ddf4ff; }
+  .badge.warn { background: #ffebe9; }
+  .badge.ok { background: #dafbe1; }
+  .badge.chip { background: #fbefff; }
+</style>
+</head>
 <body>
-<main id="board">Loading…</main>
-<script>
-fetch("/api/board")
-  .then((response) => response.json())
-  .then((snapshot) => {
-    document.getElementById("board").textContent = JSON.stringify(snapshot, null, 2);
+<header>
+  <nav role="tablist"><button role="tab" aria-selected="true">Board</button></nav>
+  <button id="refresh">Refresh</button>
+  <span id="status"></span>
+</header>
+<div id="filters"></div>
+<main id="columns">Loading…</main>
+<script type="module">
+import { COLUMNS, boardCards, filterCards, supertasksOf } from "/board-view.js";
+
+const repos = new Set();
+let snapshot;
+const enabled = new Set();
+let supertask;
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+const badge = (text, className = "") => element("span", text, "badge " + className);
+
+function pullRequestBadges(pullRequest) {
+  if (pullRequest.error) return [badge("PR state unknown", "warn")];
+  return [
+    badge(pullRequest.draft ? "draft" : "ready"),
+    badge("checks " + pullRequest.checks, pullRequest.checks === "red" ? "warn" : pullRequest.checks === "green" ? "ok" : ""),
+    ...(pullRequest.needsRebase ? [badge("needs-rebase", "warn")] : []),
+  ];
+}
+
+function cardNode(card) {
+  const node = element("a", undefined, "card" + (card.blocked ? " blocked" : ""));
+  node.href = card.url;
+  node.target = "_blank";
+  node.rel = "noopener noreferrer";
+  node.append(element("div", card.title), element("div", card.repo + "#" + card.number, "ref"));
+  if (card.parent) node.append(badge("↑ " + (card.parent.title ?? "#" + card.parent.number), "chip"));
+  if (card.priority) node.append(badge("priority " + card.priority));
+  if (card.size) node.append(badge("size " + card.size));
+  if (card.model) node.append(badge("model " + card.model));
+  if (card.turboable) node.append(badge("turboable"));
+  for (const kind of card.machineTickets) node.append(badge(kind));
+  if (card.pullRequest) node.append(...pullRequestBadges(card.pullRequest));
+  if (card.blocked) node.append(badge("blocked by " + card.blockers.join(", "), "warn"));
+  return node;
+}
+
+function renderFilters() {
+  const filters = document.getElementById("filters");
+  filters.replaceChildren();
+  for (const repo of repos) {
+    const label = element("label");
+    const box = element("input");
+    box.type = "checkbox";
+    box.checked = enabled.has(repo);
+    box.addEventListener("change", () => {
+      box.checked ? enabled.add(repo) : enabled.delete(repo);
+      render();
+    });
+    label.append(box, repo);
+    filters.append(label);
+  }
+  const select = element("select");
+  select.append(new Option("All supertasks", ""));
+  for (const entry of supertasksOf(snapshot)) {
+    const progress = entry.total === undefined ? "" : " " + entry.closed + "/" + entry.total + " closed";
+    const key = entry.repo + "#" + entry.number;
+    select.append(new Option(key + " " + entry.title + progress, key));
+  }
+  select.value = supertask ? supertask.repo + "#" + supertask.number : "";
+  select.addEventListener("change", () => {
+    const [repo, number] = select.value.split("#");
+    supertask = select.value === "" ? undefined : { repo, number: Number(number) };
+    render();
   });
+  filters.append(select);
+}
+
+function render() {
+  const cards = filterCards(boardCards(snapshot), { repos: enabled, supertask });
+  const columns = document.getElementById("columns");
+  columns.replaceChildren(
+    ...COLUMNS.map((column) => {
+      const mine = cards.filter((card) => card.column === column.id);
+      const node = element("section", undefined, "column");
+      node.append(element("h2", column.title + " (" + mine.length + ")"), ...mine.map(cardNode));
+      return node;
+    }),
+  );
+  const failed = snapshot.projects.filter((project) => "error" in project);
+  document.getElementById("status").textContent =
+    "Read " + snapshot.generatedAt + failed.map((project) => " · " + project.repo + " failed: " + project.error).join("");
+}
+
+async function load() {
+  const response = await fetch("/api/board");
+  snapshot = await response.json();
+  if (!response.ok) {
+    document.getElementById("columns").textContent = snapshot.error;
+    return;
+  }
+  const known = new Set(repos);
+  repos.clear();
+  for (const project of snapshot.projects) {
+    repos.add(project.repo);
+    if (!known.has(project.repo)) enabled.add(project.repo);
+  }
+  renderFilters();
+  render();
+}
+
+document.getElementById("refresh").addEventListener("click", load);
+load();
 </script>
 </body>
 </html>
 `;
 
+/** The page's logic, served at `/board-view.js` from the file the tests import too. */
+const BOARD_VIEW = readFileSync(new URL("./board-view.js", import.meta.url), "utf8");
+
 /** Hosts a browser on this machine reaches the board by; any other `Host` is refused, so a page elsewhere cannot rebind its own name to this server. */
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
 /**
- * The board's HTTP server: `GET /` is the page shell and `GET /api/board` is
+ * The board's HTTP server: `GET /` is the page shell, `GET /board-view.js` its logic and `GET /api/board` is
  * the JSON {@link boardSnapshot} assembles afresh on each request. Nothing
  * else is served, and nothing it serves writes. Not yet listening — callers
  * bind it to the loopback address.
@@ -46,6 +182,10 @@ export function boardServer(ports: BoardPorts): Server {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
     if (path === "/") {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(BOARD_PAGE);
+      return;
+    }
+    if (path === "/board-view.js") {
+      response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }).end(BOARD_VIEW);
       return;
     }
     if (path === "/api/board") {
