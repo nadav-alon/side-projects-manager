@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   invocationSelection,
+  selectionQueue,
   type InvocationSelection,
   type Selection,
 } from "./selection.ts";
@@ -18,6 +19,8 @@ import {
   ticketPriority,
   type Day,
   type PullRequestUrl,
+  type OpenIssues,
+  type RepoSlug,
   type Ticket,
   type WorkedTicket,
 } from "./ports/index.ts";
@@ -2018,6 +2021,119 @@ describe("invocationSelection", () => {
         [supertask.number],
       );
       assert.equal(swept?.refusals[0]?.error, "tracker unreachable");
+    });
+  });
+
+  describe("selectionQueue", () => {
+    /** The queue over what `tracker` holds now, with nothing worked or in progress. */
+    async function queueOf(store: FakeStore, tracker: FakeIssueTracker) {
+      const registry = await store.loadRegistry();
+      const issues = new Map<RepoSlug, OpenIssues>();
+      for (const project of registry) {
+        issues.set(project.repo, await tracker.listOpenIssues(project.repo));
+      }
+      const state = await store.loadState();
+      const { invocation } = fakeInvocationState({ store }, state, TODAY, () => ({}));
+      return selectionQueue({
+        registry,
+        projectStates: new Map(state.projects),
+        issues,
+        passingOver: invocation,
+        pullRequestsInProgress: NO_PULL_REQUESTS,
+      });
+    }
+
+    it("walks projects by explicit priority, each with its tickets in selection order", async () => {
+      const store = new FakeStore();
+      const tracker = new FakeIssueTracker();
+      store.register(MANAGER);
+      tracker.addEligibleTicket(MANAGER, { number: issueNumber(3), title: "Add another thing" });
+      store.register(PILOT, { priority: priority(1) });
+      tracker.addEligibleTicket(PILOT, { number: issueNumber(7), title: "Add the thing" });
+      tracker.addEligibleTicket(PILOT, {
+        number: issueNumber(8),
+        title: "Add the urgent thing",
+        priority: ticketPriority(1),
+      });
+
+      const queue = await queueOf(store, tracker);
+
+      assert.deepEqual(
+        queue.map((entry) => [entry.project.repo, entry.outcome.verdict]),
+        [
+          [PILOT, "selected"],
+          [MANAGER, "deferred"],
+        ],
+      );
+      assert.deepEqual(
+        queue[0]?.eligible.map((ticket) => ticket.number),
+        [8, 7],
+      );
+    });
+
+    it("orders tickets by priority passed down from a parent and from a blocked ticket", async () => {
+      const store = new FakeStore();
+      const tracker = new FakeIssueTracker();
+      store.register(PILOT);
+      tracker.addEligibleTicket(PILOT, { number: issueNumber(5), title: "Plain" });
+      tracker.addIneligibleTicket(PILOT, {
+        number: issueNumber(6),
+        title: "The urgent spec",
+        priority: ticketPriority(1),
+      });
+      tracker.addEligibleTicket(PILOT, {
+        number: issueNumber(9),
+        title: "Part of the urgent spec",
+        parent: issueNumber(6),
+      });
+      tracker.addBlockedTicket(
+        PILOT,
+        {
+          number: issueNumber(12),
+          title: "Waits on #11",
+          priority: ticketPriority(1),
+          openBlockerNumbers: [issueNumber(11)],
+        },
+        1,
+      );
+      tracker.addEligibleTicket(PILOT, { number: issueNumber(11), title: "Blocks the urgent one" });
+
+      const [pilot] = await queueOf(store, tracker);
+
+      assert.deepEqual(
+        pilot?.eligible.map((ticket) => ticket.number),
+        [9, 11, 5],
+      );
+    });
+
+    it("flags blocked tickets and supertasks rather than dropping them", async () => {
+      const store = new FakeStore();
+      const tracker = new FakeIssueTracker();
+      store.register(PILOT);
+      tracker.addSupertask(PILOT, { number: issueNumber(66), title: "Too big" });
+      tracker.addBlockedTicket(PILOT, { number: issueNumber(56), title: "Waits on #55" }, 1);
+
+      const [pilot] = await queueOf(store, tracker);
+
+      assert.equal(pilot?.outcome.verdict, "no-eligible-tickets");
+      assert.deepEqual(pilot?.eligible, []);
+      assert.deepEqual(pilot?.outcome.supertasks?.map((ticket) => ticket.number), [66]);
+      assert.deepEqual(pilot?.outcome.blocked?.map((ticket) => ticket.number), [56]);
+    });
+
+    it("leaves a paused project out, however high its priority", async () => {
+      const store = new FakeStore();
+      const tracker = new FakeIssueTracker();
+      store.register(MANAGER);
+      store.register(PILOT, { paused: true, priority: priority(1) });
+      tracker.addEligibleTicket(PILOT, { number: issueNumber(7), title: "Add the thing" });
+
+      const queue = await queueOf(store, tracker);
+
+      assert.deepEqual(
+        queue.map((entry) => [entry.project.repo, entry.outcome.verdict]),
+        [[MANAGER, "no-eligible-tickets"]],
+      );
     });
   });
 });
