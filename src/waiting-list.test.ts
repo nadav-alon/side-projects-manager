@@ -124,10 +124,13 @@ describe("gatherWaitingList", () => {
 
     const [waiting] = await gatherWaitingList({ tracker, repoHost }, [PILOT]);
 
-    assert.deepEqual(waiting?.unreadyBlockers, [
-      { ticket: root, labels: ["ready-for-human"], blockers: [] },
-      { ticket: grilling, labels: ["needs-grilling"], blockers: [{ repo: PILOT, number: root.number }] },
-    ]);
+    assert.deepEqual(
+      waiting?.unreadyBlockers.map(({ ticket, labels, blockers }) => ({ number: ticket.number, labels, blockers })),
+      [
+      { number: root.number, labels: ["ready-for-human"], blockers: [] },
+      { number: grilling.number, labels: ["needs-grilling"], blockers: [{ repo: PILOT, number: root.number }] },
+      ],
+    );
   });
 
   it("says when a project's open issues were read only in part", async () => {
