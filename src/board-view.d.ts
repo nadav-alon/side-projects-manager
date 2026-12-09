@@ -24,3 +24,19 @@ export interface BoardCard {
 }
 
 export function boardCards(snapshot: BoardSnapshot): BoardCard[];
+
+export interface SupertaskEntry {
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  closed: number | undefined;
+  total: number | undefined;
+}
+
+export function supertasksOf(snapshot: BoardSnapshot): SupertaskEntry[];
+
+export function filterCards(
+  cards: BoardCard[],
+  filter?: { repos?: ReadonlySet<string>; supertask?: { repo: string; number: number } },
+): BoardCard[];

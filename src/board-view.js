@@ -90,3 +90,47 @@ export function boardCards(snapshot) {
   }
   return cards;
 }
+
+/**
+ * Every supertask on the board, for its filter: `repo`, `number`, `title` and
+ * how many of its sub-issues are closed, of how many — where the board read
+ * them, which it does for any supertask that is open or was closed in the
+ * Done window.
+ */
+export function supertasksOf(snapshot) {
+  const found = [];
+  for (const project of snapshot.projects) {
+    if (!("issues" in project)) {
+      continue;
+    }
+    for (const issue of project.issues) {
+      if (!issue.supertask || hasLabel(issue, "wontfix")) {
+        continue;
+      }
+      const child = project.issues.find((other) => other.parent?.number === issue.number);
+      found.push({
+        repo: project.repo,
+        number: issue.number,
+        title: issue.title,
+        url: issue.url,
+        closed: child?.parent?.closed,
+        total: child?.parent?.total,
+      });
+    }
+  }
+  return found;
+}
+
+/**
+ * The cards a filter leaves. `repos` is the set of projects switched on
+ * (all, when absent); `supertask`, when given as `{ repo, number }`, narrows
+ * the board to that supertask's children.
+ */
+export function filterCards(cards, { repos, supertask } = {}) {
+  return cards.filter(
+    (card) =>
+      (repos === undefined || repos.has(card.repo)) &&
+      (supertask === undefined ||
+        (card.repo === supertask.repo && card.parent?.number === supertask.number)),
+  );
+}

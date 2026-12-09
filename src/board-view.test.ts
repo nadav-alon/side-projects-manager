@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { boardCards, columnOf } from "./board-view.js";
+import { boardCards, columnOf, filterCards, supertasksOf } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -140,5 +140,63 @@ describe("boardCards", () => {
       }),
       [],
     );
+  });
+});
+
+describe("supertasksOf", () => {
+  it("lists every supertask with how many of its sub-issues are closed", () => {
+    const parent = { number: issueNumber(3), title: "Epic", closed: 1, total: 4 };
+    const supertasks = supertasksOf(
+      snapshotOf(
+        issue({ number: issueNumber(3), title: "Epic", supertask: true }),
+        issue({ labels: ["ready-for-agent"], parent }),
+      ),
+    );
+
+    assert.equal(supertasks.length, 1);
+    assert.equal(supertasks[0]?.title, "Epic");
+    assert.equal(supertasks[0]?.closed, 1);
+    assert.equal(supertasks[0]?.total, 4);
+  });
+});
+
+describe("filterCards", () => {
+  const OTHER = repoSlug("nadav-alon/other");
+  const cards = boardCards({
+    generatedAt: "x",
+    projects: [
+      {
+        repo: PILOT,
+        paused: false,
+        truncated: false,
+        issues: [
+          issue({ labels: ["ready-for-agent"], parent: { number: issueNumber(3) } }),
+          issue({ number: issueNumber(2), labels: ["ready-for-agent"] }),
+        ],
+      },
+      {
+        repo: OTHER,
+        paused: false,
+        truncated: false,
+        issues: [issue({ labels: ["ready-for-agent"], parent: { number: issueNumber(3) } })],
+      },
+    ],
+  });
+
+  it("keeps every card when nothing is filtered", () => {
+    assert.equal(filterCards(cards).length, 3);
+  });
+
+  it("keeps the cards of the projects switched on", () => {
+    assert.deepEqual(
+      filterCards(cards, { repos: new Set([OTHER]) }).map((card) => card.repo),
+      [OTHER],
+    );
+  });
+
+  it("narrows to a supertask's children, in its own repo", () => {
+    const narrowed = filterCards(cards, { supertask: { repo: PILOT, number: 3 } });
+
+    assert.deepEqual(narrowed.map((card) => `${card.repo}#${card.number}`), [`${PILOT}#1`]);
   });
 });
