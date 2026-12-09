@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import type {
   ApplyReviewTicket,
   BumpTicketText,
+  ClosedIssue,
   DiscoveredTicketRequest,
   DiscoveredTicketSummary,
   HandBackOutcome,
@@ -80,6 +81,9 @@ const execFileAsync = promisify(execFile);
  * cap on eligible tickets alone would need to be.
  */
 const OPEN_ISSUE_READ_LIMIT = 300;
+
+/** How many of a project's recently closed issues one read keeps, newest first. */
+const CLOSED_ISSUE_READ_LIMIT = 200;
 
 /** How many issues of one UI review kind, open and closed, a read lists at most. */
 const UI_REVIEW_TICKET_READ_LIMIT = 300;
@@ -163,6 +167,33 @@ export function ghIssueTracker(
         ),
       );
       return { issues, truncated };
+    },
+
+    async listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<ClosedIssue[]> {
+      const { stdout } = await execFileAsync("gh", [
+        "issue",
+        "list",
+        "--repo",
+        repo,
+        "--state",
+        "closed",
+        "--search",
+        `closed:>=${since.toISOString()} sort:closed-desc`,
+        "--limit",
+        String(CLOSED_ISSUE_READ_LIMIT),
+        "--json",
+        "number,title,body,blockedBy,parent,labels,closedAt",
+      ]);
+      const where = `gh issue list --repo ${repo}`;
+      const listed = parseIssueList(parseJson(stdout, where), where, ({ closedAt }, at) =>
+        parseClosedAt(closedAt, at),
+      );
+      return listed.map(({ issue: { body, blockedBy: _blockedBy, parent, labels, ...issue }, extra: closedAt }) => ({
+        ticket: { repo, ...issue, ...labelDerivedTicketFields(body, labels) },
+        labels,
+        closedAt,
+        ...(parent !== null && isInRepo(parent.url, repo) && { parent: parent.number }),
+      }));
     },
 
     async closeReviewTicket(
@@ -1549,13 +1580,29 @@ interface RawBlocker extends RawLinkedIssue {
  */
 function parseIssues(stdout: string, repo: RepoSlug): RawIssue[] {
   const where = `gh issue list --repo ${repo}`;
+  return parseIssueList(parseJson(stdout, where), where, () => undefined).map(
+    ({ issue }) => issue,
+  );
+}
 
-  let issues: unknown;
+function parseJson(stdout: string, where: string): unknown {
   try {
-    issues = JSON.parse(stdout);
+    return JSON.parse(stdout);
   } catch (error) {
     throw new Error(`${where}: did not return JSON: ${errorMessage(error)}`);
   }
+}
+
+/**
+ * Each issue of `gh issue list`'s array, with whatever `extraOf` reads of its
+ * object in the same pass — the instant it closed, for a listing of closed
+ * issues.
+ */
+function parseIssueList<Extra>(
+  issues: unknown,
+  where: string,
+  extraOf: (fields: Record<string, unknown>, at: string) => Extra,
+): { issue: RawIssue; extra: Extra }[] {
   if (!Array.isArray(issues)) {
     throw new Error(`${where}: expected a JSON array of issues.`);
   }
@@ -1565,17 +1612,29 @@ function parseIssues(stdout: string, repo: RepoSlug): RawIssue[] {
     if (typeof issue !== "object" || issue === null) {
       throw new Error(`${at}: expected an object.`);
     }
-    const { number, title, body, blockedBy, parent, labels } =
-      issue as Record<string, unknown>;
+    const fields = issue as Record<string, unknown>;
+    const { number, title, body, blockedBy, parent, labels } = fields;
     return {
-      number: expectIssueNumber(number, "number", at),
-      title: expectField(title, "string", "title", at),
-      body: expectField(body, "string", "body", at),
-      blockedBy: parseBlockedBy(blockedBy, at),
-      parent: parseParent(parent, at),
-      labels: parseLabels(labels, at),
+      issue: {
+        number: expectIssueNumber(number, "number", at),
+        title: expectField(title, "string", "title", at),
+        body: expectField(body, "string", "body", at),
+        blockedBy: parseBlockedBy(blockedBy, at),
+        parent: parseParent(parent, at),
+        labels: parseLabels(labels, at),
+      },
+      extra: extraOf(fields, at),
     };
   });
+}
+
+function parseClosedAt(value: unknown, at: string): Date {
+  const text = expectField(value, "string", "closedAt", at);
+  const instant = new Date(text);
+  if (Number.isNaN(instant.getTime())) {
+    throw new Error(`${at}: "closedAt" is not a date: ${JSON.stringify(text)}`);
+  }
+  return instant;
 }
 
 /** `parent` as `gh` reports it: the linked issue, or `null` for none. */

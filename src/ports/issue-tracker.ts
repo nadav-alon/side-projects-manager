@@ -740,6 +740,18 @@ export interface OpenIssues {
 }
 
 /**
+ * One issue closed within the window {@link IssueTracker.listRecentlyClosedIssues}
+ * reads, with the labels it carried when it closed, its parent where that is
+ * in the same repo, and when it closed.
+ */
+export interface ClosedIssue {
+  ticket: Ticket;
+  labels: readonly string[];
+  parent?: IssueNumber;
+  closedAt: Date;
+}
+
+/**
  * One project's backlog as one morning reads it: its eligible tickets, and
  * whether it is a truncated backlog, so `tickets` holds only the eligible
  * among the newest open issues.
@@ -1058,6 +1070,12 @@ export interface IssueTracker {
    * error.
    */
   listOpenIssues(repo: RepoSlug): Promise<OpenIssues>;
+  /**
+   * The issues of `repo` that closed at or after `since`, newest first and
+   * no more than the adapter's own limit. What the board reads its Done
+   * column from; nothing the loop selects from. None is a normal answer.
+   */
+  listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<ClosedIssue[]>;
   /**
    * Every sub-issue of `ticket`, open or closed alike — see {@link SubIssue}.
    *

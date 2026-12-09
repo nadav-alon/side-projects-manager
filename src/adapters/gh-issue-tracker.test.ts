@@ -3363,3 +3363,71 @@ describe("ghIssueTracker.listUiReviewTickets", () => {
     await assert.rejects(ghIssueTracker().listUiReviewTickets(PILOT, "design-review"), /closedAt/);
   });
 });
+
+describe("ghIssueTracker.listRecentlyClosedIssues", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+  const SINCE = new Date("2026-12-02T00:00:00.000Z");
+
+  it("lists the closed issues since an instant, with labels, same-repo parent and close time", async (t) => {
+    const gh = await recordingGh(
+      t,
+      `echo '${JSON.stringify([
+        {
+          number: 7,
+          title: "Done",
+          body: "",
+          blockedBy: { nodes: [] },
+          parent: { number: 2, url: "https://github.com/nadav-alon/pilot/issues/2" },
+          labels: [{ name: "size:S" }],
+          closedAt: "2026-12-08T10:00:00Z",
+        },
+        {
+          number: 6,
+          title: "Elsewhere",
+          body: "",
+          blockedBy: { nodes: [] },
+          parent: { number: 9, url: "https://github.com/other/repo/issues/9" },
+          labels: [],
+          closedAt: "2026-12-05T10:00:00Z",
+        },
+      ])}'`,
+    );
+
+    const closed = await ghIssueTracker().listRecentlyClosedIssues(PILOT, SINCE);
+
+    assert.deepEqual(closed, [
+      {
+        ticket: { repo: PILOT, number: 7, title: "Done", sizeLabel: { kind: "declared", size: "S" } },
+        labels: ["size:S"],
+        parent: 2,
+        closedAt: new Date("2026-12-08T10:00:00Z"),
+      },
+      {
+        ticket: { repo: PILOT, number: 6, title: "Elsewhere" },
+        labels: [],
+        closedAt: new Date("2026-12-05T10:00:00Z"),
+      },
+    ]);
+    const call = (await gh.calls())[0] ?? [];
+    assert.equal(call[call.indexOf("--state") + 1], "closed");
+    assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-12-02T00:00:00.000Z sort:closed-desc");
+  });
+
+  it("refuses an issue that reports no close date", async (t) => {
+    await recordingGh(
+      t,
+      `echo '${JSON.stringify([{ number: 3, title: "x", body: "", blockedBy: { nodes: [] }, parent: null, labels: [], closedAt: "nope" }])}'`,
+    );
+
+    await assert.rejects(ghIssueTracker().listRecentlyClosedIssues(PILOT, SINCE), /closedAt/);
+  });
+
+  it("refuses an issue with no closedAt at all", async (t) => {
+    await recordingGh(
+      t,
+      `echo '${JSON.stringify([{ number: 3, title: "x", body: "", blockedBy: { nodes: [] }, parent: null, labels: [] }])}'`,
+    );
+
+    await assert.rejects(ghIssueTracker().listRecentlyClosedIssues(PILOT, SINCE), /closedAt/);
+  });
+});

@@ -1207,3 +1207,23 @@ describe("FakeIssueTracker.listUiReviewTickets", () => {
     ]);
   });
 });
+
+describe("FakeIssueTracker.listRecentlyClosedIssues", () => {
+  it("lists what closed since the instant, newest first, and leaves out the open and the older", async () => {
+    const tracker = new FakeIssueTracker();
+    const old = tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "Old" });
+    const earlier = tracker.addEligibleTicket(PILOT, { number: issueNumber(2), title: "Earlier" });
+    const later = tracker.addEligibleTicket(PILOT, { number: issueNumber(3), title: "Later" });
+    tracker.addEligibleTicket(PILOT, { number: issueNumber(4), title: "Open" });
+    tracker.closeOutOfBand(old, new Date("2026-11-01T00:00:00Z"));
+    tracker.closeOutOfBand(earlier, new Date("2026-12-05T00:00:00Z"));
+    tracker.closeOutOfBand(later, new Date("2026-12-08T00:00:00Z"));
+
+    const closed = await tracker.listRecentlyClosedIssues(PILOT, new Date("2026-12-02T00:00:00Z"));
+
+    assert.deepEqual(
+      closed.map(({ ticket }) => ticket.number),
+      [3, 2],
+    );
+  });
+});

@@ -1,0 +1,352 @@
+import type {
+  ChecksStatus,
+  ClosedIssue,
+  IssueNumber,
+  IssueReference,
+  IssueTracker,
+  OpenIssue,
+  OpenIssues,
+  ProjectState,
+  PullRequestUrl,
+  RegisteredProject,
+  RepoHost,
+  RepoSlug,
+  Store,
+  Ticket,
+  TicketKind,
+} from "./ports/index.ts";
+import {
+  NEEDS_REBASE,
+  isSupertask,
+  localDay,
+  pullRequestUrl,
+  ticketKey,
+  ticketKind,
+} from "./ports/index.ts";
+import { errorMessage } from "./error-message.ts";
+import { SUMMARY_TITLE_PREFIX } from "./summary.ts";
+import { selectionQueue, type ProjectVerdict } from "./selection.ts";
+
+/** How far back the board reads closed issues, for its Done column. */
+export const DONE_WINDOW_DAYS = 7;
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Everything the board reads, and nothing it writes: each port is narrowed to
+ * the read verbs the board calls, so the board cannot write to GitHub or to
+ * the manager's documents through them.
+ */
+export interface BoardPorts {
+  store: Pick<Store, "loadRegistry" | "loadState">;
+  tracker: Pick<IssueTracker, "listOpenIssues" | "listRecentlyClosedIssues" | "listSubIssues">;
+  repoHost: Pick<
+    RepoHost,
+    | "listPullRequestsClosingIssues"
+    | "isPullRequestDraft"
+    | "readPullRequestHead"
+    | "readChecksStatus"
+    | "readPullRequestLabels"
+  >;
+  now(): Date;
+}
+
+/**
+ * The pull request an issue's work sits in, as the board's card shows it — or,
+ * where reading its state failed, just its url and why, so one failed read
+ * costs that card its state rather than the project its issues.
+ */
+export type BoardPullRequest =
+  | {
+      url: PullRequestUrl;
+      draft: boolean;
+      checks: ChecksStatus;
+      needsRebase: boolean;
+    }
+  | { url: PullRequestUrl; error: string };
+
+/** How many of a supertask's sub-issues are closed, of how many. */
+export interface SubIssueCounts {
+  closed: number;
+  total: number;
+}
+
+/**
+ * The supertask an issue belongs to. `title`, `closed` and `total` are absent
+ * where the parent is in neither the project's open issues nor those closed in
+ * the Done window — closed longer ago, or in another repo, which the tracker
+ * does not report a parent of.
+ */
+export interface BoardParent extends Partial<SubIssueCounts> {
+  number: IssueNumber;
+  title?: string;
+}
+
+/**
+ * One issue on the board. `kind` is what the loop treats it as: anything but
+ * `implementation` is a loop machine ticket, and `parent` is what it serves.
+ * `queuePosition` is its place among its project's eligible tickets in the
+ * loop's own order, absent where the loop would not select it.
+ */
+export interface BoardIssue {
+  number: IssueNumber;
+  title: string;
+  url: string;
+  state: "open" | "closed";
+  closedAt?: string;
+  labels: readonly string[];
+  kind: TicketKind;
+  supertask: boolean;
+  parent?: BoardParent;
+  /** Absent on a closed issue, whose blockers the board does not read — not the same as none. */
+  openBlockers?: readonly IssueReference[];
+  /** Absent on a closed issue, whose pull request the board does not read. */
+  pullRequest?: BoardPullRequest;
+  queuePosition?: number;
+}
+
+/** A project whose reads succeeded. */
+export interface BoardProject {
+  repo: RepoSlug;
+  paused: boolean;
+  /**
+   * Absent for a paused project, which the loop never considers. Computed
+   * with the tickets worked today passed over, as the loop does, but not with
+   * the pull requests a run holds at this moment: a ticket a live run is
+   * working may show as selectable.
+   */
+  verdict?: ProjectVerdict;
+  /** Where the loop walks this project among the others, from 0; absent when it has no eligible ticket. */
+  queueRank?: number;
+  /** More open issues than one read keeps. */
+  truncated: boolean;
+  issues: BoardIssue[];
+}
+
+/** A project whose read failed, with why. */
+export interface BoardProjectError {
+  repo: RepoSlug;
+  paused: boolean;
+  error: string;
+}
+
+export interface BoardSnapshot {
+  generatedAt: string;
+  projects: (BoardProject | BoardProjectError)[];
+}
+
+interface PausedProject {
+  kind: "paused";
+  repo: RepoSlug;
+}
+
+interface FailedProject {
+  kind: "failed";
+  repo: RepoSlug;
+  error: string;
+}
+
+interface ProjectRead {
+  kind: "read";
+  project: RegisteredProject;
+  open: OpenIssues;
+  closed: ClosedIssue[];
+  pullRequests: Map<IssueNumber, BoardPullRequest>;
+  supertaskCounts: Map<IssueNumber, SubIssueCounts>;
+}
+
+const issueUrl = (ticket: Pick<Ticket, "repo" | "number">) =>
+  `https://github.com/${ticket.repo}/issues/${ticket.number}`;
+
+const isSummary = (ticket: Ticket) => ticket.title.startsWith(SUMMARY_TITLE_PREFIX);
+
+/**
+ * The board's data, assembled afresh through the read ports: every registered
+ * project, private ones included, with the loop's own queue order and verdicts
+ * from `selectionQueue`, its open issues and those closed in the last
+ * {@link DONE_WINDOW_DAYS} days. A project whose read fails comes back as its
+ * error rather than failing the rest. Summary issues are left out.
+ */
+export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
+  const now = ports.now();
+  const since = new Date(now.getTime() - DONE_WINDOW_DAYS * DAY);
+  const [registry, state] = await Promise.all([
+    ports.store.loadRegistry(),
+    ports.store.loadState(),
+  ]);
+
+  const reads = await Promise.all(
+    registry.map(async (project): Promise<ProjectRead | PausedProject | FailedProject> => {
+      if (project.paused) {
+        return { kind: "paused", repo: project.repo };
+      }
+      try {
+        return await readProject(ports, project, since);
+      } catch (error) {
+        return { kind: "failed", repo: project.repo, error: errorMessage(error) };
+      }
+    }),
+  );
+
+  const readable = reads.filter((read): read is ProjectRead => read.kind === "read");
+  const projectStates = new Map<RepoSlug, ProjectState>(state.projects);
+  const workedToday = new Set(
+    state.workedToday?.day === localDay(now) ? state.workedToday.tickets.map(ticketKey) : [],
+  );
+  const queue = selectionQueue({
+    registry: readable.map(({ project }) => project),
+    projectStates,
+    issues: new Map(readable.map(({ project, open }) => [project.repo, open])),
+    passingOver: { passesOver: (ticket) => workedToday.has(ticketKey(ticket)) },
+    // Which pull requests a run holds right now is the live invocation's, not
+    // anything stored, so the board cannot read it.
+    pullRequestsInProgress: new Set(),
+  });
+
+  return {
+    generatedAt: now.toISOString(),
+    projects: reads.map((read): BoardProject | BoardProjectError => {
+      if (read.kind === "paused") {
+        return { repo: read.repo, paused: true, truncated: false, issues: [] };
+      }
+      if (read.kind === "failed") {
+        return { repo: read.repo, paused: false, error: read.error };
+      }
+      const rank = queue.findIndex((entry) => entry.project.repo === read.project.repo);
+      const entry = queue[rank];
+      const eligible = entry?.eligible ?? [];
+      const board: BoardProject = {
+        repo: read.project.repo,
+        paused: false,
+        ...(entry !== undefined && { verdict: entry.outcome.verdict }),
+        ...(eligible.length > 0 && { queueRank: rank }),
+        truncated: read.open.truncated,
+        issues: issuesOf(read, eligible),
+      };
+      return board;
+    }),
+  };
+}
+
+async function readProject(
+  ports: BoardPorts,
+  project: RegisteredProject,
+  since: Date,
+): Promise<ProjectRead> {
+  const [open, closed, closing] = await Promise.all([
+    ports.tracker.listOpenIssues(project.repo),
+    ports.tracker.listRecentlyClosedIssues(project.repo, since),
+    ports.repoHost.listPullRequestsClosingIssues(project.repo),
+  ]);
+
+  const pullRequests = new Map<IssueNumber, BoardPullRequest>();
+  const openPullRequests = closing.filter(({ state }) => state === "open");
+  const shownPullRequests = await Promise.all(
+    openPullRequests.map(({ number }) =>
+      readPullRequest(
+        ports,
+        pullRequestUrl(`https://github.com/${project.repo}/pull/${number}`),
+      ),
+    ),
+  );
+  for (const [index, pullRequest] of openPullRequests.entries()) {
+    const shown = shownPullRequests[index] as BoardPullRequest;
+    for (const closes of pullRequest.closesIssues) {
+      if (closes.repo === project.repo && !pullRequests.has(closes.number)) {
+        pullRequests.set(closes.number, shown);
+      }
+    }
+  }
+
+  const supertaskCounts = new Map<IssueNumber, SubIssueCounts>();
+  await Promise.all(
+    [...open.issues, ...closed]
+      .filter(({ ticket }) => isSupertask(ticket))
+      .map(async ({ ticket }) => {
+        const subIssues = await ports.tracker.listSubIssues(ticket);
+        supertaskCounts.set(ticket.number, {
+          closed: subIssues.filter((sub) => sub.closed).length,
+          total: subIssues.length,
+        });
+      }),
+  );
+
+  return { kind: "read", project, open, closed, pullRequests, supertaskCounts };
+}
+
+async function readPullRequest(
+  ports: BoardPorts,
+  url: PullRequestUrl,
+): Promise<BoardPullRequest> {
+  try {
+    const [draft, head, labels] = await Promise.all([
+      ports.repoHost.isPullRequestDraft(url),
+      ports.repoHost.readPullRequestHead(url),
+      ports.repoHost.readPullRequestLabels(url),
+    ]);
+    const checks = await ports.repoHost.readChecksStatus(url, head);
+    return { url, draft, checks, needsRebase: labels.includes(NEEDS_REBASE) };
+  } catch (error) {
+    return { url, error: errorMessage(error) };
+  }
+}
+
+function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] {
+  const parentOf = (parent: IssueNumber | undefined): BoardParent | undefined => {
+    if (parent === undefined) {
+      return undefined;
+    }
+    const resolved = [...read.open.issues, ...read.closed].find(
+      ({ ticket }) => ticket.number === parent,
+    )?.ticket;
+    const counts = read.supertaskCounts.get(parent);
+    return {
+      number: parent,
+      ...(resolved !== undefined && { title: resolved.title }),
+      ...(counts ?? {}),
+    };
+  };
+
+  const base = (
+    ticket: Ticket,
+    labels: readonly string[],
+    parent: IssueNumber | undefined,
+  ) => {
+    const shownParent = parentOf(parent);
+    return {
+      number: ticket.number,
+      title: ticket.title,
+      url: issueUrl(ticket),
+      labels,
+      kind: ticketKind(ticket),
+      supertask: isSupertask(ticket),
+      ...(shownParent !== undefined && { parent: shownParent }),
+    };
+  };
+
+  const opened = read.open.issues
+    .filter(({ ticket }) => !isSummary(ticket))
+    .map(({ ticket, labels, parent, openBlockers }: OpenIssue): BoardIssue => {
+      const position = eligible.findIndex((candidate) => candidate.number === ticket.number);
+      const pullRequest = read.pullRequests.get(ticket.number);
+      return {
+        ...base(ticket, labels, parent),
+        state: "open",
+        openBlockers,
+        ...(pullRequest !== undefined && { pullRequest }),
+        ...(position >= 0 && { queuePosition: position }),
+      };
+    });
+
+  const done = read.closed
+    .filter(({ ticket }) => !isSummary(ticket))
+    .map(
+      ({ ticket, labels, parent, closedAt }): BoardIssue => ({
+        ...base(ticket, labels, parent),
+        state: "closed",
+        closedAt: closedAt.toISOString(),
+      }),
+    );
+
+  return [...opened, ...done];
+}

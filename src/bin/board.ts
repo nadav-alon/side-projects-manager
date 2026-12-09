@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+import type { AddressInfo } from "node:net";
+
+import { documentStore } from "../adapters/document-store.ts";
+import { ghIssueTracker } from "../adapters/gh-issue-tracker.ts";
+import { githubRepoHost } from "../adapters/github-repo-host.ts";
+import { systemClock } from "../adapters/system-clock.ts";
+import { boardServer } from "../board-server.ts";
+import { errorMessage } from "../error-message.ts";
+
+/** The loopback address the board binds to: reachable from this machine alone. */
+const HOST = "127.0.0.1";
+
+/** `BOARD_PORT` as a port number: 0 to 65535, whole; unset is 0, a free port. */
+function portFrom(text: string | undefined): number | undefined {
+  if (text === undefined || text === "") {
+    return 0;
+  }
+  const port = Number(text);
+  return Number.isInteger(port) && port >= 0 && port <= 65535 ? port : undefined;
+}
+
+/**
+ * Serves the board on localhost until stopped, and prints its URL. `BOARD_PORT`
+ * names the port; unset, the system picks a free one.
+ */
+function main(): void {
+  const port = portFrom(process.env.BOARD_PORT);
+  if (port === undefined) {
+    console.error(`board failed: BOARD_PORT must be a whole number from 0 to 65535, not "${process.env.BOARD_PORT}".`);
+    process.exitCode = 1;
+    return;
+  }
+  const server = boardServer({
+    store: documentStore(),
+    tracker: ghIssueTracker(),
+    repoHost: githubRepoHost(),
+    now: () => systemClock.now(),
+  });
+  server.on("error", (error) => {
+    console.error(`board failed: ${errorMessage(error)}`);
+    process.exitCode = 1;
+  });
+  server.listen(port, HOST, () => {
+    console.log(`Board: http://${HOST}:${(server.address() as AddressInfo).port}/`);
+  });
+}
+
+main();
