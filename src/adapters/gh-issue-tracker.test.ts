@@ -3410,13 +3410,22 @@ describe("ghIssueTracker.listRecentlyClosedIssues", () => {
     ]);
     const call = (await gh.calls())[0] ?? [];
     assert.equal(call[call.indexOf("--state") + 1], "closed");
-    assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-12-02T00:00:00.000Z");
+    assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-12-02T00:00:00.000Z sort:closed-desc");
   });
 
   it("refuses an issue that reports no close date", async (t) => {
     await recordingGh(
       t,
       `echo '${JSON.stringify([{ number: 3, title: "x", body: "", blockedBy: { nodes: [] }, parent: null, labels: [], closedAt: "nope" }])}'`,
+    );
+
+    await assert.rejects(ghIssueTracker().listRecentlyClosedIssues(PILOT, SINCE), /closedAt/);
+  });
+
+  it("refuses an issue with no closedAt at all", async (t) => {
+    await recordingGh(
+      t,
+      `echo '${JSON.stringify([{ number: 3, title: "x", body: "", blockedBy: { nodes: [] }, parent: null, labels: [] }])}'`,
     );
 
     await assert.rejects(ghIssueTracker().listRecentlyClosedIssues(PILOT, SINCE), /closedAt/);
