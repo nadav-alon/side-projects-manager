@@ -17,7 +17,9 @@ import type {
 import {
   NEEDS_REBASE,
   isSupertask,
+  localDay,
   pullRequestUrl,
+  ticketKey,
   ticketKind,
 } from "./ports/index.ts";
 import { errorMessage } from "./error-message.ts";
@@ -94,7 +96,12 @@ export interface BoardIssue {
 export interface BoardProject {
   repo: RepoSlug;
   paused: boolean;
-  /** Absent for a paused project, which the loop never considers. */
+  /**
+   * Absent for a paused project, which the loop never considers. Computed
+   * with the tickets worked today passed over, as the loop does, but not with
+   * the pull requests a run holds at this moment: a ticket a live run is
+   * working may show as selectable.
+   */
   verdict?: ProjectVerdict;
   /** Where the loop walks this project among the others, from 0; absent when it has no eligible ticket. */
   queueRank?: number;
@@ -170,11 +177,16 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
 
   const readable = reads.filter((read): read is ProjectRead => read.kind === "read");
   const projectStates = new Map<RepoSlug, ProjectState>(state.projects);
+  const workedToday = new Set(
+    state.workedToday?.day === localDay(now) ? state.workedToday.tickets.map(ticketKey) : [],
+  );
   const queue = selectionQueue({
     registry: readable.map(({ project }) => project),
     projectStates,
     issues: new Map(readable.map(({ project, open }) => [project.repo, open])),
-    passingOver: { passesOver: () => false },
+    passingOver: { passesOver: (ticket) => workedToday.has(ticketKey(ticket)) },
+    // Which pull requests a run holds right now is the live invocation's, not
+    // anything stored, so the board cannot read it.
     pullRequestsInProgress: new Set(),
   });
 

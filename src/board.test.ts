@@ -7,6 +7,7 @@ import {
   NEEDS_REBASE,
   branch,
   issueNumber,
+  localDay,
   repoSlug,
   type RepoSlug,
 } from "./ports/index.ts";
@@ -63,6 +64,18 @@ describe("boardSnapshot", () => {
       pilot?.issues.map(({ number, queuePosition }) => [number, queuePosition]),
       [[1, 0], [2, 1]],
     );
+  });
+
+  it("passes over the tickets worked today, as the loop does", async () => {
+    const { tracker, store, clock, ports } = world();
+    store.register(PILOT);
+    const ticket = tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "Done today" });
+    store.markWorkedOn(localDay(clock.now()), { repo: PILOT, number: ticket.number });
+
+    const pilot = await projectOf(ports, PILOT);
+
+    assert.equal(pilot.verdict, "already-worked-today");
+    assert.equal(pilot.queueRank, undefined);
   });
 
   it("lists open issues and those closed in the last 7 days, leaving out older ones and summaries", async () => {

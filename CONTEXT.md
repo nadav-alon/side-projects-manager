@@ -46,7 +46,9 @@ _Avoid_: backlog (one project's tickets only)
 **Board**:
 The read-only page `npm run board` serves on localhost: every registered project's **Selection
 queue** and its open and recently closed issues, read afresh on each load through the manager's
-read adapters. It never writes to GitHub or to the manager's documents.
+read adapters. It never writes to GitHub or to the manager's documents. Its verdicts pass over the
+tickets **Worked today**, but cannot see which pull requests a live run holds, so a ticket in one may
+still show as selectable.
 _Avoid_: dashboard
 
 **Dry queue**:
