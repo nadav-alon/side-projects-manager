@@ -101,6 +101,7 @@ describe("boardSnapshot", () => {
     );
     assert.equal(summary.number, 4);
     assert.ok(issues[1]?.closedAt);
+    assert.equal(issues[1]?.openBlockers, undefined);
     assert.equal(issues[0]?.url, "https://github.com/nadav-alon/pilot/issues/1");
   });
 

@@ -65,18 +65,21 @@ export type BoardPullRequest =
     }
   | { url: PullRequestUrl; error: string };
 
+/** How many of a supertask's sub-issues are closed, of how many. */
+export interface SubIssueCounts {
+  closed: number;
+  total: number;
+}
+
 /**
  * The supertask an issue belongs to. `title`, `closed` and `total` are absent
  * where the parent is in neither the project's open issues nor those closed in
  * the Done window — closed longer ago, or in another repo, which the tracker
  * does not report a parent of.
  */
-export interface BoardParent {
+export interface BoardParent extends Partial<SubIssueCounts> {
   number: IssueNumber;
   title?: string;
-  /** Sub-issues closed, of `total`. */
-  closed?: number;
-  total?: number;
 }
 
 /**
@@ -95,7 +98,9 @@ export interface BoardIssue {
   kind: TicketKind;
   supertask: boolean;
   parent?: BoardParent;
-  openBlockers: readonly IssueReference[];
+  /** Absent on a closed issue, whose blockers the board does not read — not the same as none. */
+  openBlockers?: readonly IssueReference[];
+  /** Absent on a closed issue, whose pull request the board does not read. */
   pullRequest?: BoardPullRequest;
   queuePosition?: number;
 }
@@ -147,7 +152,7 @@ interface ProjectRead {
   open: OpenIssues;
   closed: ClosedIssue[];
   pullRequests: Map<IssueNumber, BoardPullRequest>;
-  supertaskCounts: Map<IssueNumber, { closed: number; total: number }>;
+  supertaskCounts: Map<IssueNumber, SubIssueCounts>;
 }
 
 const issueUrl = (ticket: Pick<Ticket, "repo" | "number">) =>
@@ -253,7 +258,7 @@ async function readProject(
     }
   }
 
-  const supertaskCounts = new Map<IssueNumber, { closed: number; total: number }>();
+  const supertaskCounts = new Map<IssueNumber, SubIssueCounts>();
   await Promise.all(
     [...open.issues, ...closed]
       .filter(({ ticket }) => isSupertask(ticket))
@@ -302,21 +307,31 @@ function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] 
     };
   };
 
+  const base = (
+    ticket: Ticket,
+    labels: readonly string[],
+    parent: IssueNumber | undefined,
+  ) => {
+    const shownParent = parentOf(parent);
+    return {
+      number: ticket.number,
+      title: ticket.title,
+      url: issueUrl(ticket),
+      labels,
+      kind: ticketKind(ticket),
+      supertask: isSupertask(ticket),
+      ...(shownParent !== undefined && { parent: shownParent }),
+    };
+  };
+
   const opened = read.open.issues
     .filter(({ ticket }) => !isSummary(ticket))
     .map(({ ticket, labels, parent, openBlockers }: OpenIssue): BoardIssue => {
       const position = eligible.findIndex((candidate) => candidate.number === ticket.number);
       const pullRequest = read.pullRequests.get(ticket.number);
-      const shownParent = parentOf(parent);
       return {
-        number: ticket.number,
-        title: ticket.title,
-        url: issueUrl(ticket),
+        ...base(ticket, labels, parent),
         state: "open",
-        labels,
-        kind: ticketKind(ticket),
-        supertask: isSupertask(ticket),
-        ...(shownParent !== undefined && { parent: shownParent }),
         openBlockers,
         ...(pullRequest !== undefined && { pullRequest }),
         ...(position >= 0 && { queuePosition: position }),
@@ -325,21 +340,13 @@ function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] 
 
   const done = read.closed
     .filter(({ ticket }) => !isSummary(ticket))
-    .map(({ ticket, labels, parent, closedAt }): BoardIssue => {
-      const shownParent = parentOf(parent);
-      return {
-        number: ticket.number,
-        title: ticket.title,
-        url: issueUrl(ticket),
+    .map(
+      ({ ticket, labels, parent, closedAt }): BoardIssue => ({
+        ...base(ticket, labels, parent),
         state: "closed",
         closedAt: closedAt.toISOString(),
-        labels,
-        kind: ticketKind(ticket),
-        supertask: isSupertask(ticket),
-        ...(shownParent !== undefined && { parent: shownParent }),
-        openBlockers: [],
-      };
-    });
+      }),
+    );
 
   return [...opened, ...done];
 }
