@@ -1904,6 +1904,132 @@ describe("ghIssueTracker.listOpenIssues — blockers", () => {
     assert.deepEqual(issues[0]?.openBlockerNumbers, [55, 52]);
   });
 
+  describe("a closed release ticket as a blocker", () => {
+    const blockedByRelease = (title: string) =>
+      listing([
+        {
+          number: 478,
+          title: "Bump the pin",
+          blockedBy: {
+            nodes: [{ ...linkedIssue("nadav-alon/pilot", 580, "CLOSED"), title }],
+            totalCount: 1,
+          },
+        },
+      ]);
+
+    /** `gh`, answering the issue listing and a tag lookup that finds the tag or not. */
+    const ghWith = (list: string, tagExists: boolean) =>
+      `case "$1" in api) ${
+        tagExists ? "echo v0.32.1" : "echo 'gh: Not Found (HTTP 404)' >&2; exit 1"
+      } ;; *) ${list} ;; esac`;
+
+    it("still blocks while the tag it names does not exist", async (t) => {
+      const gh = await recordingGh(t, ghWith(blockedByRelease("Release v0.32.1"), false));
+
+      const { issues } = await ghIssueTracker().listOpenIssues(PILOT);
+
+      assert.equal(issues[0]?.ticket.openBlockers, 1);
+      assert.deepEqual(issues[0]?.openBlockers, [{ repo: "nadav-alon/pilot", number: 580 }]);
+      assert.ok(callWith(await gh.calls(), "api", "repos/nadav-alon/pilot/git/ref/tags/v0.32.1"));
+    });
+
+    it("stops blocking once the tag exists", async (t) => {
+      await recordingGh(t, ghWith(blockedByRelease("Release v0.32.1"), true));
+
+      const { issues } = await ghIssueTracker().listOpenIssues(PILOT);
+
+      assert.equal(issues[0]?.ticket.openBlockers, undefined);
+    });
+
+    it("leaves a closed blocker that is not a release ticket alone", async (t) => {
+      await recordingGh(t, ghWith(blockedByRelease("Add the thing"), false));
+
+      const { issues } = await ghIssueTracker().listOpenIssues(PILOT);
+
+      assert.equal(issues[0]?.ticket.openBlockers, undefined);
+    });
+
+    it("keeps blocking when the tag lookup fails for another reason", async (t) => {
+      await recordingGh(
+        t,
+        `case "$1" in api) echo 'gh: rate limit (HTTP 403)' >&2; exit 1 ;; *) ${blockedByRelease("Release v0.32.1")} ;; esac`,
+      );
+
+      const { issues } = await ghIssueTracker().listOpenIssues(PILOT);
+
+      assert.equal(issues[0]?.ticket.openBlockers, 1);
+    });
+
+    it("reads a lowercase title as a release ticket", async (t) => {
+      await recordingGh(t, ghWith(blockedByRelease("release v0.32.1"), false));
+
+      const { issues } = await ghIssueTracker().listOpenIssues(PILOT);
+
+      assert.equal(issues[0]?.ticket.openBlockers, 1);
+    });
+
+    it("looks the tag up on the blocker's repo, not the blocked ticket's", async (t) => {
+      const gh = await recordingGh(
+        t,
+        ghWith(
+          listing([
+            {
+              number: 478,
+              title: "Bump the pin",
+              blockedBy: {
+                nodes: [
+                  { ...linkedIssue("nadav-alon/other", 9, "CLOSED"), title: "Release v1.0.0" },
+                ],
+                totalCount: 1,
+              },
+            },
+          ]),
+          true,
+        ),
+      );
+
+      await ghIssueTracker().listOpenIssues(PILOT);
+
+      assert.ok(callWith(await gh.calls(), "api", "repos/nadav-alon/other/git/ref/tags/v1.0.0"));
+    });
+
+    it("reads a blocker payload without a title as not a release ticket", async (t) => {
+      const { title: _title, ...untitled } = linkedIssue("nadav-alon/pilot", 580, "CLOSED");
+      await recordingGh(
+        t,
+        listing([
+          { number: 478, title: "Bump", blockedBy: { nodes: [untitled], totalCount: 1 } },
+        ]),
+      );
+
+      const { issues } = await ghIssueTracker().listOpenIssues(PILOT);
+
+      assert.equal(issues[0]?.ticket.openBlockers, undefined);
+    });
+
+    it("looks a shared release blocker up once per listing", async (t) => {
+      const blocker = {
+        nodes: [{ ...linkedIssue("nadav-alon/pilot", 580, "CLOSED"), title: "Release v0.32.1" }],
+        totalCount: 1,
+      };
+      const gh = await recordingGh(
+        t,
+        ghWith(
+          listing([
+            { number: 1, title: "A", blockedBy: blocker },
+            { number: 2, title: "B", blockedBy: blocker },
+          ]),
+          true,
+        ),
+      );
+
+      await ghIssueTracker().listOpenIssues(PILOT);
+
+      const lookups = (await gh.calls()).filter((call) => call.includes("api"));
+      assert.equal(lookups.length, 1);
+    });
+  });
+
   it("reports the names of every label an issue carries", async (t) => {
     await recordingGh(t, listing([issue(7, ["needs-triage", "enhancement"])]));
 
