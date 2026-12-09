@@ -585,7 +585,8 @@ _Avoid_: parent ticket, container ticket, epic, spec ticket, broken-out ticket
 A ticket the tracker marks as blocked by one or more tickets that are still open: its work builds on
 work not yet done. Still carries ready-for-agent, but is not selected while any blocker is open —
 the tracker reports the open count, and selection is what reads it. Selectable again once every
-blocker has closed. Its ticket priority carries into each blocker still open.
+blocker has closed. A closed blocker titled `Release vX.Y.Z` counts as open until that tag exists
+on its repo, since what it blocks pins the tag. Its ticket priority carries into each blocker still open.
 _Avoid_: dependent ticket, waiting ticket, stacked ticket
 
 **Implementation ticket**:

@@ -38,3 +38,12 @@ export function isOlderTag(tag: ReleaseTag, latest: ReleaseTag): boolean {
   }
   return false;
 }
+
+/**
+ * The tag a release ticket's title names — `Release v0.32.1` — or
+ * `undefined` for a title that is not one.
+ */
+export function releaseTagOfTitle(title: string): ReleaseTag | undefined {
+  const tag = /^release\s+(\S+)$/i.exec(title.trim())?.[1];
+  return tag !== undefined && isReleaseTag(tag) ? tag : undefined;
+}

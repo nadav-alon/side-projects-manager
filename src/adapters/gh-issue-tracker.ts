@@ -66,6 +66,7 @@ import {
   grantConsentAt,
 } from "../ports/index.ts";
 import type { SummaryTracker } from "../summary.ts";
+import { releaseTagOfTitle } from "../ports/release-tag.ts";
 import { errorMessage } from "../error-message.ts";
 import { expectField } from "./expect-field.ts";
 import { MANAGER_HOME } from "./manager-home.ts";
@@ -129,10 +130,12 @@ export function ghIssueTracker(
 
       const listed = parseIssues(stdout, repo);
       const truncated = listed.length > OPEN_ISSUE_READ_LIMIT;
-      const issues = listed.slice(0, OPEN_ISSUE_READ_LIMIT).map(
-        ({ body, blockedBy, parent, labels, ...issue }) => {
-          const stillBlocking = blockedBy.filter(
-            (blocker) => blocker.state === "OPEN",
+      const issues = await Promise.all(listed.slice(0, OPEN_ISSUE_READ_LIMIT).map(
+        async ({ body, blockedBy, parent, labels, ...issue }) => {
+          const stillBlocking = await asyncFilter(
+            blockedBy,
+            async (blocker) =>
+              blocker.state === "OPEN" || (await awaitsReleaseTag(blocker)),
           );
           const openBlockers = stillBlocking.length;
           const namedBlockers = stillBlocking.map((blocker) => ({
@@ -154,7 +157,7 @@ export function ghIssueTracker(
               isInRepo(parent.url, repo) && { parent: parent.number }),
           };
         },
-      );
+      ));
       return { issues, truncated };
     },
 
@@ -1171,6 +1174,39 @@ function repoOfUrl(url: string): RepoSlug {
   return repo;
 }
 
+/** The members of `items` for which `keep` answers true, in order. */
+async function asyncFilter<T>(
+  items: readonly T[],
+  keep: (item: T) => Promise<boolean>,
+): Promise<T[]> {
+  const kept = await Promise.all(items.map(keep));
+  return items.filter((_, index) => kept[index]);
+}
+
+/**
+ * Whether a closed blocker is a release ticket whose tag is not yet pushed to
+ * its repo: the release's work is done but nothing can pin it, so what it
+ * blocks must keep waiting. Rejects on any lookup failure but a missing tag.
+ */
+async function awaitsReleaseTag(blocker: RawBlocker): Promise<boolean> {
+  const tag = releaseTagOfTitle(blocker.title);
+  if (tag === undefined) {
+    return false;
+  }
+  try {
+    await execFileAsync("gh", [
+      "api",
+      `repos/${repoOfUrl(blocker.url)}/git/ref/tags/${tag}`,
+    ]);
+    return false;
+  } catch (error) {
+    if (/HTTP 404/i.test(String((error as { stderr?: unknown }).stderr ?? ""))) {
+      return true;
+    }
+    throw error;
+  }
+}
+
 /**
  * The issues in `stdout` — `gh issue list --json number,title,body`'s answer
  * — whose body `isDiscoveredWhileWorking` for `ticket`, as the number and
@@ -1494,6 +1530,7 @@ interface RawLinkedIssue {
 /** One issue blocking another, as `blockedBy.nodes` reports it. */
 interface RawBlocker extends RawLinkedIssue {
   state: string;
+  title: string;
 }
 
 /**
@@ -1594,10 +1631,11 @@ function parseBlockedBy(value: unknown, at: string): RawBlocker[] {
     if (typeof node !== "object" || node === null) {
       throw new Error(`${at}: "blockedBy.nodes" must hold objects.`);
     }
-    const { number, state, url } = node as Record<string, unknown>;
+    const { number, state, title, url } = node as Record<string, unknown>;
     return {
       number: expectIssueNumber(number, "blockedBy.nodes.number", at),
       state: expectField(state, "string", "blockedBy.nodes.state", at),
+      title: expectField(title, "string", "blockedBy.nodes.title", at),
       url: expectField(url, "string", "blockedBy.nodes.url", at),
     };
   });
