@@ -121,6 +121,24 @@ describe("boardSnapshot", () => {
     assert.equal(issues.find(({ number }) => number === 1)?.supertask, true);
   });
 
+  it("names a parent supertask closed within the Done window", async () => {
+    const { tracker, store, ports } = world();
+    store.register(PILOT);
+    const supertask = tracker.addSupertask(PILOT, { number: issueNumber(1), title: "Epic" });
+    const child = tracker.addEligibleTicket(PILOT, { number: issueNumber(2), title: "Child", parent: supertask.number });
+    tracker.closeOutOfBand(child);
+    tracker.closeOutOfBand(supertask);
+
+    const { issues } = await projectOf(ports, PILOT);
+
+    assert.deepEqual(issues.find(({ number }) => number === 2)?.parent, {
+      number: 1,
+      title: "Epic",
+      closed: 1,
+      total: 1,
+    });
+  });
+
   it("shows the state of the open pull request an issue is linked to", async () => {
     const { tracker, repoHost, store, ports } = world();
     store.register(PILOT);

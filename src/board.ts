@@ -60,8 +60,9 @@ export interface BoardPullRequest {
 
 /**
  * The supertask an issue belongs to. `title`, `closed` and `total` are absent
- * where the parent is not among the project's open issues — closed, or not
- * read.
+ * where the parent is in neither the project's open issues nor those closed in
+ * the Done window — closed longer ago, or in another repo, which the tracker
+ * does not report a parent of.
  */
 export interface BoardParent {
   number: IssueNumber;
@@ -253,7 +254,7 @@ async function readProject(
 
   const supertaskCounts = new Map<IssueNumber, { closed: number; total: number }>();
   await Promise.all(
-    open.issues
+    [...open.issues, ...closed]
       .filter(({ ticket }) => isSupertask(ticket))
       .map(async ({ ticket }) => {
         const subIssues = await ports.tracker.listSubIssues(ticket);
@@ -272,7 +273,9 @@ function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] 
     if (parent === undefined) {
       return undefined;
     }
-    const resolved = read.open.issues.find(({ ticket }) => ticket.number === parent)?.ticket;
+    const resolved = [...read.open.issues, ...read.closed].find(
+      ({ ticket }) => ticket.number === parent,
+    )?.ticket;
     const counts = read.supertaskCounts.get(parent);
     return {
       number: parent,
