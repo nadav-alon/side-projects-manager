@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import type {
   ApplyReviewTicket,
   BumpTicketText,
+  ClosedIssue,
   DiscoveredTicketRequest,
   DiscoveredTicketSummary,
   HandBackOutcome,
@@ -80,6 +81,9 @@ const execFileAsync = promisify(execFile);
  * cap on eligible tickets alone would need to be.
  */
 const OPEN_ISSUE_READ_LIMIT = 300;
+
+/** How many of a project's recently closed issues one read keeps, newest first. */
+const CLOSED_ISSUE_READ_LIMIT = 200;
 
 /** How many issues of one UI review kind, open and closed, a read lists at most. */
 const UI_REVIEW_TICKET_READ_LIMIT = 300;
@@ -163,6 +167,40 @@ export function ghIssueTracker(
         ),
       );
       return { issues, truncated };
+    },
+
+    async listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<ClosedIssue[]> {
+      const { stdout } = await execFileAsync("gh", [
+        "issue",
+        "list",
+        "--repo",
+        repo,
+        "--state",
+        "closed",
+        "--search",
+        `closed:>=${since.toISOString()}`,
+        "--limit",
+        String(CLOSED_ISSUE_READ_LIMIT),
+        "--json",
+        "number,title,body,blockedBy,parent,labels,closedAt",
+      ]);
+      const closedAts = (JSON.parse(stdout) as { closedAt?: unknown }[]).map(
+        ({ closedAt }, index) => {
+          const at = `gh issue list --repo ${repo}: issue ${index + 1}`;
+          const text = expectField(closedAt, "string", "closedAt", at);
+          const instant = new Date(text);
+          if (Number.isNaN(instant.getTime())) {
+            throw new Error(`${at}: "closedAt" is not a date: ${JSON.stringify(text)}`);
+          }
+          return instant;
+        },
+      );
+      return parseIssues(stdout, repo).map(({ body, blockedBy: _blockedBy, parent, labels, ...issue }, index) => ({
+        ticket: { repo, ...issue, ...labelDerivedTicketFields(body, labels) },
+        labels,
+        closedAt: closedAts[index] as Date,
+        ...(parent !== null && isInRepo(parent.url, repo) && { parent: parent.number }),
+      }));
     },
 
     async closeReviewTicket(

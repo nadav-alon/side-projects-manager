@@ -11,6 +11,7 @@ import type {
   LabelAction,
   LabelTimelineEvent,
   OpenIssue,
+  ClosedIssue,
   OpenIssues,
   PullRequestUrl,
   RebaseTicket,
@@ -541,6 +542,27 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       issues,
       truncated: this.#truncated.has(repo),
     };
+  }
+
+  /**
+   * Every entry in `repo` closed at or after `since`, newest first. One
+   * closed without an instant reads as closed at the epoch, so it never
+   * counts as recent.
+   */
+  async listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<ClosedIssue[]> {
+    return (this.#issues.get(repo) ?? [])
+      .flatMap((entry) => {
+        const closedAt = entry.closedAt ?? new Date(0);
+        return entry.closed === true && closedAt >= since
+          ? [{
+              ticket: this.#ticketOf(entry),
+              labels: [...entry.labels],
+              closedAt,
+              ...(entry.issue.parent !== undefined && { parent: entry.issue.parent }),
+            }]
+          : [];
+      })
+      .sort((a, b) => b.closedAt.getTime() - a.closedAt.getTime());
   }
 
   /**

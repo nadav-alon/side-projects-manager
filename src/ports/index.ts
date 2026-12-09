@@ -126,6 +126,7 @@ export type {
   LabelTimelineEvent,
   ModelLabel,
   OpenIssue,
+  ClosedIssue,
   OpenIssues,
   PullRequestBinding,
   PullRequestTicket,
