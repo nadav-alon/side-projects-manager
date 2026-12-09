@@ -7,6 +7,7 @@ import type {
   OpenIssue,
   OpenIssues,
   ProjectState,
+  PullRequestUrl,
   RegisteredProject,
   RepoHost,
   RepoSlug,
@@ -50,13 +51,19 @@ export interface BoardPorts {
   now(): Date;
 }
 
-/** The pull request an issue's work sits in, as the board's card shows it. */
-export interface BoardPullRequest {
-  url: string;
-  draft: boolean;
-  checks: ChecksStatus;
-  needsRebase: boolean;
-}
+/**
+ * The pull request an issue's work sits in, as the board's card shows it — or,
+ * where reading its state failed, just its url and why, so one failed read
+ * costs that card its state rather than the project its issues.
+ */
+export type BoardPullRequest =
+  | {
+      url: PullRequestUrl;
+      draft: boolean;
+      checks: ChecksStatus;
+      needsRebase: boolean;
+    }
+  | { url: PullRequestUrl; error: string };
 
 /**
  * The supertask an issue belongs to. `title`, `closed` and `total` are absent
@@ -228,23 +235,17 @@ async function readProject(
   ]);
 
   const pullRequests = new Map<IssueNumber, BoardPullRequest>();
-  for (const pullRequest of closing) {
-    if (pullRequest.state !== "open") {
-      continue;
-    }
-    const url = pullRequestUrl(`https://github.com/${project.repo}/pull/${pullRequest.number}`);
-    const [draft, head, labels] = await Promise.all([
-      ports.repoHost.isPullRequestDraft(url),
-      ports.repoHost.readPullRequestHead(url),
-      ports.repoHost.readPullRequestLabels(url),
-    ]);
-    const checks = await ports.repoHost.readChecksStatus(url, head);
-    const shown: BoardPullRequest = {
-      url,
-      draft,
-      checks,
-      needsRebase: labels.includes(NEEDS_REBASE),
-    };
+  const openPullRequests = closing.filter(({ state }) => state === "open");
+  const shownPullRequests = await Promise.all(
+    openPullRequests.map(({ number }) =>
+      readPullRequest(
+        ports,
+        pullRequestUrl(`https://github.com/${project.repo}/pull/${number}`),
+      ),
+    ),
+  );
+  for (const [index, pullRequest] of openPullRequests.entries()) {
+    const shown = shownPullRequests[index] as BoardPullRequest;
     for (const closes of pullRequest.closesIssues) {
       if (closes.repo === project.repo && !pullRequests.has(closes.number)) {
         pullRequests.set(closes.number, shown);
@@ -266,6 +267,23 @@ async function readProject(
   );
 
   return { kind: "read", project, open, closed, pullRequests, supertaskCounts };
+}
+
+async function readPullRequest(
+  ports: BoardPorts,
+  url: PullRequestUrl,
+): Promise<BoardPullRequest> {
+  try {
+    const [draft, head, labels] = await Promise.all([
+      ports.repoHost.isPullRequestDraft(url),
+      ports.repoHost.readPullRequestHead(url),
+      ports.repoHost.readPullRequestLabels(url),
+    ]);
+    const checks = await ports.repoHost.readChecksStatus(url, head);
+    return { url, draft, checks, needsRebase: labels.includes(NEEDS_REBASE) };
+  } catch (error) {
+    return { url, error: errorMessage(error) };
+  }
 }
 
 function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] {

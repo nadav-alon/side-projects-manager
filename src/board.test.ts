@@ -8,6 +8,8 @@ import {
   branch,
   issueNumber,
   localDay,
+  priority,
+  pullRequestUrl,
   repoSlug,
   type RepoSlug,
 } from "./ports/index.ts";
@@ -48,7 +50,7 @@ describe("boardSnapshot", () => {
   it("gives the loop's queue order and verdicts, and each ticket's place in its project", async () => {
     const { tracker, store, ports } = world();
     store.register(PILOT);
-    store.register(SECRET, { priority: 1 as never });
+    store.register(SECRET, { priority: priority(1) });
     tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "First" });
     tracker.addEligibleTicket(PILOT, { number: issueNumber(2), title: "Second" });
     tracker.addEligibleTicket(SECRET, { number: issueNumber(1), title: "Prior" });
@@ -158,7 +160,7 @@ describe("boardSnapshot", () => {
         closesIssues: [{ repo: PILOT, number: issueNumber(6) }],
       },
     ]);
-    const url = "https://github.com/nadav-alon/pilot/pull/40" as never;
+    const url = pullRequestUrl("https://github.com/nadav-alon/pilot/pull/40");
     repoHost.setPullRequestDraft(url, true);
     repoHost.checksStatus = () => "red";
     await repoHost.labelPullRequest(url, NEEDS_REBASE);
@@ -174,13 +176,37 @@ describe("boardSnapshot", () => {
     assert.equal(issues.find(({ number }) => number === 6)?.pullRequest, undefined);
   });
 
+  it("shows a pull request whose read fails as its error, keeping the project's issues", async () => {
+    const { tracker, repoHost, store, ports } = world();
+    store.register(PILOT);
+    const ticket = tracker.addEligibleTicket(PILOT, { number: issueNumber(5), title: "In a PR" });
+    repoHost.setPullRequestsClosingIssues(PILOT, [
+      {
+        number: issueNumber(40),
+        state: "open",
+        branch: branch("issue-5-in-a-pr"),
+        closesIssues: [{ repo: PILOT, number: ticket.number }],
+      },
+    ]);
+    repoHost.checksStatus = () => {
+      throw new Error("gh: HTTP 502");
+    };
+
+    const { issues } = await projectOf(ports, PILOT);
+
+    assert.deepEqual(issues.find(({ number }) => number === 5)?.pullRequest, {
+      url: pullRequestUrl("https://github.com/nadav-alon/pilot/pull/40"),
+      error: "gh: HTTP 502",
+    });
+  });
+
   it("tells the loop's machine tickets from implementations, with the parent each serves", async () => {
     const { tracker, store, ports } = world();
     store.register(PILOT);
     const impl = tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "Work" });
     const review = await tracker.createReviewTicket(
       impl,
-      "https://github.com/nadav-alon/pilot/pull/9" as never,
+      pullRequestUrl("https://github.com/nadav-alon/pilot/pull/9"),
     );
 
     const { issues } = await projectOf(ports, PILOT);
