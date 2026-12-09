@@ -71,8 +71,13 @@ export interface ProjectWaiting {
    */
   issuesByLabel: Record<WaitingTriageLabel, Ticket[]>;
   /**
+   * The open issues carrying none of the labels `issuesByLabel` groups by,
+   * newest first: nobody has triaged them.
+   */
+  unlabelled: Ticket[];
+  /**
    * Whether the project has more open issues than the tracker reads, so
-   * `issuesByLabel` and `blockedTickets` hold only the newest of them.
+   * `issuesByLabel`, `unlabelled` and `blockedTickets` hold only the newest of them.
    */
   truncated: boolean;
   /** The `ready-for-agent` tickets with an open blocker, newest first. */
@@ -123,8 +128,11 @@ export async function gatherProject(ports: WaitingListPorts, repo: RepoSlug): Pr
         .map((issue) => issue.ticket),
     ]),
   ) as Record<WaitingTriageLabel, Ticket[]>;
+  const unlabelled = issues
+    .filter((issue) => !WAITING_TRIAGE_LABELS.some((label) => carriesLabel(issue.labels, label)))
+    .map((issue) => issue.ticket);
   const blockedTickets = issues
     .filter((issue) => issue.eligible && issue.openBlockers.length > 0)
     .map((issue) => ({ ticket: issue.ticket, blockers: issue.openBlockers }));
-  return { repo, pullRequests, issuesByLabel, truncated, blockedTickets };
+  return { repo, pullRequests, issuesByLabel, unlabelled, truncated, blockedTickets };
 }
