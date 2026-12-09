@@ -16,6 +16,7 @@ import {
   NEEDS_TRIAGE_LABEL,
   READY_FOR_AGENT_LABEL,
   READY_FOR_HUMAN_LABEL,
+  sameRepo,
 } from "./ports/index.ts";
 
 /**
@@ -82,6 +83,21 @@ export interface ProjectWaiting {
   truncated: boolean;
   /** The `ready-for-agent` tickets with an open blocker, newest first. */
   blockedTickets: BlockedTicket[];
+  /**
+   * The open issues of this repo that block another open issue here without
+   * carrying `ready-for-agent`, newest first, each with its labels and its own
+   * open blockers: the links `blockedTickets` cannot show, so a chain can be
+   * followed to its free link.
+   */
+  unreadyBlockers: UnreadyBlocker[];
+}
+
+/** An open blocker that is not `ready-for-agent`, with what holds it back. */
+export interface UnreadyBlocker {
+  ticket: Ticket;
+  labels: readonly string[];
+  /** Each still-open blocker of it, by repo and number, whichever repo it lives in. */
+  blockers: readonly IssueReference[];
 }
 
 /**
@@ -134,5 +150,13 @@ export async function gatherProject(ports: WaitingListPorts, repo: RepoSlug): Pr
   const blockedTickets = issues
     .filter((issue) => issue.eligible && issue.openBlockers.length > 0)
     .map((issue) => ({ ticket: issue.ticket, blockers: issue.openBlockers }));
-  return { repo, pullRequests, issuesByLabel, unlabelled, truncated, blockedTickets };
+  const named = new Set(
+    issues.flatMap((issue) =>
+      issue.openBlockers.filter((blocker) => sameRepo(blocker.repo, repo)).map((blocker) => blocker.number),
+    ),
+  );
+  const unreadyBlockers = issues
+    .filter((issue) => !issue.eligible && named.has(issue.ticket.number))
+    .map((issue) => ({ ticket: issue.ticket, labels: issue.labels, blockers: issue.openBlockers }));
+  return { repo, pullRequests, issuesByLabel, unlabelled, truncated, blockedTickets, unreadyBlockers };
 }

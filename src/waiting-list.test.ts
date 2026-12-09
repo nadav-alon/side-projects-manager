@@ -104,6 +104,35 @@ describe("gatherWaitingList", () => {
     );
   });
 
+  it("lists an open blocker that is not ready-for-agent with its labels and its own blockers", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const root = tracker.addIneligibleTicket(PILOT, { number: issueNumber(1), title: "Root" });
+    const grilling = tracker.addIneligibleTicket(PILOT, {
+      number: issueNumber(2),
+      title: "Grilling",
+      openBlockerNumbers: [root.number],
+    });
+    tracker.removeLabel(grilling, "ready-for-human");
+    tracker.addLabel(grilling, "needs-grilling");
+    tracker.addEligibleTicket(PILOT, {
+      number: issueNumber(3),
+      title: "Blocked",
+      openBlockerNumbers: [grilling.number],
+    });
+    tracker.addIneligibleTicket(PILOT, { number: issueNumber(4), title: "Unrelated" });
+
+    const [waiting] = await gatherWaitingList({ tracker, repoHost }, [PILOT]);
+
+    assert.deepEqual(
+      waiting?.unreadyBlockers.map(({ ticket, labels, blockers }) => ({ number: ticket.number, labels, blockers })),
+      [
+        { number: root.number, labels: ["ready-for-human"], blockers: [] },
+        { number: grilling.number, labels: ["needs-grilling"], blockers: [{ repo: PILOT, number: root.number }] },
+      ],
+    );
+  });
+
   it("says when a project's open issues were read only in part", async () => {
     const tracker = new FakeIssueTracker();
     const repoHost = new FakeRepoHost();
