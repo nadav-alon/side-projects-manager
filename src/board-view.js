@@ -38,3 +38,55 @@ export function columnOf(issue) {
   }
   return undefined;
 }
+
+const valueOf = (issue, prefix) =>
+  issue.labels
+    .find((label) => label.toLowerCase().startsWith(prefix))
+    ?.slice(prefix.length);
+
+/**
+ * The cards of every project's board, by column. A card carries the Queue
+ * tab's fields — title, repo#number, priority, size, blockers, pull request,
+ * model, turboable — plus `parent`, the chip of the supertask it belongs to,
+ * and `machineTickets`, the kinds of open machine tickets that serve it.
+ * A blocked card has `blocked` set and its `blockers` listed, repo included.
+ */
+export function boardCards(snapshot) {
+  const cards = [];
+  for (const project of snapshot.projects) {
+    if (!("issues" in project)) {
+      continue;
+    }
+    const machine = project.issues.filter(
+      (issue) => issue.state === "open" && issue.kind !== "implementation",
+    );
+    for (const issue of project.issues) {
+      const column = columnOf(issue);
+      if (column === undefined) {
+        continue;
+      }
+      const blockers = (issue.openBlockers ?? []).map(
+        ({ repo, number }) => (repo === project.repo ? `#${number}` : `${repo}#${number}`),
+      );
+      cards.push({
+        repo: project.repo,
+        number: issue.number,
+        title: issue.title,
+        url: issue.url,
+        column,
+        priority: valueOf(issue, "priority:"),
+        size: valueOf(issue, "size:"),
+        model: valueOf(issue, "model:"),
+        turboable: hasLabel(issue, "turboable"),
+        blocked: blockers.length > 0,
+        blockers,
+        ...(issue.pullRequest !== undefined && { pullRequest: issue.pullRequest }),
+        ...(issue.parent !== undefined && { parent: issue.parent }),
+        machineTickets: machine
+          .filter((ticket) => ticket.parent?.number === issue.number)
+          .map((ticket) => ticket.kind),
+      });
+    }
+  }
+  return cards;
+}
