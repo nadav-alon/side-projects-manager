@@ -64,9 +64,9 @@ import {
   sizeLabelOf,
   specReviewTitle,
   grantConsentAt,
+  releaseTagOfTitle,
 } from "../ports/index.ts";
 import type { SummaryTracker } from "../summary.ts";
-import { releaseTagOfTitle } from "../ports/release-tag.ts";
 import { errorMessage } from "../error-message.ts";
 import { expectField } from "./expect-field.ts";
 import { MANAGER_HOME } from "./manager-home.ts";
@@ -130,34 +130,38 @@ export function ghIssueTracker(
 
       const listed = parseIssues(stdout, repo);
       const truncated = listed.length > OPEN_ISSUE_READ_LIMIT;
-      const issues = await Promise.all(listed.slice(0, OPEN_ISSUE_READ_LIMIT).map(
-        async ({ body, blockedBy, parent, labels, ...issue }) => {
-          const stillBlocking = await asyncFilter(
-            blockedBy,
-            async (blocker) =>
-              blocker.state === "OPEN" || (await awaitsReleaseTag(blocker)),
-          );
-          const openBlockers = stillBlocking.length;
-          const namedBlockers = stillBlocking.map((blocker) => ({
-            repo: repoOfUrl(blocker.url),
-            number: blocker.number,
-          }));
-          return {
-            ticket: {
-              repo,
-              ...issue,
-              ...labelDerivedTicketFields(body, labels),
-              ...(openBlockers > 0 && { openBlockers }),
-            },
-            eligible: carriesReadyForAgent(labels),
-            labels,
-            openBlockers: namedBlockers,
-            openBlockerNumbers: openBlockerNumbersIn(repo, namedBlockers),
-            ...(parent !== null &&
-              isInRepo(parent.url, repo) && { parent: parent.number }),
-          };
-        },
-      ));
+      const tagLookups = new Map<string, Promise<boolean>>();
+      const issues = await Promise.all(
+        listed.slice(0, OPEN_ISSUE_READ_LIMIT).map(
+          async ({ body, blockedBy, parent, labels, ...issue }) => {
+            const stillBlocking = await asyncFilter(
+              blockedBy,
+              async (blocker) =>
+                blocker.state === "OPEN" ||
+                (await awaitsReleaseTag(blocker, tagLookups)),
+            );
+            const openBlockers = stillBlocking.length;
+            const namedBlockers = stillBlocking.map((blocker) => ({
+              repo: repoOfUrl(blocker.url),
+              number: blocker.number,
+            }));
+            return {
+              ticket: {
+                repo,
+                ...issue,
+                ...labelDerivedTicketFields(body, labels),
+                ...(openBlockers > 0 && { openBlockers }),
+              },
+              eligible: carriesReadyForAgent(labels),
+              labels,
+              openBlockers: namedBlockers,
+              openBlockerNumbers: openBlockerNumbersIn(repo, namedBlockers),
+              ...(parent !== null &&
+                isInRepo(parent.url, repo) && { parent: parent.number }),
+            };
+          },
+        ),
+      );
       return { issues, truncated };
     },
 
@@ -1186,25 +1190,30 @@ async function asyncFilter<T>(
 /**
  * Whether a closed blocker is a release ticket whose tag is not yet pushed to
  * its repo: the release's work is done but nothing can pin it, so what it
- * blocks must keep waiting. Rejects on any lookup failure but a missing tag.
+ * blocks must keep waiting. A lookup that fails for any reason — a missing
+ * tag, a rate limit, a 5xx, a socket — reads as waiting, so a failure holds
+ * back what the release blocks and nothing else. One lookup per repo and tag,
+ * shared through `lookups`.
  */
-async function awaitsReleaseTag(blocker: RawBlocker): Promise<boolean> {
-  const tag = releaseTagOfTitle(blocker.title);
+function awaitsReleaseTag(
+  blocker: RawBlocker,
+  lookups: Map<string, Promise<boolean>>,
+): Promise<boolean> {
+  const tag =
+    blocker.title === undefined ? undefined : releaseTagOfTitle(blocker.title);
   if (tag === undefined) {
-    return false;
+    return Promise.resolve(false);
   }
-  try {
-    await execFileAsync("gh", [
-      "api",
-      `repos/${repoOfUrl(blocker.url)}/git/ref/tags/${tag}`,
-    ]);
-    return false;
-  } catch (error) {
-    if (/HTTP 404/i.test(String((error as { stderr?: unknown }).stderr ?? ""))) {
-      return true;
-    }
-    throw error;
+  const path = `repos/${repoOfUrl(blocker.url)}/git/ref/tags/${tag}`;
+  let lookup = lookups.get(path);
+  if (lookup === undefined) {
+    lookup = execFileAsync("gh", ["api", path]).then(
+      () => false,
+      () => true,
+    );
+    lookups.set(path, lookup);
   }
+  return lookup;
 }
 
 /**
@@ -1530,7 +1539,8 @@ interface RawLinkedIssue {
 /** One issue blocking another, as `blockedBy.nodes` reports it. */
 interface RawBlocker extends RawLinkedIssue {
   state: string;
-  title: string;
+  /** Absent from a payload that omits it, which reads as not a release ticket. */
+  title?: string;
 }
 
 /**
@@ -1635,7 +1645,7 @@ function parseBlockedBy(value: unknown, at: string): RawBlocker[] {
     return {
       number: expectIssueNumber(number, "blockedBy.nodes.number", at),
       state: expectField(state, "string", "blockedBy.nodes.state", at),
-      title: expectField(title, "string", "blockedBy.nodes.title", at),
+      ...(typeof title === "string" && { title }),
       url: expectField(url, "string", "blockedBy.nodes.url", at),
     };
   });
