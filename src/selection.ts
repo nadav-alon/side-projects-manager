@@ -2,6 +2,7 @@ import type {
   IssueNumber,
   IssueTracker,
   OpenIssue,
+  OpenIssues,
   Priority,
   ProjectState,
   PullRequestUrl,
@@ -250,15 +251,12 @@ export function invocationSelection(
 /**
  * One project with an eligible ticket, as far as selection is concerned: the
  * project itself, the ticket selection would work on its behalf, that
- * ticket's kind, and this scan's findings — everything the ordering rule
- * needs and everything the winner's outcome is rebuilt from, nothing asked
- * of the tracker twice for.
+ * ticket's kind — everything the ordering rule compares.
  */
 interface Candidate {
   project: RegisteredProject;
   ticket: Ticket;
   kind: TicketKind;
-  findings: ScanFindings;
   priority?: Priority;
   lastWorkedAt?: Date;
 }
@@ -280,12 +278,13 @@ interface ScanFindings {
  * One scan of the registry: sweeps every non-paused project for conflicts
  * (CONTEXT.md's "Conflict sweep", ADR 0007) and for a supertask whose
  * sub-issues have all just closed (CONTEXT.md's "Spec review sweep", issue
- * #516), asks its backlog for a candidate ticket, hands the best one to
- * `bestCandidate`, then folds this scan's outcomes into the invocation's
- * sticky `outcomesByRepo` before answering with the winner, if any.
+ * #516), reads each one's open issues, orders the lot with `selectionQueue`,
+ * then folds this scan's outcomes into the invocation's sticky
+ * `outcomesByRepo` before answering with the winner, if any.
  *
  * A paused project is passed over without asking the tracker or the repo
- * host anything, because paused means never considered — and never swept.
+ * host anything, because paused means never considered — and never swept —
+ * and `selectionQueue` leaves it out too.
  * A project left with no selectable ticket reads as already worked today
  * when `passingOver` already passes over at least one eligible ticket, and
  * reads the same as an empty backlog otherwise — including when every
@@ -303,22 +302,18 @@ async function scan(
   specReviewSweepOutcomes: SpecReviewSweepOutcome[],
   pendingRebasePosts: Set<PullRequestUrl>,
 ): Promise<Selection | undefined> {
-  const outcomes = new Map<RepoSlug, ProjectOutcome>();
-  const candidates: Candidate[] = [];
+  const registry = await ports.store.loadRegistry();
+  const issues = new Map<RepoSlug, OpenIssues>();
 
-  for (const project of await ports.store.loadRegistry()) {
-    const projectState = projectStates.get(project.repo);
-
+  for (const project of registry) {
+    // A paused project is never considered, so never read or swept.
     if (project.paused) {
-      outcomes.set(project.repo, outcome(project.repo, "paused", projectState));
       continue;
     }
 
-    // Worked out over every open issue read, before `backlogIn` keeps only the
-    // eligible ones: a spec left ready-for-human, or a ticket passed over as
-    // blocked, still passes its priority label on. Reassigned below, only on
-    // a scan whose spec review sweep opened something, so the ticket it just
-    // opened is selectable this same scan rather than only the next.
+    // Read once per project, and re-read only when the spec review sweep
+    // opened a ticket, so that ticket is selectable this same scan rather
+    // than only the next.
     let open = await ports.tracker.listOpenIssues(project.repo);
     // The same read the sweep is told about, rather than a second listing —
     // one project is never read twice for the same scan. `next` must not be
@@ -373,6 +368,124 @@ async function scan(
     if (specReviewsOpened) {
       open = await ports.tracker.listOpenIssues(project.repo);
     }
+    issues.set(project.repo, open);
+  }
+
+  const queue = selectionQueue({
+    registry,
+    projectStates,
+    issues,
+    passingOver,
+    pullRequestsInProgress,
+  });
+  const queued = new Map(queue.map((entry) => [entry.project.repo, entry]));
+
+  // Registry order, whatever the walk order: see `outcomesByRepo`.
+  const outcomes = new Map<RepoSlug, ProjectOutcome>();
+  for (const project of registry) {
+    const entry = queued.get(project.repo);
+    if (entry === undefined && !project.paused) {
+      throw new Error(`selectionQueue: no entry for ${project.repo}`);
+    }
+    outcomes.set(
+      project.repo,
+      entry?.outcome ??
+        outcome(project.repo, "paused", projectStates.get(project.repo)),
+    );
+  }
+
+  const winner = queue.find((entry) => entry.outcome.verdict === "selected");
+  const winnerTicket = winner?.eligible[0];
+
+  // A project keeps its "selected" verdict once it has one: a later scan run
+  // after its ticket is excluded would otherwise read it right back to
+  // "no eligible tickets" and hide that its turn already came. Applying that
+  // here, rather than in `outcome`, is what makes a repo already marked
+  // "selected" immune to this scan even when it wins again — its first
+  // "selected" outcome is the one the invocation reports.
+  for (const found of outcomes.values()) {
+    if (outcomesByRepo.get(found.repo)?.verdict !== "selected") {
+      outcomesByRepo.set(found.repo, found);
+    }
+  }
+
+  return winner === undefined || winnerTicket === undefined
+    ? undefined
+    : { project: winner.project, ticket: winnerTicket };
+}
+
+/** One non-paused project in the queue, as the loop would walk it. */
+export interface QueuedProject {
+  project: RegisteredProject;
+  /**
+   * The project's verdict and findings, the blocked tickets and supertasks it
+   * passed over among them — flagged here rather than dropped, so a reader of
+   * the queue can show them.
+   */
+  outcome: ProjectOutcome;
+  /** Its eligible tickets, in the order the loop would select them. */
+  eligible: Ticket[];
+}
+
+/** A project with an eligible ticket, held with what its ranking and its verdict need. */
+interface RankedProject {
+  project: RegisteredProject;
+  projectState: ProjectState | undefined;
+  findings: ScanFindings;
+  eligible: Ticket[];
+  candidate: Candidate;
+}
+
+/** What {@link selectionQueue} reads: all of it already read, none of it written. */
+export interface SelectionQueueInput {
+  registry: readonly RegisteredProject[];
+  projectStates: ReadonlyMap<RepoSlug, ProjectState>;
+  /** Each non-paused project's open issues; one absent is an error, not an empty backlog. */
+  issues: ReadonlyMap<RepoSlug, OpenIssues>;
+  passingOver: PassesOverTickets;
+  pullRequestsInProgress: ReadonlySet<PullRequestUrl>;
+}
+
+/**
+ * Selection's whole ordering as a pure function: every non-paused project in
+ * the order the loop walks them — projects with an eligible ticket first,
+ * outranking each other by `compareCandidates`, then every project without one
+ * in registry order, however high its priority — each with its verdict and its
+ * eligible tickets in selection order. The first project with eligible
+ * tickets is the one `invocationSelection` selects, and its first ticket the
+ * ticket it selects. Makes no writes: it takes what the sweeps and the tracker
+ * already produced, and asks for nothing.
+ *
+ * Not one flat sequence of tickets: projects are ranked on their first ticket
+ * only, and the loop re-ranks them once that ticket is worked or excluded,
+ * when the next one may be of another kind. What the order promises is the
+ * project the loop works next and, within each project, the order of its
+ * tickets — not that one project's second ticket comes before another's first.
+ *
+ * Throws on a non-paused project absent from `issues`.
+ */
+export function selectionQueue({
+  registry,
+  projectStates,
+  issues,
+  passingOver,
+  pullRequestsInProgress,
+}: SelectionQueueInput): QueuedProject[] {
+  const withTickets: RankedProject[] = [];
+  const without: QueuedProject[] = [];
+
+  for (const project of registry) {
+    if (project.paused) {
+      continue;
+    }
+    const projectState = projectStates.get(project.repo);
+    const open = issues.get(project.repo);
+    if (open === undefined) {
+      throw new Error(`selectionQueue: no open issues read for ${project.repo}`);
+    }
+    // Worked out over every open issue read, before `backlogIn` keeps only the
+    // eligible ones: a spec left ready-for-human, or a ticket passed over as
+    // blocked, still passes its priority label on.
     const ticketPriorities = ticketPrioritiesIn(open);
     const { tickets, truncated: backlogTruncated } = backlogIn(open);
     const backlog = tickets.filter((ticket) => !passingOver.passesOver(ticket));
@@ -418,9 +531,12 @@ async function scan(
       backlogTruncated,
     };
     // A review in the same backlog as its parent ticket is worked before it.
-    const ticket = bestTicket(selectable, ticketPriorities);
+    const eligible = [...selectable].sort((a, b) =>
+      compareTickets(a, b, ticketPriorities),
+    );
+    const first = eligible[0];
 
-    if (ticket === undefined) {
+    if (first === undefined) {
       // Nothing here is selectable, but that is only "already worked today"
       // when `passingOver` is why: at least one eligible ticket this scan
       // found is passed over. A backlog left with nothing but blocked
@@ -430,60 +546,47 @@ async function scan(
         tickets.length > backlog.length
           ? "already-worked-today"
           : "no-eligible-tickets";
-      outcomes.set(
-        project.repo,
-        outcome(project.repo, verdict, projectState, findings),
-      );
+      without.push({
+        project,
+        outcome: outcome(project.repo, verdict, projectState, findings),
+        eligible,
+      });
       continue;
     }
 
-    candidates.push({
+    withTickets.push({
       project,
-      ticket,
-      kind: ticketKind(ticket),
+      projectState,
       findings,
-      ...(project.priority !== undefined && { priority: project.priority }),
-      ...(projectState?.lastWorkedAt !== undefined && {
-        lastWorkedAt: projectState.lastWorkedAt,
-      }),
+      eligible,
+      candidate: {
+        project,
+        ticket: first,
+        kind: ticketKind(first),
+        ...(project.priority !== undefined && { priority: project.priority }),
+        ...(projectState?.lastWorkedAt !== undefined && {
+          lastWorkedAt: projectState.lastWorkedAt,
+        }),
+      },
     });
-    outcomes.set(
-      project.repo,
-      outcome(project.repo, "deferred", projectState, findings),
+  }
+
+  // `sort` is stable, so projects tied on every level keep registry order.
+  const ranked = [...withTickets]
+    .sort((a, b) => compareCandidates(a.candidate, b.candidate))
+    .map(
+      ({ project, projectState, findings, eligible }, rank): QueuedProject => ({
+        project,
+        outcome: outcome(
+          project.repo,
+          rank === 0 ? "selected" : "deferred",
+          projectState,
+          findings,
+        ),
+        eligible,
+      }),
     );
-  }
-
-  const winner = bestCandidate(candidates);
-  if (winner !== undefined) {
-    // Rebuilt from the candidate itself, not looked up: what the scan found,
-    // passed-over tickets and a truncated backlog included, is as true of the
-    // winner as of any project it outranked.
-    outcomes.set(
-      winner.project.repo,
-      outcome(
-        winner.project.repo,
-        "selected",
-        projectStates.get(winner.project.repo),
-        winner.findings,
-      ),
-    );
-  }
-
-  // A project keeps its "selected" verdict once it has one: a later scan run
-  // after its ticket is excluded would otherwise read it right back to
-  // "no eligible tickets" and hide that its turn already came. Applying that
-  // here, rather than in `outcome`, is what makes a repo already marked
-  // "selected" immune to this scan even when it wins again — its first
-  // "selected" outcome is the one the invocation reports.
-  for (const found of outcomes.values()) {
-    if (outcomesByRepo.get(found.repo)?.verdict !== "selected") {
-      outcomesByRepo.set(found.repo, found);
-    }
-  }
-
-  return winner === undefined
-    ? undefined
-    : { project: winner.project, ticket: winner.ticket };
+  return [...ranked, ...without];
 }
 
 /**
@@ -516,32 +619,6 @@ function hasNonPullRequestSubIssue(
 }
 
 /**
- * The one ticket `backlog` offers selection, within a single project: a
- * rebase ticket before an apply-review ticket before a review ticket before a
- * spec review ticket before any implementation ticket, since finishing beats
- * starting and a review already written is nearer finished than one not yet
- * written — and a review applied to a branch that cannot merge has to be
- * rebased afterwards anyway; among implementation tickets, ticket priority
- * ascending — as `ticketPriorities` holds it by issue number, never a
- * ticket's own priority label — with a ticket absent from it sorting after
- * every ticket present; and, ties still standing, the oldest ticket — the
- * lowest issue number — so the order the tracker happened to return them in
- * never matters. Two tickets of the same non-implementation kind go straight
- * to the oldest ticket: ticket priority orders implementation tickets only,
- * and a pull request ticket or a spec review ticket alike — each a sub-issue
- * of the ticket it is about — inherits its parent's priority as such rather
- * than carrying a rank of its own.
- */
-function bestTicket(
-  backlog: Ticket[],
-  ticketPriorities: ReadonlyMap<IssueNumber, TicketPriority>,
-): Ticket | undefined {
-  return [...backlog].sort((a, b) =>
-    compareTickets(a, b, ticketPriorities),
-  )[0];
-}
-
-/**
  * Where each ticket kind stands in the order selection works them, lowest
  * first. A record rather than a list, so a kind added to `TicketKind` fails
  * to compile until it is given a place here.
@@ -561,6 +638,21 @@ function compareKinds(a: TicketKind, b: TicketKind): number {
   return SELECTION_RANK[a] - SELECTION_RANK[b];
 }
 
+/**
+ * The within-project order: rebase before apply-review before review before
+ * spec review before UX/design review before implementation, since finishing
+ * beats starting and a review already written is nearer finished than one not
+ * yet written — and a review applied to a branch that cannot merge has to be
+ * rebased afterwards anyway. Among implementation tickets, ticket priority
+ * ascending, read from `ticketPriorities` by issue number and never from a
+ * ticket's own priority label, with a ticket absent from it after every ticket
+ * present; ties, the oldest ticket — the lowest issue number — so the order
+ * the tracker happened to return them in never matters. Two tickets of the
+ * same non-implementation kind go straight to the oldest: ticket priority
+ * orders implementation tickets only, and a pull request ticket or a spec
+ * review ticket alike — each a sub-issue of the ticket it is about — inherits
+ * its parent's priority as such rather than carrying a rank of its own.
+ */
 function compareTickets(
   a: Ticket,
   b: Ticket,
@@ -597,10 +689,6 @@ function compareTickets(
  * project never worked sorts before every project that has been — it is, by
  * definition, the one that has waited longest.
  */
-function bestCandidate(candidates: Candidate[]): Candidate | undefined {
-  return [...candidates].sort(compareCandidates)[0];
-}
-
 function compareCandidates(a: Candidate, b: Candidate): number {
   const kindOrder = compareKinds(a.kind, b.kind);
   if (kindOrder !== 0) {
