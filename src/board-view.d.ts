@@ -1,3 +1,5 @@
+import type { IssueNumber } from "./ports/issue-number.ts";
+import type { RepoSlug } from "./ports/repo-slug.ts";
 import type { BoardIssue, BoardParent, BoardPullRequest, BoardSnapshot } from "./board.ts";
 
 export const COLUMNS: readonly { id: ColumnId; title: string }[];
@@ -7,8 +9,8 @@ export type ColumnId = "triage" | "ready-agent" | "ready-human" | "in-pr" | "don
 export function columnOf(issue: BoardIssue): ColumnId | undefined;
 
 export interface BoardCard {
-  repo: string;
-  number: number;
+  repo: RepoSlug;
+  number: IssueNumber;
   title: string;
   url: string;
   column: ColumnId;
@@ -26,8 +28,8 @@ export interface BoardCard {
 export function boardCards(snapshot: BoardSnapshot): BoardCard[];
 
 export interface SupertaskEntry {
-  repo: string;
-  number: number;
+  repo: RepoSlug;
+  number: IssueNumber;
   title: string;
   url: string;
   closed: number | undefined;
@@ -38,5 +40,5 @@ export function supertasksOf(snapshot: BoardSnapshot): SupertaskEntry[];
 
 export function filterCards(
   cards: BoardCard[],
-  filter?: { repos?: ReadonlySet<string>; supertask?: { repo: string; number: number } },
+  filter?: { repos?: ReadonlySet<string>; supertask?: { repo: RepoSlug; number: IssueNumber } },
 ): BoardCard[];
