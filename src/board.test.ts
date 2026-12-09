@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { boardSnapshot, type BoardPorts, type BoardProject } from "./board.ts";
+import { summaryTitle } from "./summary.ts";
+import {
+  NEEDS_REBASE,
+  branch,
+  issueNumber,
+  repoSlug,
+  type RepoSlug,
+} from "./ports/index.ts";
+import { FakeClock, FakeIssueTracker, FakeRepoHost, FakeStore } from "./testing/index.ts";
+
+const PILOT = repoSlug("nadav-alon/pilot");
+const SECRET = repoSlug("nadav-alon/secret");
+
+function world() {
+  const tracker = new FakeIssueTracker();
+  const repoHost = new FakeRepoHost();
+  const store = new FakeStore();
+  const clock = new FakeClock();
+  const ports: BoardPorts = { tracker, repoHost, store, now: () => clock.now() };
+  return { tracker, repoHost, store, clock, ports };
+}
+
+async function projectOf(ports: BoardPorts, repo: RepoSlug): Promise<BoardProject> {
+  const found = (await boardSnapshot(ports)).projects.find((project) => project.repo === repo);
+  assert.ok(found && !("error" in found), `${repo} should have been read`);
+  return found;
+}
+
+describe("boardSnapshot", () => {
+  it("carries every registered project, the paused and private ones too", async () => {
+    const { store, ports } = world();
+    store.register(PILOT);
+    store.register(SECRET, { paused: true });
+
+    const { projects } = await boardSnapshot(ports);
+
+    assert.deepEqual(
+      projects.map((project) => [project.repo, project.paused]),
+      [[PILOT, false], [SECRET, true]],
+    );
+  });
+
+  it("gives the loop's queue order and verdicts, and each ticket's place in its project", async () => {
+    const { tracker, store, ports } = world();
+    store.register(PILOT);
+    store.register(SECRET, { priority: 1 as never });
+    tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "First" });
+    tracker.addEligibleTicket(PILOT, { number: issueNumber(2), title: "Second" });
+    tracker.addEligibleTicket(SECRET, { number: issueNumber(1), title: "Prior" });
+
+    const { projects } = await boardSnapshot(ports);
+    const [pilot, secret] = projects as BoardProject[];
+
+    assert.equal(secret?.queueRank, 0);
+    assert.equal(secret?.verdict, "selected");
+    assert.equal(pilot?.queueRank, 1);
+    assert.equal(pilot?.verdict, "deferred");
+    assert.deepEqual(
+      pilot?.issues.map(({ number, queuePosition }) => [number, queuePosition]),
+      [[1, 0], [2, 1]],
+    );
+  });
+
+  it("lists open issues and those closed in the last 7 days, leaving out older ones and summaries", async () => {
+    const { tracker, store, clock, ports } = world();
+    store.register(PILOT);
+    tracker.addIneligibleTicket(PILOT, { number: issueNumber(1), title: "Open" });
+    const recent = tracker.addEligibleTicket(PILOT, { number: issueNumber(2), title: "Recent" });
+    const stale = tracker.addEligibleTicket(PILOT, { number: issueNumber(3), title: "Stale" });
+    const summary = tracker.addIneligibleTicket(PILOT, {
+      number: issueNumber(4),
+      title: summaryTitle(clock.now()),
+    });
+    tracker.closeOutOfBand(recent, new Date(clock.now().getTime() - 2 * 86_400_000));
+    tracker.closeOutOfBand(stale, new Date(clock.now().getTime() - 8 * 86_400_000));
+
+    const { issues } = await projectOf(ports, PILOT);
+
+    assert.deepEqual(
+      issues.map(({ number, state }) => [number, state]),
+      [[1, "open"], [2, "closed"]],
+    );
+    assert.equal(summary.number, 4);
+    assert.ok(issues[1]?.closedAt);
+    assert.equal(issues[0]?.url, "https://github.com/nadav-alon/pilot/issues/1");
+  });
+
+  it("names a ticket's parent supertask with how many of its sub-issues are closed, and its open blockers across repos", async () => {
+    const { tracker, store, ports } = world();
+    store.register(PILOT);
+    store.register(SECRET);
+    const supertask = tracker.addSupertask(PILOT, { number: issueNumber(1), title: "Epic" });
+    const done = tracker.addEligibleTicket(PILOT, { number: issueNumber(2), title: "Done", parent: supertask.number });
+    const child = tracker.addEligibleTicket(PILOT, { number: issueNumber(3), title: "Child", parent: supertask.number });
+    tracker.closeOutOfBand(done);
+    const other = tracker.addEligibleTicket(SECRET, { number: issueNumber(9), title: "Other repo" });
+    await tracker.blockOnIfOpen(child, other);
+
+    const { issues } = await projectOf(ports, PILOT);
+    const open = issues.find(({ number }) => number === child.number);
+
+    assert.deepEqual(open?.parent, { number: 1, title: "Epic", closed: 1, total: 2 });
+    assert.deepEqual(open?.openBlockers, [{ repo: SECRET, number: 9 }]);
+    assert.equal(issues.find(({ number }) => number === 1)?.supertask, true);
+  });
+
+  it("shows the state of the open pull request an issue is linked to", async () => {
+    const { tracker, repoHost, store, ports } = world();
+    store.register(PILOT);
+    const ticket = tracker.addEligibleTicket(PILOT, { number: issueNumber(5), title: "In a PR" });
+    tracker.addEligibleTicket(PILOT, { number: issueNumber(6), title: "Merged elsewhere" });
+    repoHost.setPullRequestsClosingIssues(PILOT, [
+      {
+        number: issueNumber(40),
+        state: "open",
+        branch: branch("issue-5-in-a-pr"),
+        closesIssues: [{ repo: PILOT, number: ticket.number }],
+      },
+      {
+        number: issueNumber(41),
+        state: "merged",
+        branch: branch("issue-6"),
+        closesIssues: [{ repo: PILOT, number: issueNumber(6) }],
+      },
+    ]);
+    const url = "https://github.com/nadav-alon/pilot/pull/40" as never;
+    repoHost.setPullRequestDraft(url, true);
+    repoHost.checksStatus = () => "red";
+    await repoHost.labelPullRequest(url, NEEDS_REBASE);
+
+    const { issues } = await projectOf(ports, PILOT);
+
+    assert.deepEqual(issues.find(({ number }) => number === 5)?.pullRequest, {
+      url,
+      draft: true,
+      checks: "red",
+      needsRebase: true,
+    });
+    assert.equal(issues.find(({ number }) => number === 6)?.pullRequest, undefined);
+  });
+
+  it("tells the loop's machine tickets from implementations, with the parent each serves", async () => {
+    const { tracker, store, ports } = world();
+    store.register(PILOT);
+    const impl = tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "Work" });
+    const review = await tracker.createReviewTicket(
+      impl,
+      "https://github.com/nadav-alon/pilot/pull/9" as never,
+    );
+
+    const { issues } = await projectOf(ports, PILOT);
+    const shown = issues.find(({ number }) => number === review.number);
+
+    assert.equal(shown?.kind, "review");
+    assert.equal(shown?.parent?.number, impl.number);
+    assert.equal(issues.find(({ number }) => number === 1)?.kind, "implementation");
+  });
+
+  it("shows a project whose read fails with its error, and still answers for the rest", async () => {
+    const { tracker, store, ports } = world();
+    store.register(PILOT);
+    store.register(SECRET);
+    tracker.addEligibleTicket(SECRET, { number: issueNumber(1), title: "Fine" });
+    const listOpenIssues = tracker.listOpenIssues.bind(tracker);
+    tracker.listOpenIssues = async (repo) => {
+      if (repo === PILOT) {
+        throw new Error("gh: HTTP 502");
+      }
+      return listOpenIssues(repo);
+    };
+
+    const { projects } = await boardSnapshot(ports);
+
+    assert.deepEqual(projects[0], { repo: PILOT, paused: false, error: "gh: HTTP 502" });
+    assert.equal((projects[1] as BoardProject).issues.length, 1);
+  });
+
+  it("reads and never writes", async () => {
+    const { tracker, repoHost, store, ports } = world();
+    store.register(PILOT);
+    tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "Work" });
+
+    await boardSnapshot(ports);
+
+    assert.deepEqual(repoHost.comments, []);
+    assert.deepEqual(repoHost.labelled, []);
+    assert.deepEqual(tracker.handbacks, []);
+    assert.deepEqual(tracker.summaries, []);
+  });
+});

@@ -1,0 +1,312 @@
+import type {
+  ChecksStatus,
+  ClosedIssue,
+  IssueNumber,
+  IssueReference,
+  IssueTracker,
+  OpenIssue,
+  OpenIssues,
+  ProjectState,
+  RegisteredProject,
+  RepoHost,
+  RepoSlug,
+  Store,
+  Ticket,
+  TicketKind,
+} from "./ports/index.ts";
+import {
+  NEEDS_REBASE,
+  isSupertask,
+  pullRequestUrl,
+  ticketKind,
+} from "./ports/index.ts";
+import { errorMessage } from "./error-message.ts";
+import { SUMMARY_TITLE_PREFIX } from "./summary.ts";
+import { selectionQueue, type ProjectVerdict } from "./selection.ts";
+
+/** How far back the board reads closed issues, for its Done column. */
+export const DONE_WINDOW_DAYS = 7;
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Everything the board reads, and nothing it writes: each port is narrowed to
+ * the read verbs the board calls, so the board cannot write to GitHub or to
+ * the manager's documents through them.
+ */
+export interface BoardPorts {
+  store: Pick<Store, "loadRegistry" | "loadState">;
+  tracker: Pick<IssueTracker, "listOpenIssues" | "listRecentlyClosedIssues" | "listSubIssues">;
+  repoHost: Pick<
+    RepoHost,
+    | "listPullRequestsClosingIssues"
+    | "isPullRequestDraft"
+    | "readPullRequestHead"
+    | "readChecksStatus"
+    | "readPullRequestLabels"
+  >;
+  now(): Date;
+}
+
+/** The pull request an issue's work sits in, as the board's card shows it. */
+export interface BoardPullRequest {
+  url: string;
+  draft: boolean;
+  checks: ChecksStatus;
+  needsRebase: boolean;
+}
+
+/**
+ * The supertask an issue belongs to. `title`, `closed` and `total` are absent
+ * where the parent is not among the project's open issues — closed, or not
+ * read.
+ */
+export interface BoardParent {
+  number: IssueNumber;
+  title?: string;
+  /** Sub-issues closed, of `total`. */
+  closed?: number;
+  total?: number;
+}
+
+/**
+ * One issue on the board. `kind` is what the loop treats it as: anything but
+ * `implementation` is a loop machine ticket, and `parent` is what it serves.
+ * `queuePosition` is its place among its project's eligible tickets in the
+ * loop's own order, absent where the loop would not select it.
+ */
+export interface BoardIssue {
+  number: IssueNumber;
+  title: string;
+  url: string;
+  state: "open" | "closed";
+  closedAt?: string;
+  labels: readonly string[];
+  kind: TicketKind;
+  supertask: boolean;
+  parent?: BoardParent;
+  openBlockers: readonly IssueReference[];
+  pullRequest?: BoardPullRequest;
+  queuePosition?: number;
+}
+
+/** A project whose reads succeeded. */
+export interface BoardProject {
+  repo: RepoSlug;
+  paused: boolean;
+  /** Absent for a paused project, which the loop never considers. */
+  verdict?: ProjectVerdict;
+  /** Where the loop walks this project among the others, from 0; absent when it has no eligible ticket. */
+  queueRank?: number;
+  /** More open issues than one read keeps. */
+  truncated: boolean;
+  issues: BoardIssue[];
+}
+
+/** A project whose read failed, with why. */
+export interface BoardProjectError {
+  repo: RepoSlug;
+  paused: boolean;
+  error: string;
+}
+
+export interface BoardSnapshot {
+  generatedAt: string;
+  projects: (BoardProject | BoardProjectError)[];
+}
+
+interface PausedProject {
+  kind: "paused";
+  repo: RepoSlug;
+}
+
+interface FailedProject {
+  kind: "failed";
+  repo: RepoSlug;
+  error: string;
+}
+
+interface ProjectRead {
+  kind: "read";
+  project: RegisteredProject;
+  open: OpenIssues;
+  closed: ClosedIssue[];
+  pullRequests: Map<IssueNumber, BoardPullRequest>;
+  supertaskCounts: Map<IssueNumber, { closed: number; total: number }>;
+}
+
+const issueUrl = (ticket: Pick<Ticket, "repo" | "number">) =>
+  `https://github.com/${ticket.repo}/issues/${ticket.number}`;
+
+const isSummary = (ticket: Ticket) => ticket.title.startsWith(SUMMARY_TITLE_PREFIX);
+
+/**
+ * The board's data, assembled afresh through the read ports: every registered
+ * project, private ones included, with the loop's own queue order and verdicts
+ * from `selectionQueue`, its open issues and those closed in the last
+ * {@link DONE_WINDOW_DAYS} days. A project whose read fails comes back as its
+ * error rather than failing the rest. Summary issues are left out.
+ */
+export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
+  const now = ports.now();
+  const since = new Date(now.getTime() - DONE_WINDOW_DAYS * DAY);
+  const [registry, state] = await Promise.all([
+    ports.store.loadRegistry(),
+    ports.store.loadState(),
+  ]);
+
+  const reads = await Promise.all(
+    registry.map(async (project): Promise<ProjectRead | PausedProject | FailedProject> => {
+      if (project.paused) {
+        return { kind: "paused", repo: project.repo };
+      }
+      try {
+        return await readProject(ports, project, since);
+      } catch (error) {
+        return { kind: "failed", repo: project.repo, error: errorMessage(error) };
+      }
+    }),
+  );
+
+  const readable = reads.filter((read): read is ProjectRead => read.kind === "read");
+  const projectStates = new Map<RepoSlug, ProjectState>(state.projects);
+  const queue = selectionQueue({
+    registry: readable.map(({ project }) => project),
+    projectStates,
+    issues: new Map(readable.map(({ project, open }) => [project.repo, open])),
+    passingOver: { passesOver: () => false },
+    pullRequestsInProgress: new Set(),
+  });
+
+  return {
+    generatedAt: now.toISOString(),
+    projects: reads.map((read): BoardProject | BoardProjectError => {
+      if (read.kind === "paused") {
+        return { repo: read.repo, paused: true, truncated: false, issues: [] };
+      }
+      if (read.kind === "failed") {
+        return { repo: read.repo, paused: false, error: read.error };
+      }
+      const rank = queue.findIndex((entry) => entry.project.repo === read.project.repo);
+      const entry = queue[rank];
+      const eligible = entry?.eligible ?? [];
+      const board: BoardProject = {
+        repo: read.project.repo,
+        paused: false,
+        ...(entry !== undefined && { verdict: entry.outcome.verdict }),
+        ...(eligible.length > 0 && { queueRank: rank }),
+        truncated: read.open.truncated,
+        issues: issuesOf(read, eligible),
+      };
+      return board;
+    }),
+  };
+}
+
+async function readProject(
+  ports: BoardPorts,
+  project: RegisteredProject,
+  since: Date,
+): Promise<ProjectRead> {
+  const [open, closed, closing] = await Promise.all([
+    ports.tracker.listOpenIssues(project.repo),
+    ports.tracker.listRecentlyClosedIssues(project.repo, since),
+    ports.repoHost.listPullRequestsClosingIssues(project.repo),
+  ]);
+
+  const pullRequests = new Map<IssueNumber, BoardPullRequest>();
+  for (const pullRequest of closing) {
+    if (pullRequest.state !== "open") {
+      continue;
+    }
+    const url = pullRequestUrl(`https://github.com/${project.repo}/pull/${pullRequest.number}`);
+    const [draft, head, labels] = await Promise.all([
+      ports.repoHost.isPullRequestDraft(url),
+      ports.repoHost.readPullRequestHead(url),
+      ports.repoHost.readPullRequestLabels(url),
+    ]);
+    const checks = await ports.repoHost.readChecksStatus(url, head);
+    const shown: BoardPullRequest = {
+      url,
+      draft,
+      checks,
+      needsRebase: labels.includes(NEEDS_REBASE),
+    };
+    for (const closes of pullRequest.closesIssues) {
+      if (closes.repo === project.repo && !pullRequests.has(closes.number)) {
+        pullRequests.set(closes.number, shown);
+      }
+    }
+  }
+
+  const supertaskCounts = new Map<IssueNumber, { closed: number; total: number }>();
+  await Promise.all(
+    open.issues
+      .filter(({ ticket }) => isSupertask(ticket))
+      .map(async ({ ticket }) => {
+        const subIssues = await ports.tracker.listSubIssues(ticket);
+        supertaskCounts.set(ticket.number, {
+          closed: subIssues.filter((sub) => sub.closed).length,
+          total: subIssues.length,
+        });
+      }),
+  );
+
+  return { kind: "read", project, open, closed, pullRequests, supertaskCounts };
+}
+
+function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] {
+  const parentOf = (parent: IssueNumber | undefined): BoardParent | undefined => {
+    if (parent === undefined) {
+      return undefined;
+    }
+    const resolved = read.open.issues.find(({ ticket }) => ticket.number === parent)?.ticket;
+    const counts = read.supertaskCounts.get(parent);
+    return {
+      number: parent,
+      ...(resolved !== undefined && { title: resolved.title }),
+      ...(counts ?? {}),
+    };
+  };
+
+  const opened = read.open.issues
+    .filter(({ ticket }) => !isSummary(ticket))
+    .map(({ ticket, labels, parent, openBlockers }: OpenIssue): BoardIssue => {
+      const position = eligible.findIndex((candidate) => candidate.number === ticket.number);
+      const pullRequest = read.pullRequests.get(ticket.number);
+      const shownParent = parentOf(parent);
+      return {
+        number: ticket.number,
+        title: ticket.title,
+        url: issueUrl(ticket),
+        state: "open",
+        labels,
+        kind: ticketKind(ticket),
+        supertask: isSupertask(ticket),
+        ...(shownParent !== undefined && { parent: shownParent }),
+        openBlockers,
+        ...(pullRequest !== undefined && { pullRequest }),
+        ...(position >= 0 && { queuePosition: position }),
+      };
+    });
+
+  const done = read.closed
+    .filter(({ ticket }) => !isSummary(ticket))
+    .map(({ ticket, labels, parent, closedAt }): BoardIssue => {
+      const shownParent = parentOf(parent);
+      return {
+        number: ticket.number,
+        title: ticket.title,
+        url: issueUrl(ticket),
+        state: "closed",
+        closedAt: closedAt.toISOString(),
+        labels,
+        kind: ticketKind(ticket),
+        supertask: isSupertask(ticket),
+        ...(shownParent !== undefined && { parent: shownParent }),
+        openBlockers: [],
+      };
+    });
+
+  return [...opened, ...done];
+}

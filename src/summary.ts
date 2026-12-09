@@ -571,13 +571,16 @@ function whyStoodDown(
   return `${standDownReason(standDown)}. ${standDown.refused} ${ready}; the window resets ${standDown.resetsAt.toISOString()}.`;
 }
 
+/** What every summary issue's title starts with — how a reader of the tracker tells one from a ticket. */
+export const SUMMARY_TITLE_PREFIX = "Morning loop summary";
+
 /**
  * The summary issue's title: dated to the local day, with the local time to
  * the minute beside it, so a firing every 15 minutes still reads in order rather
  * than several summaries sharing one indistinguishable title.
  */
 export function summaryTitle(startedAt: Date): string {
-  return `Morning loop summary — ${localDay(startedAt)} ${localTimeOfMinute(startedAt)}`;
+  return `${SUMMARY_TITLE_PREFIX} — ${localDay(startedAt)} ${localTimeOfMinute(startedAt)}`;
 }
 
 /**
