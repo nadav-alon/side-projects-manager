@@ -55,6 +55,9 @@ describe("gatherWaitingList", () => {
     tracker.addLabel(grilling, "needs-grilling");
     const bare = tracker.addEligibleTicket(PILOT, { number: issueNumber(5), title: "Bare" });
     tracker.removeLabel(bare, "ready-for-agent");
+    const plain = tracker.addEligibleTicket(PILOT, { number: issueNumber(6), title: "Plain" });
+    tracker.removeLabel(plain, "ready-for-agent");
+    tracker.addLabel(plain, "enhancement");
     tracker.addEligibleTicket(ATLAS, { number: issueNumber(1), title: "Elsewhere" });
 
     const waiting = await gatherWaitingList({ tracker, repoHost }, [PILOT, ATLAS]);
@@ -66,7 +69,7 @@ describe("gatherWaitingList", () => {
       "ready-for-agent": [ready],
       "ready-for-human": [human],
     });
-    assert.deepEqual(waiting[0]?.unlabelled, [bare]);
+    assert.deepEqual(waiting[0]?.unlabelled, [bare, plain]);
     assert.deepEqual(waiting[1]?.issuesByLabel["ready-for-agent"]?.map(({ title }) => title), ["Elsewhere"]);
   });
 
