@@ -43,6 +43,12 @@ projects once the first ticket is worked. Not a **Dry queue**, which is the case
 it has an eligible ticket.
 _Avoid_: backlog (one project's tickets only)
 
+**Board**:
+The read-only page `npm run board` serves on localhost: every registered project's **Selection
+queue** and its open and recently closed issues, read afresh on each load through the manager's
+read adapters. It never writes to GitHub or to the manager's documents.
+_Avoid_: dashboard
+
 **Dry queue**:
 No registered project had an eligible ticket. A normal quiet morning, reported explicitly rather
 than silently.

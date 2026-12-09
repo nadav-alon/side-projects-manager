@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { request } from "node:http";
+import type { AddressInfo } from "node:net";
+import { describe, it, type TestContext } from "node:test";
+
+import { boardServer, BOARD_PAGE } from "./board-server.ts";
+import type { BoardPorts, BoardSnapshot } from "./board.ts";
+import { issueNumber, repoSlug } from "./ports/index.ts";
+import { FakeClock, FakeIssueTracker, FakeRepoHost, FakeStore } from "./testing/index.ts";
+
+const PILOT = repoSlug("nadav-alon/pilot");
+
+async function serving(t: TestContext, ports?: Partial<BoardPorts>) {
+  const store = new FakeStore();
+  store.register(PILOT);
+  const tracker = new FakeIssueTracker();
+  tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "Work" });
+  const clock = new FakeClock();
+  const server = boardServer({
+    store,
+    tracker,
+    repoHost: new FakeRepoHost(),
+    now: () => clock.now(),
+    ...ports,
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  return { tracker, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+}
+
+describe("boardServer", () => {
+  it("serves the page shell at /", async (t) => {
+    const { base } = await serving(t);
+
+    const response = await fetch(`${base}/`);
+
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") ?? "", /text\/html/);
+    assert.equal(await response.text(), BOARD_PAGE);
+  });
+
+  it("serves the board's JSON, assembled afresh on each request", async (t) => {
+    const { base, tracker } = await serving(t);
+
+    const first = (await (await fetch(`${base}/api/board`)).json()) as BoardSnapshot;
+    tracker.addEligibleTicket(PILOT, { number: issueNumber(2), title: "Later" });
+    const second = (await (await fetch(`${base}/api/board`)).json()) as BoardSnapshot;
+
+    const count = (snapshot: BoardSnapshot) =>
+      snapshot.projects.flatMap((project) => ("issues" in project ? project.issues : [])).length;
+    assert.equal(count(first), 1);
+    assert.equal(count(second), 2);
+  });
+
+  it("answers 500 with the reason when the registry cannot be read", async (t) => {
+    const { base } = await serving(t, {
+      store: { loadRegistry: async () => { throw new Error("registry unreadable"); }, loadState: async () => ({ projects: new Map() }) },
+    });
+
+    const response = await fetch(`${base}/api/board`);
+
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), { error: "registry unreadable" });
+  });
+
+  it("refuses anything but GET, any other path, and a foreign Host", async (t) => {
+    const { base } = await serving(t);
+
+    assert.equal((await fetch(`${base}/api/board`, { method: "POST" })).status, 405);
+    assert.equal((await fetch(`${base}/nope`)).status, 404);
+    const { port } = new URL(base);
+    const foreign = await new Promise<number | undefined>((resolve, reject) => {
+      request(
+        { host: "127.0.0.1", port, path: "/api/board", headers: { host: "evil.example" } },
+        (response) => {
+          response.resume();
+          resolve(response.statusCode);
+        },
+      )
+        .on("error", reject)
+        .end();
+    });
+    assert.equal(foreign, 403);
+  });
+});
