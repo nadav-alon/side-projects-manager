@@ -135,6 +135,15 @@ export function filterCards(cards, { repos, supertask } = {}) {
   );
 }
 
+const HOLDING_LABELS = ["needs-grilling", "ready-for-human", "needs-triage", "needs-info", "parked"];
+
+/** Why the loop will not pick a ticket that is neither a supertask nor blocked: the triage label holding it. */
+function holdReason(issue) {
+  const label = HOLDING_LABELS.find((name) => hasLabel(issue, name));
+  if (label !== undefined) return label;
+  return hasLabel(issue, "ready-for-agent") ? "not selectable" : "no triage label";
+}
+
 const VERDICTS = {
   selected: "selected next",
   paused: "paused",
@@ -147,7 +156,8 @@ const VERDICTS = {
  * The Queue tab: one section per project in the loop's walk order (the project
  * it selects next first), each with its verdict and its open tickets — the
  * eligible ones in selection order, then the held ones, each with the `reason`
- * it is held (a supertask, blocked, or simply not selectable). A project the
+ * it is held (a supertask, blocked, the triage label holding it, "no triage label", or
+ * "not selectable" for a `ready-for-agent` ticket the loop skips anyway). A project the
  * board could not read has an `error` and no tickets.
  */
 export function queueSections(snapshot) {
@@ -187,7 +197,7 @@ export function queueSections(snapshot) {
             .map((issue) =>
               ticket(
                 issue,
-                issue.supertask ? "supertask" : (issue.openBlockers ?? []).length > 0 ? "blocked" : "not selectable",
+                issue.supertask ? "supertask" : (issue.openBlockers ?? []).length > 0 ? "blocked" : holdReason(issue),
               ),
             ),
         ],
