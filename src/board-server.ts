@@ -20,6 +20,7 @@ export const BOARD_PAGE = `<!doctype html>
   header { display: flex; gap: 1rem; align-items: center; padding: .5rem 1rem; background: #fff; border-bottom: 1px solid #d0d7de; }
   nav button { border: 0; background: none; font: inherit; padding: .4rem .8rem; cursor: pointer; }
   nav button[aria-selected="true"] { border-bottom: 2px solid #0969da; font-weight: 600; }
+  [hidden] { display: none !important; }
   #filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .5rem 1rem; }
   #filters label { display: inline-flex; gap: .25rem; align-items: center; background: #fff; border: 1px solid #d0d7de; border-radius: 1rem; padding: .1rem .6rem; }
   #columns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; padding: 0 1rem 1rem; align-items: start; }

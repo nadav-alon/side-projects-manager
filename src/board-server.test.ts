@@ -54,6 +54,12 @@ describe("boardServer", () => {
     assert.doesNotMatch(page, /fold\.open|setAttribute\("open"/);
   });
 
+  it("keeps the hidden attribute stronger than the page's display rules, so a tab's panels vanish with it", async (t) => {
+    const { base } = await serving(t);
+    const page = await (await fetch(`${base}/`)).text();
+    assert.match(page, /\[hidden\]\s*\{\s*display:\s*none\s*!important/);
+  });
+
   it("renders a kind badge on a review card and none on an implementation card", async (t) => {
     const { base } = await serving(t);
     const page = await (await fetch(`${base}/`)).text();
