@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { boardCards, columnOf, filterCards, queueSections, supertasksOf } from "./board-view.js";
+import { boardCards, columnOf, filterCards, queueSections, readTime, supertasksOf } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -267,5 +267,17 @@ describe("queueSections", () => {
   it("calls a paused project paused", () => {
     const [section] = queueSections({ generatedAt: "now", projects: [project({ paused: true })] } as unknown as BoardSnapshot);
     assert.equal(section?.verdict, "paused");
+  });
+});
+
+describe("readTime", () => {
+  const now = new Date(2026, 11, 10, 15, 0, 30);
+
+  it("shows only the local time to the minute when the read is today", () => {
+    assert.equal(readTime(new Date(2026, 11, 10, 13, 36, 16, 166).toISOString(), now), "13:36");
+  });
+
+  it("adds the local date when the read is not today", () => {
+    assert.equal(readTime(new Date(2026, 11, 9, 23, 5).toISOString(), now), "2026-12-09 23:05");
   });
 });
