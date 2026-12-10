@@ -54,7 +54,7 @@ export interface QueueTicket {
   turboable: boolean;
   blockers: string[];
   pullRequest?: BoardPullRequest;
-  reason?: "supertask" | "blocked" | "not selectable";
+  reason?: "supertask" | "blocked" | "needs-grilling" | "ready-for-human" | "needs-triage" | "needs-info" | "parked" | "no triage label" | "not selectable";
 }
 
 export interface QueueSection {

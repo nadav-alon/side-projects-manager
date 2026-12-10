@@ -218,7 +218,9 @@ describe("queueSections", () => {
             issue({ number: issueNumber(2), queuePosition: 1, labels: ["priority:1", "size:S", "turboable"] }),
             issue({ number: issueNumber(1), queuePosition: 0 }),
             issue({ number: issueNumber(4), openBlockers: [{ repo: repoSlug("a/b"), number: issueNumber(9) }] }),
-            issue({ number: issueNumber(5) }),
+            issue({ number: issueNumber(5), labels: ["needs-grilling"] }),
+            issue({ number: issueNumber(7) }),
+            issue({ number: issueNumber(8), labels: ["ready-for-agent"] }),
             issue({ number: issueNumber(6), state: "closed" }),
           ],
         }),
@@ -236,7 +238,9 @@ describe("queueSections", () => {
       [2, undefined],
       [3, "supertask"],
       [4, "blocked"],
-      [5, "not selectable"],
+      [5, "needs-grilling"],
+      [7, "no triage label"],
+      [8, "not selectable"],
     ]);
     assert.equal(tickets[1]?.priority, "1");
     assert.equal(tickets[1]?.size, "S");
