@@ -80,6 +80,7 @@ function cardNode(card) {
   node.target = "_blank";
   node.rel = "noopener noreferrer";
   node.append(element("div", card.title), element("div", card.repo + "#" + card.number, "ref"));
+  if (card.kind !== "implementation") node.append(badge(card.kind));
   if (card.parent) node.append(badge("↑ " + (card.parent.title ?? "#" + card.parent.number), "chip"));
   if (card.priority) node.append(badge("priority " + card.priority));
   if (card.size) node.append(badge("size " + card.size));
