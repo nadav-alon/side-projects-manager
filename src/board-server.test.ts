@@ -29,6 +29,16 @@ async function serving(t: TestContext, ports?: Partial<BoardPorts>) {
 }
 
 describe("boardServer", () => {
+  it("serves an inline script that parses", async (t) => {
+    const { base } = await serving(t);
+    const page = await (await fetch(`${base}/`)).text();
+    const script = /<script type="module">([\s\S]*?)<\/script>/.exec(page)?.[1];
+    assert.ok(script, "page has an inline module script");
+    const body = script.replace(/^import .*$/gm, "");
+    const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+    assert.doesNotThrow(() => new AsyncFunction(body));
+  });
+
   it("serves the page shell at /", async (t) => {
     const { base } = await serving(t);
 
