@@ -54,6 +54,29 @@ describe("boardServer", () => {
     assert.doesNotMatch(page, /fold\.open|setAttribute\("open"/);
   });
 
+  it("renders a kind badge on a review card and none on an implementation card", async (t) => {
+    const { base } = await serving(t);
+    const page = await (await fetch(`${base}/`)).text();
+    const script = /<script type="module">([\s\S]*?)<\/script>/.exec(page)?.[1] ?? "";
+    const source = script.slice(script.indexOf("function element("), script.indexOf("function renderFilters("));
+    type FakeNode = { textContent?: string; className?: string; children: FakeNode[]; append(...n: FakeNode[]): void };
+    const document = {
+      createElement: (): FakeNode => {
+        const node: FakeNode = { children: [], append: (...n) => void node.children.push(...n) };
+        return node;
+      },
+    };
+    const cardNode = new Function("document", `${source}; return cardNode;`)(document) as (card: object) => FakeNode;
+    const card = { url: "https://example.test/1", title: "T", repo: "o/r", number: 1, machineTickets: [] };
+    const badges = (kind: string) =>
+      cardNode({ ...card, kind })
+        .children.filter((child) => child.className?.startsWith("badge"))
+        .map((child) => child.textContent);
+
+    assert.deepEqual(badges("ux-review"), ["ux-review"]);
+    assert.deepEqual(badges("implementation"), []);
+  });
+
   it("serves the page shell at /", async (t) => {
     const { base } = await serving(t);
 

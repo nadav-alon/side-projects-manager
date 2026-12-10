@@ -50,9 +50,10 @@ const valueOf = (issue, prefix) =>
 /**
  * The cards of every project's board, by column. A card carries the Queue
  * tab's fields — title, repo#number, priority, size, blockers, pull request,
- * model, turboable — plus `kind` (a ux, design or spec review is a card of its own kind), `parent`, the chip of the supertask it belongs to,
- * and `machineTickets`, the kinds of open machine tickets that serve it.
- * A blocked card has `blocked` set and its `blockers` listed, repo included.
+ * model, turboable — plus `kind`, the ticket's kind, `parent`, the chip of the
+ * supertask it belongs to, and `machineTickets`, the kinds of open machine
+ * tickets that serve it. A blocked card has `blocked` set and its `blockers`
+ * listed, repo included.
  */
 export function boardCards(snapshot) {
   const cards = [];
