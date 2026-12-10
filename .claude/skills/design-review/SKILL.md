@@ -89,15 +89,18 @@ than stopping the run. How the app feels to use is not a finding here either.
 
 ## 5. Report
 
-Stop the app. Output numbered findings, each with:
+Stop the app. Output the findings, each under its own heading
+`### Finding <n>: <short title>`, with these lines under it:
 
-- the screen or route;
-- repro steps, including the viewport and theme;
-- what is off;
-- the Material 3 rule or value it breaks, or "judgement call: M3 does not settle this";
-- a suggested fix;
-- the repo the fix belongs in: this project, or `household-ui` for a shared theme token or
-  component.
+- Screen: the screen or route;
+- Repro: steps, including the viewport and theme;
+- What is off: what is wrong there;
+- Material 3: the rule or value it breaks, or "judgement call: M3 does not settle this";
+- Suggested fix: the change;
+- Repo: the repo the fix belongs in: this project, or `household-ui` for a shared theme token or
+  component. Write `household-ui` exactly for the latter.
 
-Findings stay in the report. Never commit, push, open a pull request, or file a ticket for a
-finding: the developer triages them.
+The loop reads each heading as one finding and files it as its own `needs-triage` ticket, then
+closes this ticket with a comment linking them: so a finding is complete on its own, and a report
+with no such headings is handed back instead. Never commit, push, or open a pull request, and
+never file a ticket yourself: the loop does.
