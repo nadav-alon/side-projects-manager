@@ -108,6 +108,13 @@ export interface DiscoveredTicketRequest {
   title: string;
   body: string;
   blocking?: boolean;
+  /**
+   * The ticket the new one is also a sub-issue of, besides whatever edge
+   * `blocking` gives it: the supertask a spec review run's discovery is
+   * about, so its sub-issue count cannot read all closed while the review's
+   * follow-up is open. Absent opens no sub-issue link.
+   */
+  subIssueOf?: Ticket;
   ready?: boolean;
 }
 

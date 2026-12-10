@@ -707,3 +707,63 @@ describe("routeRunDiscoveries", () => {
     assert.match(routed?.routing.refused[0]?.reason ?? "", /could not find the supertask/);
   });
 });
+
+describe("routeRunDiscoveries sub-issue parent", () => {
+  it("makes a spec review run's prerequisite and suggestion sub-issues of the supertask, the prerequisite still blocking it", async () => {
+    const tracker = new FakeIssueTracker();
+    const supertask = tracker.addSupertask(PILOT, {
+      number: issueNumber(66),
+      title: "Too big for one run",
+    });
+    const specReview = await tracker.createSpecReviewTicket(supertask, "Review it.");
+
+    await routeRunDiscoveries(tracker, specReview, [
+      discovery({ kind: "prerequisite", title: "Needs X" }),
+      discovery({ kind: "suggestion", title: "Could do Y" }),
+    ]);
+
+    const open = await tracker.listOpenIssues(PILOT);
+    const [prerequisite, suggestion] = tracker.discoveredTickets;
+    assert.equal(prerequisite?.blocking, true);
+    assert.equal(suggestion?.blocking, false);
+    for (const opened of [prerequisite, suggestion]) {
+      assert.equal(
+        open.issues.find((issue) => issue.ticket.number === opened?.ticket.number)?.parent,
+        supertask.number,
+      );
+    }
+  });
+
+  it("gives an implementation run's discovery no parent", async () => {
+    const tracker = new FakeIssueTracker();
+    const ticket = tracker.addEligibleTicket(PILOT, implementation());
+
+    await routeRunDiscoveries(tracker, ticket, [discovery({ kind: "suggestion" })]);
+
+    const open = await tracker.listOpenIssues(PILOT);
+    const opened = tracker.discoveredTickets[0]?.ticket;
+    assert.equal(
+      open.issues.find((issue) => issue.ticket.number === opened?.number)?.parent,
+      undefined,
+    );
+  });
+
+  it("gives a review run's discovery no parent", async () => {
+    const tracker = new FakeIssueTracker();
+    const ticket = tracker.addEligibleTicket(PILOT, implementation());
+    const review = await tracker.createReviewTicket(
+      ticket,
+      pullRequestUrl("https://github.com/nadav-alon/pilot/pull/12"),
+    );
+
+    await routeRunDiscoveries(tracker, review, [discovery({ kind: "suggestion" })]);
+
+    const open = await tracker.listOpenIssues(PILOT);
+    const opened = tracker.discoveredTickets[0]?.ticket;
+    assert.ok(opened !== undefined);
+    assert.equal(
+      open.issues.find((issue) => issue.ticket.number === opened.number)?.parent,
+      undefined,
+    );
+  });
+});

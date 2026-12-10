@@ -463,10 +463,11 @@ implementation ticket it belongs to, and lands there, while the pull request tic
 handed back. One filed by a spec review ticket's run is about the supertask it reviews, and lands
 there, while the spec review ticket is the one handed back. Neither is the agent giving up nor the
 setup failing: the ticket itself is wrong or incomplete. By kind: a correction or a clarification
-becomes a comment on the target; a prerequisite becomes a discovered ticket that blocks it, unless
+becomes a comment on the target; a prerequisite becomes a discovered ticket that blocks it (and, filed by a spec review ticket's run, is also a
+sub-issue of the supertask), unless
 it named an already-ticketed, still-open issue, in which case it blocks that one directly instead,
 with a comment naming it, and opens no ticket; a suggestion becomes a discovered ticket with no
-edge, but at most the first one a run files is acted on — the rest are dropped and counted, since a
+blocking edge (a sub-issue of the supertask, when a spec review ticket's run filed it), but at most the first one a run files is acted on — the rest are dropped and counted, since a
 run's own ticket already carries what it found and a pile of unread suggestions helps nobody.
 Clarifications carry no such cap. Every run's prompt also lists, by number and title, the open
 issues already discovered against its target — those whose body carries "Discovered while working
