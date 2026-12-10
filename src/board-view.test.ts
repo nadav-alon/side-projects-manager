@@ -34,6 +34,28 @@ describe("columnOf", () => {
     assert.equal(columnOf(issue({ labels: ["needs-info"] })), "triage");
   });
 
+  it("puts an open needs-grilling ticket in Triage", () => {
+    assert.equal(columnOf(issue({ labels: ["needs-grilling"] })), "triage");
+  });
+
+  it("flags a needs-grilling card with needsGrilling, a needs-triage one not", () => {
+    const snapshot = {
+      projects: [
+        {
+          repo: PILOT,
+          issues: [
+            issue({ number: issueNumber(1), labels: ["needs-grilling"] }),
+            issue({ number: issueNumber(2), labels: ["needs-triage"] }),
+          ],
+        },
+      ],
+    } as unknown as BoardSnapshot;
+    assert.deepEqual(
+      boardCards(snapshot).map((card) => [card.number, card.needsGrilling]),
+      [[1, true], [2, false]],
+    );
+  });
+
   it("splits Ready into agent and human", () => {
     assert.equal(columnOf(issue({ labels: ["ready-for-agent"] })), "ready-agent");
     assert.equal(columnOf(issue({ labels: ["ready-for-human"] })), "ready-human");

@@ -86,6 +86,7 @@ function cardNode(card) {
   if (card.size) node.append(badge("size " + card.size));
   if (card.model) node.append(badge("model " + card.model));
   if (card.turboable) node.append(badge("turboable"));
+  if (card.needsGrilling) node.append(badge("needs-grilling"));
   for (const kind of card.machineTickets) node.append(badge(kind));
   if (card.pullRequest) node.append(...pullRequestBadges(card.pullRequest));
   if (card.blocked) node.append(badge("blocked by " + card.blockers.join(", "), "warn"));
