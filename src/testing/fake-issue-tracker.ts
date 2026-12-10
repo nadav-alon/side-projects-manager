@@ -921,6 +921,13 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       }
     }
 
+    if (discovery.subIssueOf !== undefined) {
+      const child = this.#find(discovered);
+      if (child !== undefined) {
+        child.issue.parent = discovery.subIssueOf.number;
+      }
+    }
+
     const opened: Ticket = { ...discovered, ...(ready && { readyDiscovery: true }) };
     this.discoveredTickets.push({
       discoveredWhile: ticket,

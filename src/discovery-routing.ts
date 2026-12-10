@@ -315,6 +315,7 @@ async function fileDiscovery(
     body: discovery.body,
     blocking: discovery.kind === "prerequisite",
     ready: opensReady(target, discovery),
+    ...(isSpecReviewTicket(runTicket) && { subIssueOf: target }),
   });
   return { discovery, action: "discovered-ticket", ticket };
 }

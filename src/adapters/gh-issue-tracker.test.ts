@@ -863,6 +863,25 @@ describe("ghIssueTracker.createDiscoveredTicket", () => {
     assert.equal(discovered.title, DISCOVERY.title);
   });
 
+  it("links the new issue as a sub-issue of subIssueOf, keyed on its database id", async (t) => {
+    const gh = await recordingGh(t, WORKING);
+    const supertask: Ticket = { repo: PILOT, number: issueNumber(9), title: "Big" };
+
+    await ghIssueTracker().createDiscoveredTicket(TICKET, { ...DISCOVERY, subIssueOf: supertask });
+
+    const link = callWith(await gh.calls(), "repos/nadav-alon/pilot/issues/9/sub_issues");
+    assert.ok(link, "the discovered ticket should be linked under the supertask");
+    assert.ok(link.includes(`sub_issue_id=${DISCOVERED_ID}`));
+  });
+
+  it("adds no sub-issue link when subIssueOf is absent", async (t) => {
+    const gh = await recordingGh(t, WORKING);
+
+    await ghIssueTracker().createDiscoveredTicket(TICKET, DISCOVERY);
+
+    assert.equal(callWith(await gh.calls(), "sub_issues"), undefined);
+  });
+
   it("adds no edge when blocking is not asked for", async (t) => {
     const gh = await recordingGh(t, WORKING);
 

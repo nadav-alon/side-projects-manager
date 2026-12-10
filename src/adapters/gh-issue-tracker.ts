@@ -602,6 +602,15 @@ export function ghIssueTracker(
         }
       }
 
+      if (discovery.subIssueOf !== undefined) {
+        await linkOrExplain(
+          discovered,
+          discovery.subIssueOf,
+          async () => discoveredBody(ticket, discovery.body),
+          `Opened #${discovered.number} in ${discovered.repo}`,
+        );
+      }
+
       return discovered;
     },
 
