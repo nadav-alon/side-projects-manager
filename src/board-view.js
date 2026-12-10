@@ -101,8 +101,9 @@ export function boardCards(snapshot) {
   return cards;
 }
 
-/** The hues a project's colour is drawn from, spread round the wheel. */
-const HUES = [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345];
+/** Hues are spread round the wheel in steps of this many degrees (24 hues). */
+const HUE_STEP = 15;
+const HUES = Array.from({ length: 360 / HUE_STEP }, (_, i) => i * HUE_STEP);
 
 /**
  * A project's colour: a fixed palette entry picked by a stable hash (FNV-1a)

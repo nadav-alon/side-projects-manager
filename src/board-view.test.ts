@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
@@ -372,15 +371,9 @@ describe("supertaskProgress", () => {
 });
 
 describe("projectColour", () => {
-  it("is the same for a project on every call", () => {
-    assert.equal(projectColour(PILOT), projectColour(repoSlug("nadav-alon/pilot")));
-  });
-
-  it("differs between the registered projects", () => {
-    const registry = JSON.parse(readFileSync(new URL("../registry.json", import.meta.url), "utf8")) as {
-      projects: { repo: string }[];
-    };
-    const colours = registry.projects.map(({ repo }) => projectColour(repoSlug(repo)));
-    assert.equal(new Set(colours).size, colours.length);
+  it("is a fixed colour per project, whatever else is registered", () => {
+    assert.equal(projectColour(PILOT), "hsl(165 65% 45%)");
+    assert.equal(projectColour(repoSlug("nadav-alon/a")), "hsl(270 65% 45%)");
+    assert.equal(projectColour(repoSlug("nadav-alon/b")), "hsl(105 65% 45%)");
   });
 });
