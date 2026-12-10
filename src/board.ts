@@ -121,7 +121,7 @@ export interface BoardProject {
   verdict?: ProjectVerdict;
   /** Where the loop walks this project among the others, from 0; absent when it has no eligible ticket. */
   queueRank?: number;
-  /** More open issues than one read keeps. */
+  /** More open issues, or more recently closed ones, than one read keeps: the board and queue for this project are incomplete. */
   truncated: boolean;
   issues: BoardIssue[];
 }
@@ -230,7 +230,7 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
         paused: read.project.paused,
         ...(entry !== undefined && { verdict: entry.outcome.verdict }),
         ...(eligible.length > 0 && { queueRank: rank }),
-        truncated: read.open.truncated,
+        truncated: read.open.truncated || read.closedTruncated,
         issues: issuesOf(read, eligible),
       };
       return board;
