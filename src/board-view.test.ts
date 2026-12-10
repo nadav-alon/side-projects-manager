@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { boardCards, columnOf, filterCards, incompleteNotices, queueNotice, queueSections, readTime, supertasksOf } from "./board-view.js";
+import { boardCards, columnOf, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertasksOf } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -249,17 +249,17 @@ describe("filterCards", () => {
   });
 });
 
-describe("incompleteNotices", () => {
+describe("truncationNotices", () => {
   it("names each project whose read was cut off, and none that was read whole", () => {
     const whole = { repo: repoSlug("a/whole"), paused: false, truncated: false, issues: [] };
     const cut = { repo: repoSlug("a/cut"), paused: false, truncated: true, issues: [] };
     const failed = { repo: repoSlug("a/failed"), paused: false, error: "boom" };
 
-    const notices = incompleteNotices({ ...snapshotOf(), projects: [whole, cut, failed] });
+    const notices = truncationNotices({ ...snapshotOf(), projects: [whole, cut, failed] });
 
     assert.equal(notices.length, 1);
-    assert.match(notices[0]!, /^a\/cut: .*incomplete/);
-    assert.deepEqual(incompleteNotices({ ...snapshotOf(), projects: [whole] }), []);
+    assert.match(notices[0]!, /^a\/cut: .*cut off/);
+    assert.deepEqual(truncationNotices({ ...snapshotOf(), projects: [whole] }), []);
   });
 });
 

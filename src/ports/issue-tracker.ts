@@ -1090,8 +1090,8 @@ export interface IssueTracker {
   /**
    * The issues of `repo` that closed at or after `since`, newest first and
    * no more than the adapter's own limit, and whether more than that closed.
-   * What the board reads its Done
-   * column from; nothing the loop selects from. None is a normal answer.
+   * What the board reads its Done column from; nothing the loop selects
+   * from. None is a normal answer.
    */
   listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<RecentlyClosedIssues>;
   /**

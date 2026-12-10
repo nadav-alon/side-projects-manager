@@ -1,7 +1,7 @@
 import { RESUME_COMMAND, type Halt } from "./halt.ts";
 import type {
   ChecksStatus,
-  ClosedIssue,
+  RecentlyClosedIssues,
   IssueNumber,
   IssueReference,
   IssueTracker,
@@ -121,7 +121,7 @@ export interface BoardProject {
   verdict?: ProjectVerdict;
   /** Where the loop walks this project among the others, from 0; absent when it has no eligible ticket. */
   queueRank?: number;
-  /** More open issues, or more recently closed ones, than one read keeps: the board and queue for this project are incomplete. */
+  /** More open issues, or more recently closed ones, than one read keeps: what the board and queue show for this project was cut off. */
   truncated: boolean;
   issues: BoardIssue[];
 }
@@ -157,8 +157,7 @@ interface ProjectRead {
   kind: "read";
   project: RegisteredProject;
   open: OpenIssues;
-  closed: ClosedIssue[];
-  closedTruncated: boolean;
+  closed: RecentlyClosedIssues;
   pullRequests: Map<IssueNumber, BoardPullRequest>;
   supertaskCounts: Map<IssueNumber, SubIssueCounts>;
 }
@@ -230,7 +229,7 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
         paused: read.project.paused,
         ...(entry !== undefined && { verdict: entry.outcome.verdict }),
         ...(eligible.length > 0 && { queueRank: rank }),
-        truncated: read.open.truncated || read.closedTruncated,
+        truncated: read.open.truncated || read.closed.truncated,
         issues: issuesOf(read, eligible),
       };
       return board;
@@ -285,8 +284,7 @@ async function readProject(
     kind: "read",
     project,
     open,
-    closed: closed.issues,
-    closedTruncated: closed.truncated,
+    closed,
     pullRequests,
     supertaskCounts,
   };
@@ -314,7 +312,7 @@ function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] 
     if (parent === undefined) {
       return undefined;
     }
-    const resolved = [...read.open.issues, ...read.closed].find(
+    const resolved = [...read.open.issues, ...read.closed.issues].find(
       ({ ticket }) => ticket.number === parent,
     )?.ticket;
     const counts = read.supertaskCounts.get(parent);
@@ -356,7 +354,7 @@ function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] 
       };
     });
 
-  const done = read.closed
+  const done = read.closed.issues
     .filter(({ ticket }) => !isSummary(ticket))
     .map(
       ({ ticket, labels, parent, closedAt }): BoardIssue => ({

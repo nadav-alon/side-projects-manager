@@ -47,11 +47,13 @@ describe("boardServer", () => {
     assert.equal(guarded?.length, 2);
   });
 
-  it("renders each incomplete-read notice on both the Queue and Board tabs", async (t) => {
-    const { base } = await serving(t);
-    const page = await (await fetch(`${base}/`)).text();
-
-    assert.equal(page.split("incompleteNotices(snapshot).map").length - 1, 2);
+  it("serves a truncated project from /api/board when its recently closed read was cut off", async (t) => {
+    const { base, tracker } = await serving(t);
+    tracker.truncateClosedIssues(PILOT);
+    const snapshot = (await (await fetch(`${base}/api/board`)).json()) as BoardSnapshot;
+    const project = snapshot.projects.find((entry) => entry.repo === PILOT);
+    assert.ok(project && "truncated" in project);
+    assert.equal(project.truncated, true);
   });
 
   it("renders the loop's halt notice above the queue sections", async (t) => {

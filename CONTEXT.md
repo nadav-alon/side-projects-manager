@@ -586,7 +586,9 @@ A project with more open issues than the loop reads in one morning. Every open i
 only eligible tickets, since ticket priority can reach a ticket through issues that are not
 themselves eligible; the newest are the ones read, since a new ticket given a priority label costs
 more to miss than an old one. An issue not read neither is selected nor passes on its priority
-label. The summary names the project so the developer can thin it.
+label. The summary names the project so the developer can thin it. The board's read of recently
+closed issues is truncated the same way when more closed in its window than one read keeps; the
+board then says its read was "cut off", on the Board and Queue tabs alike.
 _Avoid_: overflow, capped backlog, full queue
 
 **Supertask**:

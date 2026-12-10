@@ -69,7 +69,7 @@ export interface QueueSection {
 
 export function queueSections(snapshot: BoardSnapshot): QueueSection[];
 
-export function incompleteNotices(snapshot: BoardSnapshot): string[];
+export function truncationNotices(snapshot: BoardSnapshot): string[];
 
 export function queueNotice(snapshot: BoardSnapshot): string | undefined;
 

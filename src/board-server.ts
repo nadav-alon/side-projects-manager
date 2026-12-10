@@ -52,7 +52,7 @@ export const BOARD_PAGE = `<!doctype html>
 <div id="filters" hidden></div>
 <main id="columns" hidden></main>
 <script type="module">
-import { COLUMNS, boardCards, filterCards, incompleteNotices, queueNotice, queueSections, readTime, supertasksOf } from "/board-view.js";
+import { COLUMNS, boardCards, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -135,7 +135,7 @@ function render() {
   const cards = filterCards(boardCards(snapshot), { repos: enabled, supertask });
   const columns = document.getElementById("columns");
   columns.replaceChildren(
-    ...incompleteNotices(snapshot).map((text) => element("p", text, "notice")),
+    ...truncationNotices(snapshot).map((text) => element("p", text, "notice")),
     ...COLUMNS.map((column) => {
       const mine = cards.filter((card) => card.column === column.id);
       const node = element("section", undefined, "column");
@@ -172,7 +172,7 @@ function renderQueue() {
   const notice = queueNotice(snapshot);
   document.getElementById("queue").replaceChildren(
     ...(notice === undefined ? [] : [element("p", notice, "notice")]),
-    ...incompleteNotices(snapshot).map((text) => element("p", text, "notice")),
+    ...truncationNotices(snapshot).map((text) => element("p", text, "notice")),
     ...queueSections(snapshot).map((entry) => {
       const node = element("section");
       if (entry.error !== undefined) {
