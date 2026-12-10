@@ -302,7 +302,7 @@ describe("boardServer's supertask sidebar", () => {
   });
   const snapshot = {
     projects: [
-      { repo: "o/a", issues: [issueRow(3, { supertask: true }), issueRow(4, { supertask: true }), issueRow(5, { parent: { number: 3, closed: 1, total: 4 } })] },
+      { repo: "o/a", issues: [issueRow(3, { supertask: true, subIssueCounts: { closed: 1, total: 4 } }), issueRow(4, { supertask: true, subIssueCounts: { closed: 0, total: 0 } }), issueRow(5, { parent: { number: 3, closed: 1, total: 4 } })] },
       { repo: "o/b", issues: [issueRow(7, { supertask: true })] },
     ],
   };
