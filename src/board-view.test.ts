@@ -248,6 +248,22 @@ describe("queueSections", () => {
     assert.deepEqual(tickets[3]?.blockers, ["a/b#9"]);
   });
 
+  it("names each holding triage label, and the first of two in the loop's precedence", () => {
+    const held = (labels: string[]) => {
+      const [section] = queueSections({
+        generatedAt: "now",
+        projects: [project({ issues: [issue({ labels })] })],
+      } as unknown as BoardSnapshot);
+      return section?.tickets[0]?.reason;
+    };
+
+    for (const label of ["needs-grilling", "ready-for-human", "needs-triage", "needs-info", "parked"]) {
+      assert.equal(held([label]), label);
+    }
+    assert.equal(held(["parked", "needs-info"]), "needs-info");
+    assert.equal(held(["needs-triage", "needs-grilling"]), "needs-grilling");
+  });
+
   it("calls a paused project paused", () => {
     const [section] = queueSections({ generatedAt: "now", projects: [project({ paused: true })] } as unknown as BoardSnapshot);
     assert.equal(section?.verdict, "paused");

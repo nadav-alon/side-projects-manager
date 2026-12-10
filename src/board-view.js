@@ -156,7 +156,8 @@ const VERDICTS = {
  * The Queue tab: one section per project in the loop's walk order (the project
  * it selects next first), each with its verdict and its open tickets — the
  * eligible ones in selection order, then the held ones, each with the `reason`
- * it is held (a supertask, blocked, the triage label holding it, or "no triage label"). A project the
+ * it is held (a supertask, blocked, the triage label holding it, "no triage label", or
+ * "not selectable" for a `ready-for-agent` ticket the loop skips anyway). A project the
  * board could not read has an `error` and no tickets.
  */
 export function queueSections(snapshot) {
