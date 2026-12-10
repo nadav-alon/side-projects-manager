@@ -58,6 +58,9 @@ describe("boardServer", () => {
     const { base } = await serving(t);
     const page = await (await fetch(`${base}/`)).text();
     assert.match(page, /\[hidden\]\s*\{\s*display:\s*none\s*!important/);
+    assert.match(page, /getElementById\("queue"\)\.hidden = name !== "queue"/);
+    assert.match(page, /getElementById\("filters"\)\.hidden = name !== "board"/);
+    assert.match(page, /getElementById\("columns"\)\.hidden = name !== "board"/);
   });
 
   it("renders a kind badge on a review card and none on an implementation card", async (t) => {
