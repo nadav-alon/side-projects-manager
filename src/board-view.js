@@ -194,3 +194,15 @@ export function queueSections(snapshot) {
       };
     });
 }
+
+/**
+ * The snapshot's read time in the browser's local time, to the minute ("13:36"),
+ * with the local date ahead of it ("2026-12-09 13:36") when it is not `now`'s day.
+ */
+export function readTime(iso, now = new Date()) {
+  const read = new Date(iso);
+  const two = (value) => String(value).padStart(2, "0");
+  const day = (date) => date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate());
+  const time = two(read.getHours()) + ":" + two(read.getMinutes());
+  return day(read) === day(now) ? time : day(read) + " " + time;
+}

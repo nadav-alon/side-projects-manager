@@ -49,7 +49,7 @@ export const BOARD_PAGE = `<!doctype html>
 <div id="filters" hidden></div>
 <main id="columns" hidden></main>
 <script type="module">
-import { COLUMNS, boardCards, filterCards, queueSections, supertasksOf } from "/board-view.js";
+import { COLUMNS, boardCards, filterCards, queueSections, readTime, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -139,7 +139,7 @@ function render() {
   );
   const failed = snapshot.projects.filter((project) => "error" in project);
   document.getElementById("status").textContent =
-    "Read " + snapshot.generatedAt + failed.map((project) => " · " + project.repo + " failed: " + project.error).join("");
+    "Read " + readTime(snapshot.generatedAt) + failed.map((project) => " · " + project.repo + " failed: " + project.error).join("");
 }
 
 function queueTicketNode(ticket) {
