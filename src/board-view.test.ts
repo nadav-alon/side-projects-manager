@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { boardCards, columnOf, filterCards, queueSections, readTime, supertasksOf } from "./board-view.js";
+import { boardCards, columnOf, filterCards, queueNotice, queueSections, readTime, supertasksOf } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -84,6 +84,8 @@ describe("columnOf", () => {
 function snapshotOf(...issues: BoardIssue[]): BoardSnapshot {
   return {
     generatedAt: "2026-12-09T00:00:00.000Z",
+    halted: false,
+    resumeCommand: "npm run resume",
     projects: [
       { repo: PILOT, paused: false, truncated: false, issues },
     ],
@@ -178,6 +180,8 @@ describe("boardCards", () => {
     assert.deepEqual(
       boardCards({
         generatedAt: "x",
+        halted: false,
+    resumeCommand: "npm run resume",
         projects: [{ repo: PILOT, paused: false, error: "boom" }],
       }),
       [],
@@ -206,6 +210,8 @@ describe("filterCards", () => {
   const OTHER = repoSlug("nadav-alon/other");
   const cards = boardCards({
     generatedAt: "x",
+    halted: false,
+    resumeCommand: "npm run resume",
     projects: [
       {
         repo: PILOT,
@@ -240,6 +246,13 @@ describe("filterCards", () => {
     const narrowed = filterCards(cards, { supertask: { repo: PILOT, number: issueNumber(3) } });
 
     assert.deepEqual(narrowed.map((card) => `${card.repo}#${card.number}`), [`${PILOT}#1`]);
+  });
+});
+
+describe("queueNotice", () => {
+  it("says the loop is halted when the snapshot is, and nothing otherwise", () => {
+    assert.match(queueNotice({ ...snapshotOf(), halted: true })!, /halted.*npm run resume/);
+    assert.equal(queueNotice({ ...snapshotOf(), halted: false }), undefined);
   });
 });
 

@@ -19,12 +19,14 @@ const PILOT = repoSlug("nadav-alon/pilot");
 const SECRET = repoSlug("nadav-alon/secret");
 
 function world() {
+  const halted = { value: false };
   const tracker = new FakeIssueTracker();
   const repoHost = new FakeRepoHost();
   const store = new FakeStore();
   const clock = new FakeClock();
-  const ports: BoardPorts = { tracker, repoHost, store, now: () => clock.now() };
-  return { tracker, repoHost, store, clock, ports };
+  const halt = { engaged: async () => halted.value };
+  const ports: BoardPorts = { tracker, repoHost, store, halt, now: () => clock.now() };
+  return { tracker, repoHost, store, clock, ports, halted };
 }
 
 async function projectOf(ports: BoardPorts, repo: RepoSlug): Promise<BoardProject> {
@@ -34,6 +36,29 @@ async function projectOf(ports: BoardPorts, repo: RepoSlug): Promise<BoardProjec
 }
 
 describe("boardSnapshot", () => {
+  it("says whether the halt is engaged, read afresh each time", async () => {
+    const { ports, halted } = world();
+    assert.equal((await boardSnapshot(ports)).halted, false);
+    halted.value = true;
+    assert.equal((await boardSnapshot(ports)).halted, true);
+    assert.equal((await boardSnapshot(ports)).resumeCommand, "npm run resume");
+  });
+
+  it("still loads the board, with halted unknown, when the halt cannot be read", async () => {
+    const { store, ports } = world();
+    store.register(PILOT);
+    const snapshot = await boardSnapshot({
+      ...ports,
+      halt: {
+        engaged: async () => {
+          throw new Error("EACCES");
+        },
+      },
+    });
+    assert.equal(snapshot.halted, undefined);
+    assert.equal(snapshot.projects.length, 1);
+  });
+
   it("carries every registered project, the paused and private ones too", async () => {
     const { tracker, store, clock, ports } = world();
     store.register(PILOT);

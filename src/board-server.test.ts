@@ -20,6 +20,7 @@ async function serving(t: TestContext, ports?: Partial<BoardPorts>) {
     store,
     tracker,
     repoHost: new FakeRepoHost(),
+    halt: { engaged: async () => false },
     now: () => clock.now(),
     ...ports,
   });
@@ -44,6 +45,19 @@ describe("boardServer", () => {
     const page = await (await fetch(`${base}/`)).text();
     const guarded = page.match(/if \((?:card|ticket)\.url\.startsWith\("https:\/\/"\)\) node\.href = (?:card|ticket)\.url;/g);
     assert.equal(guarded?.length, 2);
+  });
+
+  it("renders the loop's halt notice above the queue sections", async (t) => {
+    const { base } = await serving(t);
+    const page = await (await fetch(`${base}/`)).text();
+    assert.match(page, /queueNotice\(snapshot\)/);
+    assert.match(page, /element\("p", notice, "notice"\)/);
+  });
+
+  it("serves a halted snapshot from /api/board when the halt is engaged", async (t) => {
+    const { base } = await serving(t, { halt: { engaged: async () => true } });
+    const snapshot = (await (await fetch(`${base}/api/board`)).json()) as BoardSnapshot;
+    assert.equal(snapshot.halted, true);
   });
 
   it("serves a queue that folds each project's held tickets under a closed 'N held' details", async (t) => {

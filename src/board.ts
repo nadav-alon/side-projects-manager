@@ -1,3 +1,4 @@
+import { RESUME_COMMAND, type Halt } from "./halt.ts";
 import type {
   ChecksStatus,
   ClosedIssue,
@@ -48,6 +49,8 @@ export interface BoardPorts {
     | "readChecksStatus"
     | "readPullRequestLabels"
   >;
+  /** Whether the loop is halted: the one fact about the whole loop the Queue tab states. */
+  halt: Pick<Halt, "engaged">;
   now(): Date;
 }
 
@@ -132,6 +135,14 @@ export interface BoardProjectError {
 
 export interface BoardSnapshot {
   generatedAt: string;
+  /**
+   * Whether the halt is engaged, so no trigger will work the queue until
+   * `resume`. `undefined` when the halt could not be read: the board then
+   * claims nothing either way.
+   */
+  halted?: boolean | undefined;
+  /** The command that clears the halt: {@link RESUME_COMMAND}, carried so the page never spells it itself. */
+  resumeCommand: string;
   projects: (BoardProject | BoardProjectError)[];
 }
 
@@ -166,9 +177,11 @@ const isSummary = (ticket: Ticket) => ticket.title.startsWith(SUMMARY_TITLE_PREF
 export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
   const now = ports.now();
   const since = new Date(now.getTime() - DONE_WINDOW_DAYS * DAY);
-  const [registry, state] = await Promise.all([
+  const [registry, state, halted] = await Promise.all([
     ports.store.loadRegistry(),
     ports.store.loadState(),
+    // A halt file that cannot be read must not take the board down with it.
+    ports.halt.engaged().catch(() => undefined),
   ]);
 
   const reads = await Promise.all(
@@ -202,6 +215,8 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
 
   return {
     generatedAt: now.toISOString(),
+    halted,
+    resumeCommand: RESUME_COMMAND,
     projects: reads.map((read): BoardProject | BoardProjectError => {
       if (read.kind === "failed") {
         return { repo: read.repo, paused: read.paused, error: read.error };
