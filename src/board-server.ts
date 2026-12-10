@@ -22,8 +22,9 @@ export const BOARD_PAGE = `<!doctype html>
   nav button[aria-selected="true"] { border-bottom: 2px solid #0969da; font-weight: 600; }
   [hidden] { display: none !important; }
   #filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .5rem 1rem; }
+  #projects { display: flex; flex-wrap: wrap; gap: .75rem; }
   #filters label { display: inline-flex; gap: .25rem; align-items: center; background: #fff; border: 1px solid #d0d7de; border-radius: 1rem; padding: .1rem .6rem; }
-  #columns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; align-items: start; }
+  #columns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; align-items: start; flex: 1; min-width: 0; }
   .column { background: #e9ecef; border-radius: 6px; padding: .5rem; }
   .column h2 { font-size: 1rem; margin: 0 0 .5rem; }
   .card { display: block; background: #fff; border: 1px solid #d0d7de; border-left: 5px solid var(--project, #d0d7de); border-radius: 6px; padding: .5rem; margin-bottom: .5rem; color: inherit; text-decoration: none; }
@@ -38,8 +39,8 @@ export const BOARD_PAGE = `<!doctype html>
   .badge.warn { background: #ffebe9; }
   .badge.ok { background: #dafbe1; }
   .badge.chip { background: #fbefff; }
+  button.badge { border: 0; font: inherit; font-size: .75em; cursor: pointer; }
   #board { display: flex; gap: .75rem; align-items: start; padding: 0 1rem 1rem; }
-  #columns { flex: 1; min-width: 0; padding: 0; }
   #supertasks { flex: 0 0 15rem; }
   #supertasks h2 { font-size: 1rem; margin: 0 0 .5rem; }
   .tile { display: block; width: 100%; text-align: left; font: inherit; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; padding: .5rem; margin-bottom: .5rem; cursor: pointer; }
@@ -107,11 +108,13 @@ function cardNode(card) {
   node.append(element("div", card.title), element("div", card.repo + "#" + card.number, "ref"));
   if (card.kind !== "implementation") node.append(badge(card.kind));
   if (card.parent) {
-    const chip = badge("↑ " + (card.parent.title ?? "#" + card.parent.number), "chip");
+    const chip = element("button", "↑ " + (card.parent.title ?? "#" + card.parent.number), "badge chip");
     chip.addEventListener("click", (event) => {
+      const parent = { repo: card.repo, number: card.parent.number };
+      if (!supertasksOf(snapshot, { repos: enabled }).some((entry) => sameSupertask(parent, entry))) return;
       event.preventDefault();
       event.stopPropagation();
-      setSupertask({ repo: card.repo, number: card.parent.number });
+      selectSupertask(parent);
     });
     node.append(chip);
   }
@@ -126,9 +129,9 @@ function cardNode(card) {
   return node;
 }
 
-function renderFilters() {
-  const filters = document.getElementById("projects");
-  filters.replaceChildren();
+function renderProjects() {
+  const projects = document.getElementById("projects");
+  projects.replaceChildren();
   for (const repo of repos) {
     const label = element("label");
     const box = element("input");
@@ -141,7 +144,7 @@ function renderFilters() {
     const swatch = element("span", undefined, "swatch");
     paint(swatch, repo);
     label.append(box, swatch, repo);
-    filters.append(label);
+    projects.append(label);
   }
 }
 
@@ -149,6 +152,11 @@ const sameSupertask = (a, b) => a !== undefined && a.repo === b.repo && a.number
 
 function setSupertask(chosen) {
   supertask = sameSupertask(supertask, chosen) ? undefined : chosen;
+  render();
+}
+
+function selectSupertask(chosen) {
+  supertask = chosen;
   render();
 }
 
@@ -171,25 +179,10 @@ function renderSupertasks() {
   const chip = document.getElementById("chip");
   chip.replaceChildren();
   if (supertask) {
-    const clear = badge("children of #" + supertask.number + " ×", "chip");
+    const clear = element("button", "children of #" + supertask.number + " ×", "badge chip");
     clear.addEventListener("click", () => setSupertask(supertask));
     chip.append(clear);
   }
-<<<<<<< HEAD
-  for (const entry of entries) {
-    const progress = supertaskProgress(entry);
-    const key = entry.repo + "#" + entry.number;
-    select.append(new Option(key + " " + entry.title + progress, key));
-  }
-  select.value = supertask ? supertask.repo + "#" + supertask.number : "";
-  select.addEventListener("change", () => {
-    const [repo, number] = select.value.split("#");
-    supertask = select.value === "" ? undefined : { repo, number: Number(number) };
-    render();
-  });
-  filters.append(select);
-=======
->>>>>>> ed02a3d6 (Board: supertasks are a sidebar of progress tiles that filter the columns (#2335))
 }
 
 function render() {
@@ -292,7 +285,7 @@ async function load() {
     if (!known.has(project.repo)) enabled.add(project.repo);
   }
   renderQueue();
-  renderFilters();
+  renderProjects();
   render();
 }
 
