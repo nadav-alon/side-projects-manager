@@ -142,8 +142,12 @@ function render() {
     "Read " + snapshot.generatedAt + failed.map((project) => " · " + project.repo + " failed: " + project.error).join("");
 }
 
+function isHeld(ticket) {
+  return Boolean(ticket.reason);
+}
+
 function queueTicketNode(ticket) {
-  const node = element("a", undefined, "card" + (ticket.reason ? " greyed" : ""));
+  const node = element("a", undefined, "card" + (isHeld(ticket) ? " greyed" : ""));
   if (ticket.url.startsWith("https://")) node.href = ticket.url;
   node.target = "_blank";
   node.rel = "noopener noreferrer";
@@ -165,10 +169,10 @@ function renderQueue() {
       if (entry.error !== undefined) {
         node.append(element("h2", entry.repo), element("p", entry.error, "error"));
       } else {
-        const held = entry.tickets.filter((ticket) => ticket.reason);
+        const held = entry.tickets.filter(isHeld);
         node.append(
           element("h2", entry.repo + " — " + entry.verdict),
-          ...entry.tickets.filter((ticket) => !ticket.reason).map(queueTicketNode),
+          ...entry.tickets.filter((ticket) => !isHeld(ticket)).map(queueTicketNode),
         );
         if (held.length > 0) {
           const fold = element("details");
