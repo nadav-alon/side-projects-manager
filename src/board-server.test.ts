@@ -46,6 +46,14 @@ describe("boardServer", () => {
     assert.equal(guarded?.length, 2);
   });
 
+  it("serves a queue that folds each project's held tickets under a closed 'N held' details", async (t) => {
+    const { base } = await serving(t);
+    const page = await (await fetch(`${base}/`)).text();
+    assert.match(page, /element\("details"\)/);
+    assert.match(page, /element\("summary", held\.length \+ " held"\)/);
+    assert.doesNotMatch(page, /fold\.open|setAttribute\("open"/);
+  });
+
   it("serves the page shell at /", async (t) => {
     const { base } = await serving(t);
 

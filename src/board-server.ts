@@ -165,7 +165,16 @@ function renderQueue() {
       if (entry.error !== undefined) {
         node.append(element("h2", entry.repo), element("p", entry.error, "error"));
       } else {
-        node.append(element("h2", entry.repo + " — " + entry.verdict), ...entry.tickets.map(queueTicketNode));
+        const held = entry.tickets.filter((ticket) => ticket.reason);
+        node.append(
+          element("h2", entry.repo + " — " + entry.verdict),
+          ...entry.tickets.filter((ticket) => !ticket.reason).map(queueTicketNode),
+        );
+        if (held.length > 0) {
+          const fold = element("details");
+          fold.append(element("summary", held.length + " held"), ...held.map(queueTicketNode));
+          node.append(fold);
+        }
       }
       return node;
     }),
