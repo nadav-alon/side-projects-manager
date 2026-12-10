@@ -191,18 +191,23 @@ describe("boardCards", () => {
 
 describe("supertasksOf", () => {
   it("lists every supertask with how many of its sub-issues are closed", () => {
-    const parent = { number: issueNumber(3), title: "Epic", closed: 1, total: 4 };
     const supertasks = supertasksOf(
-      snapshotOf(
-        issue({ number: issueNumber(3), title: "Epic", supertask: true }),
-        issue({ labels: ["ready-for-agent"], parent }),
-      ),
+      snapshotOf(issue({ number: issueNumber(3), title: "Epic", supertask: true, subIssues: { closed: 1, total: 4 } })),
     );
 
     assert.equal(supertasks.length, 1);
     assert.equal(supertasks[0]?.title, "Epic");
     assert.equal(supertasks[0]?.closed, 1);
     assert.equal(supertasks[0]?.total, 4);
+  });
+
+  it("carries the counts of a supertask with no child in the snapshot", () => {
+    const supertasks = supertasksOf(
+      snapshotOf(issue({ supertask: true, subIssues: { closed: 0, total: 0 } })),
+    );
+
+    assert.equal(supertasks[0]?.closed, 0);
+    assert.equal(supertasks[0]?.total, 0);
   });
 });
 

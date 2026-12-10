@@ -186,6 +186,22 @@ describe("boardSnapshot", () => {
     assert.equal(issues.find(({ number }) => number === 1)?.supertask, true);
   });
 
+  it("carries a supertask's own counts, with or without a child", async () => {
+    const { tracker, store, ports } = world();
+    store.register(PILOT);
+    const empty = tracker.addSupertask(PILOT, { number: issueNumber(1), title: "Empty" });
+    const full = tracker.addSupertask(PILOT, { number: issueNumber(2), title: "Full" });
+    const child = tracker.addEligibleTicket(PILOT, { number: issueNumber(3), title: "Child", parent: full.number });
+    tracker.closeOutOfBand(child);
+
+    const { issues } = await projectOf(ports, PILOT);
+    const of = (number: number) => issues.find((issue) => issue.number === number);
+
+    assert.deepEqual(of(empty.number)?.subIssues, { closed: 0, total: 0 });
+    assert.deepEqual(of(full.number)?.subIssues, { closed: 1, total: 1 });
+    assert.equal(of(3)?.subIssues, undefined);
+  });
+
   it("names a parent supertask closed within the Done window", async () => {
     const { tracker, store, ports } = world();
     store.register(PILOT);

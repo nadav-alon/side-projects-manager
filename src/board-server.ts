@@ -118,7 +118,7 @@ function renderFilters() {
     supertask = undefined;
   }
   for (const entry of entries) {
-    const progress = entry.total === undefined ? "" : " " + entry.closed + "/" + entry.total + " closed";
+    const progress = entry.total === undefined ? "" : entry.total === 0 ? " no sub-issues" : " " + entry.closed + "/" + entry.total + " closed";
     const key = entry.repo + "#" + entry.number;
     select.append(new Option(key + " " + entry.title + progress, key));
   }

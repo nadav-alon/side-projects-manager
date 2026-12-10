@@ -100,6 +100,8 @@ export interface BoardIssue {
   labels: readonly string[];
   kind: TicketKind;
   supertask: boolean;
+  /** A supertask's own sub-issue counts, 0 of 0 when it has none; absent on any other issue. */
+  subIssues?: SubIssueCounts;
   parent?: BoardParent;
   /** Absent on a closed issue, whose blockers the board does not read — not the same as none. */
   openBlockers?: readonly IssueReference[];
@@ -329,6 +331,7 @@ function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] 
     parent: IssueNumber | undefined,
   ) => {
     const shownParent = parentOf(parent);
+    const subIssues = read.supertaskCounts.get(ticket.number);
     return {
       number: ticket.number,
       title: ticket.title,
@@ -336,6 +339,7 @@ function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] 
       labels,
       kind: ticketKind(ticket),
       supertask: isSupertask(ticket),
+      ...(subIssues !== undefined && { subIssues }),
       ...(shownParent !== undefined && { parent: shownParent }),
     };
   };

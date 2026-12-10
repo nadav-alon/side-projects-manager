@@ -117,14 +117,13 @@ export function supertasksOf(snapshot) {
       if (!issue.supertask || hasLabel(issue, "wontfix")) {
         continue;
       }
-      const child = project.issues.find((other) => other.parent?.number === issue.number);
       found.push({
         repo: project.repo,
         number: issue.number,
         title: issue.title,
         url: issue.url,
-        closed: child?.parent?.closed,
-        total: child?.parent?.total,
+        closed: issue.subIssues?.closed,
+        total: issue.subIssues?.total,
       });
     }
   }
