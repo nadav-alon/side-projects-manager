@@ -44,6 +44,7 @@ import {
   carriesDesignReviewLabel,
   DESIGN_REVIEW_LABEL,
   carriesSupertaskLabel,
+  findingBody,
   discoveredBody,
   discoveredTicketLabels,
   issueNumber,
@@ -223,6 +224,14 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   readonly rewrittenTickets: ({ ticket: IssueReference } & BumpTicketText)[] = [];
   /** The bump tickets closed, in the order closed, with what each was told. */
   readonly closedBumpTickets: { ticket: Ticket; comment: string }[] = [];
+  /** The finding tickets opened, in order, with the review each came from and the body it carries. */
+  readonly findingTickets: { review: Ticket; ticket: Ticket; body: string }[] = [];
+  /** The UX and design review tickets closed after filing their findings, with what each was told. */
+  readonly closedFiledReviewTickets: { ticket: Ticket; comment: string }[] = [];
+  /** When set, `createFindingTicket` throws this message. */
+  findingTicketFailure: string | undefined;
+  /** When set, `closeFiledReviewTicket` throws this message. */
+  closeFiledReviewFailure: string | undefined;
   /** The ux-script tickets opened, in the order they were opened. */
   readonly uxScriptTickets: Ticket[] = [];
 
@@ -897,6 +906,38 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
    * to its own open blockers, the same fact `openBlockers` reports from on
    * the next `listOpenIssues`.
    */
+  /** Opens a finding ticket in `repo` carrying `discoveredTicketLabels(false)`, keeping what it was told. */
+  async createFindingTicket(
+    repo: RepoSlug,
+    review: Ticket,
+    finding: { title: string; body: string },
+  ): Promise<Ticket> {
+    if (this.findingTicketFailure !== undefined) {
+      throw new Error(this.findingTicketFailure);
+    }
+    const [firstLabel, ...restLabels] = discoveredTicketLabels(false);
+    const opened = this.#add(
+      repo,
+      { number: this.#nextNumber(repo, { ...review, number: issueNumber(0) }), title: finding.title },
+      firstLabel,
+    );
+    for (const label of restLabels) {
+      this.addLabel(opened, label);
+    }
+    this.findingTickets.push({ review, ticket: opened, body: findingBody(review, finding.body) });
+    return opened;
+  }
+
+  /** Closes the review ticket, keeping the comment it closed with, and drops ready-for-agent. */
+  async closeFiledReviewTicket(ticket: Ticket, comment: string): Promise<void> {
+    if (this.closeFiledReviewFailure !== undefined) {
+      throw new Error(this.closeFiledReviewFailure);
+    }
+    this.closedFiledReviewTickets.push({ ticket, comment });
+    this.#close(ticket);
+    this.#find(ticket)?.labels.delete(READY_FOR_AGENT_LABEL);
+  }
+
   async createDiscoveredTicket(
     ticket: Ticket,
     discovery: DiscoveredTicketRequest,

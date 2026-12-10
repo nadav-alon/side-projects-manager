@@ -76,6 +76,7 @@ export {
   isDesignReviewTicket,
   carriesSupertaskLabel,
   declaredSize,
+  findingBody,
   discoveredBody,
   BUMP_TICKET_LABELS,
   bumpClosedComment,

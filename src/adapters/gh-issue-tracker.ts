@@ -49,6 +49,7 @@ import {
   carriesUxReviewLabel,
   carriesDesignReviewLabel,
   carriesSupertaskLabel,
+  findingBody,
   discoveredBody,
   discoveredTicketLabels,
   isIssueNumber,
@@ -570,6 +571,35 @@ export function ghIssueTracker(
 
     async closeBumpTicket(ticket: Ticket, comment: string): Promise<void> {
       await closeWithComment(ticket, comment);
+    },
+
+    async createFindingTicket(
+      repo: RepoSlug,
+      review: Ticket,
+      finding: { title: string; body: string },
+    ): Promise<Ticket> {
+      const number = await createLabelledIssue(
+        repo,
+        finding.title,
+        discoveredTicketLabels(false),
+        findingBody(review, finding.body),
+      );
+      return { repo, number, title: finding.title };
+    },
+
+    async closeFiledReviewTicket(ticket: Ticket, comment: string): Promise<void> {
+      await closeWithComment(ticket, comment);
+      try {
+        await execFileAsync("gh", [
+          "issue",
+          "edit",
+          ...issueArgs(ticket),
+          "--remove-label",
+          READY_FOR_AGENT_LABEL,
+        ]);
+      } catch {
+        // Best effort, as `closeReviewTicket`'s: the close alone un-selects it.
+      }
     },
 
     async createDiscoveredTicket(
