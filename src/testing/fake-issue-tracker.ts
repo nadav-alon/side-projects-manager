@@ -918,7 +918,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     const [firstLabel, ...restLabels] = discoveredTicketLabels(false);
     const opened = this.#add(
       repo,
-      { number: this.#nextNumber(repo, { ...review, number: issueNumber(0) }), title: finding.title },
+      { number: this.#nextNumber(repo, review.repo === repo ? review : { repo, number: issueNumber(1), title: finding.title }), title: finding.title },
       firstLabel,
     );
     for (const label of restLabels) {
