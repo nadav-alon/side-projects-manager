@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { boardCards, columnOf, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertasksOf } from "./board-view.js";
+import { boardCards, columnOf, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -164,7 +164,7 @@ describe("boardCards", () => {
   });
 
   it("gives a child card its supertask's chip and shows no card for the supertask", () => {
-    const parent = { number: issueNumber(3), title: "Epic", closed: 1, total: 4 };
+    const parent = { number: issueNumber(3), title: "Epic" };
     const cards = boardCards(
       snapshotOf(
         issue({ number: issueNumber(3), title: "Epic", supertask: true, labels: ["ready-for-human"] }),
@@ -191,18 +191,23 @@ describe("boardCards", () => {
 
 describe("supertasksOf", () => {
   it("lists every supertask with how many of its sub-issues are closed", () => {
-    const parent = { number: issueNumber(3), title: "Epic", closed: 1, total: 4 };
     const supertasks = supertasksOf(
-      snapshotOf(
-        issue({ number: issueNumber(3), title: "Epic", supertask: true }),
-        issue({ labels: ["ready-for-agent"], parent }),
-      ),
+      snapshotOf(issue({ number: issueNumber(3), title: "Epic", supertask: true, subIssueCounts: { closed: 1, total: 4 } })),
     );
 
     assert.equal(supertasks.length, 1);
     assert.equal(supertasks[0]?.title, "Epic");
     assert.equal(supertasks[0]?.closed, 1);
     assert.equal(supertasks[0]?.total, 4);
+  });
+
+  it("carries the counts of a supertask with no child in the snapshot", () => {
+    const supertasks = supertasksOf(
+      snapshotOf(issue({ supertask: true, subIssueCounts: { closed: 0, total: 0 } })),
+    );
+
+    assert.equal(supertasks[0]?.closed, 0);
+    assert.equal(supertasks[0]?.total, 0);
   });
 });
 
@@ -354,5 +359,13 @@ describe("readTime", () => {
 
   it("adds the local date when the read is not today", () => {
     assert.equal(readTime(new Date(2026, 11, 9, 23, 5).toISOString(), now), "2026-12-09 23:05");
+  });
+});
+
+describe("supertaskProgress", () => {
+  it("says nothing where the counts are unknown, 'no sub-issues' at none, and closed/total otherwise", () => {
+    assert.equal(supertaskProgress({ closed: undefined, total: undefined }), "");
+    assert.equal(supertaskProgress({ closed: 0, total: 0 }), " no sub-issues");
+    assert.equal(supertaskProgress({ closed: 1, total: 4 }), " 1/4 closed");
   });
 });

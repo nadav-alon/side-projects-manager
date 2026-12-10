@@ -52,7 +52,7 @@ export const BOARD_PAGE = `<!doctype html>
 <div id="filters" hidden></div>
 <main id="columns" hidden></main>
 <script type="module">
-import { COLUMNS, boardCards, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertasksOf } from "/board-view.js";
+import { COLUMNS, boardCards, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -118,7 +118,7 @@ function renderFilters() {
     supertask = undefined;
   }
   for (const entry of entries) {
-    const progress = entry.total === undefined ? "" : " " + entry.closed + "/" + entry.total + " closed";
+    const progress = supertaskProgress(entry);
     const key = entry.repo + "#" + entry.number;
     select.append(new Option(key + " " + entry.title + progress, key));
   }
