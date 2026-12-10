@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { boardCards, columnOf, filterCards, supertasksOf } from "./board-view.js";
+import { boardCards, columnOf, filterCards, queueSections, supertasksOf } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -198,5 +198,54 @@ describe("filterCards", () => {
     const narrowed = filterCards(cards, { supertask: { repo: PILOT, number: issueNumber(3) } });
 
     assert.deepEqual(narrowed.map((card) => `${card.repo}#${card.number}`), [`${PILOT}#1`]);
+  });
+});
+
+describe("queueSections", () => {
+  const project = (overrides: object) => ({ repo: PILOT, paused: false, issues: [], ...overrides });
+
+  it("lists projects in walk order with verdicts, eligible tickets first, then held ones with the reason", () => {
+    const sections = queueSections({
+      generatedAt: "now",
+      projects: [
+        project({ repo: repoSlug("a/idle"), verdict: "no-eligible-tickets" }),
+        project({
+          repo: repoSlug("a/busy"),
+          verdict: "selected",
+          queueRank: 0,
+          issues: [
+            issue({ number: issueNumber(3), supertask: true }),
+            issue({ number: issueNumber(2), queuePosition: 1, labels: ["priority:1", "size:S", "turboable"] }),
+            issue({ number: issueNumber(1), queuePosition: 0 }),
+            issue({ number: issueNumber(4), openBlockers: [{ repo: repoSlug("a/b"), number: issueNumber(9) }] }),
+            issue({ number: issueNumber(5) }),
+            issue({ number: issueNumber(6), state: "closed" }),
+          ],
+        }),
+        { repo: repoSlug("a/broken"), paused: false, error: "boom" },
+      ],
+    } as unknown as BoardSnapshot);
+
+    assert.deepEqual(sections.map((section) => section.repo), ["a/busy", "a/idle", "a/broken"]);
+    assert.equal(sections[0]?.verdict, "selected next");
+    assert.equal(sections[1]?.verdict, "nothing eligible");
+    assert.equal(sections[2]?.error, "boom");
+    const tickets = sections[0]?.tickets ?? [];
+    assert.deepEqual(tickets.map((ticket) => [ticket.number, ticket.reason]), [
+      [1, undefined],
+      [2, undefined],
+      [3, "supertask"],
+      [4, "blocked"],
+      [5, "not selectable"],
+    ]);
+    assert.equal(tickets[1]?.priority, "1");
+    assert.equal(tickets[1]?.size, "S");
+    assert.equal(tickets[1]?.turboable, true);
+    assert.deepEqual(tickets[3]?.blockers, ["a/b#9"]);
+  });
+
+  it("calls a paused project paused", () => {
+    const [section] = queueSections({ generatedAt: "now", projects: [project({ paused: true })] } as unknown as BoardSnapshot);
+    assert.equal(section?.verdict, "paused");
   });
 });

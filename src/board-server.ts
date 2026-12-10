@@ -5,7 +5,7 @@ import { boardSnapshot, type BoardPorts } from "./board.ts";
 import { errorMessage } from "./error-message.ts";
 
 /**
- * The page shell `GET /` serves: a Board tab drawn from `/api/board` by
+ * The page shell `GET /` serves: a Queue tab (the default) and a Board tab drawn from `/api/board` by
  * `/board-view.js`. It holds no token of its own, since the server reads
  * through the manager's adapters. Text goes in by `textContent` alone, so an
  * issue title is never read as markup.
@@ -26,7 +26,9 @@ export const BOARD_PAGE = `<!doctype html>
   .column { background: #e9ecef; border-radius: 6px; padding: .5rem; }
   .column h2 { font-size: 1rem; margin: 0 0 .5rem; }
   .card { display: block; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; padding: .5rem; margin-bottom: .5rem; color: inherit; text-decoration: none; }
-  .card.blocked { opacity: .55; }
+  .card.blocked, .card.greyed { opacity: .55; }
+  .error { color: #b00; }
+  #queue { padding: 0 1rem 1rem; }
   .ref { color: #57606a; font-size: .85em; }
   .badge { display: inline-block; font-size: .75em; border-radius: .6rem; padding: 0 .5rem; margin: .2rem .2rem 0 0; background: #ddf4ff; }
   .badge.warn { background: #ffebe9; }
@@ -36,14 +38,18 @@ export const BOARD_PAGE = `<!doctype html>
 </head>
 <body>
 <header>
-  <nav role="tablist"><button role="tab" aria-selected="true">Board</button></nav>
+  <nav role="tablist">
+    <button role="tab" id="tab-queue" aria-selected="true">Queue</button>
+    <button role="tab" id="tab-board" aria-selected="false">Board</button>
+  </nav>
   <button id="refresh">Refresh</button>
   <span id="status"></span>
 </header>
-<div id="filters"></div>
-<main id="columns">Loading…</main>
+<main id="queue">Loading…</main>
+<div id="filters" hidden></div>
+<main id="columns" hidden></main>
 <script type="module">
-import { COLUMNS, boardCards, filterCards, supertasksOf } from "/board-view.js";
+import { COLUMNS, boardCards, filterCards, queueSections, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -136,6 +142,47 @@ function render() {
     "Read " + snapshot.generatedAt + failed.map((project) => " · " + project.repo + " failed: " + project.error).join("");
 }
 
+function queueTicketNode(ticket) {
+  const node = element("a", undefined, "card" + (ticket.reason ? " greyed" : ""));
+  if (/^https:\/\//.test(ticket.url)) node.href = ticket.url;
+  node.target = "_blank";
+  node.rel = "noopener noreferrer";
+  node.append(element("div", ticket.title), element("div", ticket.repo + "#" + ticket.number, "ref"));
+  if (ticket.priority) node.append(badge("priority " + ticket.priority));
+  if (ticket.size) node.append(badge("size " + ticket.size));
+  if (ticket.model) node.append(badge("model " + ticket.model));
+  if (ticket.turboable) node.append(badge("turboable"));
+  if (ticket.pullRequest) node.append(...pullRequestBadges(ticket.pullRequest));
+  if (ticket.blockers.length > 0) node.append(badge("blocked by " + ticket.blockers.join(", "), "warn"));
+  if (ticket.reason) node.append(badge(ticket.reason, "warn"));
+  return node;
+}
+
+function renderQueue() {
+  document.getElementById("queue").replaceChildren(
+    ...queueSections(snapshot).map((entry) => {
+      const node = element("section");
+      if (entry.error !== undefined) {
+        node.append(element("h2", entry.repo), element("p", entry.error, "error"));
+      } else {
+        node.append(element("h2", entry.repo + " — " + entry.verdict), ...entry.tickets.map(queueTicketNode));
+      }
+      return node;
+    }),
+  );
+}
+
+function selectTab(name) {
+  for (const id of ["queue", "board"]) {
+    document.getElementById("tab-" + id).setAttribute("aria-selected", String(id === name));
+  }
+  document.getElementById("queue").hidden = name !== "queue";
+  document.getElementById("filters").hidden = name !== "board";
+  document.getElementById("columns").hidden = name !== "board";
+}
+document.getElementById("tab-queue").addEventListener("click", () => selectTab("queue"));
+document.getElementById("tab-board").addEventListener("click", () => selectTab("board"));
+
 async function load() {
   let fresh;
   let failure;
@@ -149,7 +196,10 @@ async function load() {
   }
   if (!fresh) {
     document.getElementById("status").textContent = "Refresh failed: " + failure;
-    if (!snapshot) document.getElementById("columns").textContent = "Could not load the board.";
+    if (!snapshot) {
+      document.getElementById("queue").textContent = "Could not load the board: " + failure;
+      document.getElementById("columns").textContent = "Could not load the board.";
+    }
     return;
   }
   snapshot = fresh;
@@ -159,6 +209,7 @@ async function load() {
     repos.add(project.repo);
     if (!known.has(project.repo)) enabled.add(project.repo);
   }
+  renderQueue();
   renderFilters();
   render();
 }

@@ -48,7 +48,9 @@ The read-only page `npm run board` serves on localhost: every registered project
 queue** and its open and recently closed issues, read afresh on each load through the manager's
 read adapters. It never writes to GitHub or to the manager's documents. Its verdicts pass over the
 tickets **Worked today**, but cannot see which pull requests a live run holds, so a ticket in one may
-still show as selectable.
+still show as selectable. Its Queue tab, the default, lists each project in the loop's walk order
+with its verdict, its eligible tickets in selection order, then its blocked tickets and supertasks
+greyed with the reason; a refresh button re-reads, and nothing polls.
 _Avoid_: dashboard
 
 **Dry queue**:
