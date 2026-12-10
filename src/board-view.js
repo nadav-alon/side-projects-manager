@@ -180,7 +180,8 @@ export function queueSections(snapshot) {
         return { repo: project.repo, error: project.error, tickets: [] };
       }
       const verdict = project.paused ? "paused" : project.verdict;
-      const open = project.issues.filter((issue) => issue.state === "open");
+      // The loop never considers a paused project, so the Queue tab lists none of its tickets.
+      const open = project.paused ? [] : project.issues.filter((issue) => issue.state === "open");
       const ticket = (issue, reason) => ({
         title: issue.title,
         url: issue.url,
