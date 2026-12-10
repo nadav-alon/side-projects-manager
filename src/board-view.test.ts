@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-<<<<<<< HEAD
-import { boardCards, columnOf, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertasksOf } from "./board-view.js";
-=======
-import { boardCards, columnOf, filterCards, queueNotice, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
->>>>>>> eab568e5 (Board: test stale-child counts, extract progress label, rename subIssueCounts, drop parent counts (#2357))
+import { boardCards, columnOf, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {

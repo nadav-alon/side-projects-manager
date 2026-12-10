@@ -52,11 +52,7 @@ export const BOARD_PAGE = `<!doctype html>
 <div id="filters" hidden></div>
 <main id="columns" hidden></main>
 <script type="module">
-<<<<<<< HEAD
-import { COLUMNS, boardCards, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertasksOf } from "/board-view.js";
-=======
-import { COLUMNS, boardCards, filterCards, queueNotice, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
->>>>>>> eab568e5 (Board: test stale-child counts, extract progress label, rename subIssueCounts, drop parent counts (#2357))
+import { COLUMNS, boardCards, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
