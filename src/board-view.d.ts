@@ -69,4 +69,6 @@ export interface QueueSection {
 
 export function queueSections(snapshot: BoardSnapshot): QueueSection[];
 
+export function queueNotice(snapshot: BoardSnapshot): string | undefined;
+
 export function readTime(iso: string, now?: Date): string;

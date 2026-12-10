@@ -47,6 +47,13 @@ describe("boardServer", () => {
     assert.equal(guarded?.length, 2);
   });
 
+  it("renders the loop's halt notice above the queue sections", async (t) => {
+    const { base } = await serving(t);
+    const page = await (await fetch(`${base}/`)).text();
+    assert.match(page, /queueNotice\(snapshot\)/);
+    assert.match(page, /element\("p", notice, "notice"\)/);
+  });
+
   it("serves a queue that folds each project's held tickets under a closed 'N held' details", async (t) => {
     const { base } = await serving(t);
     const page = await (await fetch(`${base}/`)).text();
