@@ -39,10 +39,14 @@ export interface SupertaskEntry {
   total: number | undefined;
 }
 
+<<<<<<< HEAD
 /** A CSS colour for a project, stable for its slug. */
 export function projectColour(repo: RepoSlug): string;
 
 export function supertasksOf(snapshot: BoardSnapshot): SupertaskEntry[];
+=======
+export function supertasksOf(snapshot: BoardSnapshot, filter?: { repos?: ReadonlySet<string> }): SupertaskEntry[];
+>>>>>>> 6edbcb46 (Board: supertasksOf lists open supertasks of the enabled projects (#2335))
 
 export function supertaskProgress(entry: Pick<SupertaskEntry, "closed" | "total">): string;
 
