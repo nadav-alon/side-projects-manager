@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { boardCards, columnOf, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
+import { boardCards, columnOf, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -367,5 +367,13 @@ describe("supertaskProgress", () => {
     assert.equal(supertaskProgress({ closed: undefined, total: undefined }), "");
     assert.equal(supertaskProgress({ closed: 0, total: 0 }), " no sub-issues");
     assert.equal(supertaskProgress({ closed: 1, total: 4 }), " 1/4 closed");
+  });
+});
+
+describe("projectColour", () => {
+  it("is a fixed colour per project, whatever else is registered", () => {
+    assert.equal(projectColour(PILOT), "hsl(165 65% 45%)");
+    assert.equal(projectColour(repoSlug("nadav-alon/a")), "hsl(270 65% 45%)");
+    assert.equal(projectColour(repoSlug("nadav-alon/b")), "hsl(105 65% 45%)");
   });
 });

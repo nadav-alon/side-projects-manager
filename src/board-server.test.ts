@@ -3,6 +3,7 @@ import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it, type TestContext } from "node:test";
 
+import { projectColour } from "./board-view.js";
 import { boardServer, BOARD_PAGE } from "./board-server.ts";
 import type { BoardPorts, BoardSnapshot } from "./board.ts";
 import { issueNumber, repoSlug } from "./ports/index.ts";
@@ -43,8 +44,9 @@ describe("boardServer", () => {
   it("serves an inline script that links only https URLs, on board cards and queue tickets", async (t) => {
     const { base } = await serving(t);
     const page = await (await fetch(`${base}/`)).text();
-    const guarded = page.match(/if \((?:card|ticket)\.url\.startsWith\("https:\/\/"\)\) node\.href = (?:card|ticket)\.url;/g);
-    assert.equal(guarded?.length, 2);
+    const guarded = page.match(/if \(ticket\.url\.startsWith\("https:\/\/"\)\) node\.href = ticket\.url;/g);
+    assert.equal(guarded?.length, 1);
+    assert.equal(page.match(/linkNode\("card"/g)?.length, 2);
   });
 
   it("serves a truncated project from /api/board when its recently closed read was cut off", async (t) => {
@@ -90,15 +92,32 @@ describe("boardServer", () => {
     const { base } = await serving(t);
     const page = await (await fetch(`${base}/`)).text();
     const script = /<script type="module">([\s\S]*?)<\/script>/.exec(page)?.[1] ?? "";
-    const source = script.slice(script.indexOf("function element("), script.indexOf("function renderFilters("));
-    type FakeNode = { textContent?: string; className?: string; children: FakeNode[]; append(...n: FakeNode[]): void };
+    const source = script.slice(script.indexOf("function element("), script.indexOf("function renderFilters(")) +
+      script.slice(script.indexOf("function isHeld("), script.indexOf("function renderQueue("));
+    type FakeNode = {
+      textContent?: string;
+      className?: string;
+      children: FakeNode[];
+      properties: Record<string, string>;
+      style: { setProperty(name: string, value: string): void };
+      append(...n: FakeNode[]): void;
+    };
     const document = {
       createElement: (): FakeNode => {
-        const node: FakeNode = { children: [], append: (...n) => void node.children.push(...n) };
+        const properties: Record<string, string> = {};
+        const node: FakeNode = {
+          children: [],
+          properties,
+          style: { setProperty: (name, value) => void (properties[name] = value) },
+          append: (...n) => void node.children.push(...n),
+        };
         return node;
       },
     };
-    const cardNode = new Function("document", `${source}; return cardNode;`)(document) as (card: object) => FakeNode;
+    const { cardNode, queueTicketNode } = new Function("document", "projectColour", `${source}; return { cardNode, queueTicketNode };`)(document, projectColour) as {
+      cardNode(card: object): FakeNode;
+      queueTicketNode(ticket: object): FakeNode;
+    };
     const card = { url: "https://example.test/1", title: "T", repo: "o/r", number: 1, machineTickets: [] };
     const badges = (kind: string) =>
       cardNode({ ...card, kind })
@@ -107,6 +126,8 @@ describe("boardServer", () => {
 
     assert.deepEqual(badges("ux-review"), ["ux-review"]);
     assert.deepEqual(badges("implementation"), []);
+    assert.equal(cardNode({ ...card, kind: "implementation" }).properties["--project"], projectColour(repoSlug("o/r")));
+    assert.equal(queueTicketNode({ url: card.url, title: "T", repo: "o/r", number: 1, blockers: [] }).properties["--project"], projectColour(repoSlug("o/r")));
   });
 
   it("serves the page shell at /", async (t) => {
@@ -174,5 +195,51 @@ describe("boardServer's page logic", () => {
     assert.match(response.headers.get("content-type") ?? "", /text\/javascript/);
     assert.match(await response.text(), /export function boardCards/);
     assert.match(BOARD_PAGE, /from "\/board-view\.js"/);
+  });
+
+  it("paints each filter toggle's swatch with its project's colour", async (t) => {
+    const { base } = await serving(t);
+    const page = await (await fetch(`${base}/`)).text();
+    const script = /<script type="module">([\s\S]*?)<\/script>/.exec(page)?.[1] ?? "";
+    const source =
+      script.slice(script.indexOf("function element("), script.indexOf("const badge =")) +
+      script.slice(script.indexOf("function renderFilters("), script.indexOf("function render("));
+    type FakeNode = {
+      className?: string;
+      children: unknown[];
+      properties: Record<string, string>;
+      style: { setProperty(name: string, value: string): void };
+      append(...n: unknown[]): void;
+      replaceChildren(): void;
+      addEventListener(): void;
+    };
+    const made: FakeNode[] = [];
+    const filters = { children: [] as unknown[], replaceChildren() {}, append: (...n: unknown[]) => void filters.children.push(...n) };
+    const document = {
+      getElementById: () => filters,
+      createElement: (): FakeNode => {
+        const properties: Record<string, string> = {};
+        const node: FakeNode = {
+          children: [],
+          properties,
+          style: { setProperty: (name, value) => void (properties[name] = value) },
+          append: (...n) => void node.children.push(...n),
+          replaceChildren() {},
+          addEventListener() {},
+        };
+        made.push(node);
+        return node;
+      },
+    };
+    class Option {}
+    const renderFilters = new Function(
+      "document", "projectColour", "Option", "repos", "enabled", "snapshot", "supertasksOf", "supertaskProgress", "render",
+      `let supertask; ${source}; return renderFilters;`,
+    )(document, projectColour, Option, new Set(["o/r"]), new Set(), { projects: [] }, () => [], () => "", () => {}) as () => void;
+
+    renderFilters();
+
+    const swatch = made.find((node) => node.className === "swatch");
+    assert.equal(swatch?.properties["--project"], projectColour(repoSlug("o/r")));
   });
 });

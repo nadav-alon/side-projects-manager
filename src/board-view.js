@@ -101,6 +101,24 @@ export function boardCards(snapshot) {
   return cards;
 }
 
+/** Hues are spread round the wheel in steps of this many degrees (24 hues). */
+const HUE_STEP = 15;
+const HUES = Array.from({ length: 360 / HUE_STEP }, (_, i) => i * HUE_STEP);
+
+/**
+ * A project's colour: a fixed palette entry picked by a stable hash (FNV-1a)
+ * of its repo slug alone, so it is the same on every load and no other
+ * project being added or paused moves it. Mid lightness, so it reads on both
+ * a light and a dark page.
+ */
+export function projectColour(repo) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < repo.length; i++) {
+    hash = Math.imul(hash ^ repo.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return `hsl(${HUES[hash % HUES.length]} 65% 45%)`;
+}
+
 /**
  * Every supertask on the board, for its filter: `repo`, `number`, `title` and
  * how many of its sub-issues are closed, of how many — where the board read
