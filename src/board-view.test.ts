@@ -119,6 +119,26 @@ describe("boardCards", () => {
     assert.deepEqual(cards[0]?.machineTickets, ["review"]);
   });
 
+  it("shows an open ux, design or spec review as a card in its column, carrying its kind", () => {
+    const cards = boardCards(
+      snapshotOf(
+        issue({ number: issueNumber(1), kind: "ux-review", labels: ["ready-for-human"] }),
+        issue({ number: issueNumber(2), kind: "design-review", labels: ["ready-for-agent"] }),
+        issue({ number: issueNumber(3), kind: "spec-review", labels: ["needs-triage"] }),
+      ),
+    );
+
+    assert.deepEqual(
+      cards.map(({ kind, column }) => [kind, column]),
+      [
+        ["ux-review", "ready-human"],
+        ["design-review", "ready-agent"],
+        ["spec-review", "triage"],
+      ],
+    );
+    assert.deepEqual(cards[0]?.machineTickets, []);
+  });
+
   it("gives a child card its supertask's chip and shows no card for the supertask", () => {
     const parent = { number: issueNumber(3), title: "Epic", closed: 1, total: 4 };
     const cards = boardCards(

@@ -9,6 +9,9 @@ export const COLUMNS = [
   { id: "done", title: "Done" },
 ];
 
+/** The kinds that are cards: a ux, design or spec review serves a project or supertask, no single card. */
+const CARD_KINDS = ["implementation", "ux-review", "design-review", "spec-review"];
+
 const hasLabel = (issue, name) =>
   issue.labels.some((label) => label.toLowerCase() === name);
 
@@ -18,7 +21,7 @@ const hasLabel = (issue, name) =>
  * serves), or an open issue in no triage state.
  */
 export function columnOf(issue) {
-  if (hasLabel(issue, "wontfix") || issue.supertask || issue.kind !== "implementation") {
+  if (hasLabel(issue, "wontfix") || issue.supertask || !CARD_KINDS.includes(issue.kind)) {
     return undefined;
   }
   if (issue.state === "closed") {
@@ -47,7 +50,7 @@ const valueOf = (issue, prefix) =>
 /**
  * The cards of every project's board, by column. A card carries the Queue
  * tab's fields — title, repo#number, priority, size, blockers, pull request,
- * model, turboable — plus `parent`, the chip of the supertask it belongs to,
+ * model, turboable — plus `kind` (a ux, design or spec review is a card of its own kind), `parent`, the chip of the supertask it belongs to,
  * and `machineTickets`, the kinds of open machine tickets that serve it.
  * A blocked card has `blocked` set and its `blockers` listed, repo included.
  */
@@ -58,7 +61,7 @@ export function boardCards(snapshot) {
       continue;
     }
     const machine = project.issues.filter(
-      (issue) => issue.state === "open" && issue.kind !== "implementation",
+      (issue) => issue.state === "open" && !CARD_KINDS.includes(issue.kind),
     );
     for (const issue of project.issues) {
       const column = columnOf(issue);
@@ -74,6 +77,7 @@ export function boardCards(snapshot) {
         title: issue.title,
         url: issue.url,
         column,
+        kind: issue.kind,
         priority: valueOf(issue, "priority:"),
         size: valueOf(issue, "size:"),
         model: valueOf(issue, "model:"),

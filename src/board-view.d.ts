@@ -1,5 +1,6 @@
 import type { IssueNumber } from "./ports/issue-number.ts";
 import type { RepoSlug } from "./ports/repo-slug.ts";
+import type { TicketKind } from "./ports/index.ts";
 import type { BoardIssue, BoardParent, BoardPullRequest, BoardSnapshot } from "./board.ts";
 
 export const COLUMNS: readonly { id: ColumnId; title: string }[];
@@ -14,6 +15,7 @@ export interface BoardCard {
   title: string;
   url: string;
   column: ColumnId;
+  kind: TicketKind;
   priority: string | undefined;
   size: string | undefined;
   model: string | undefined;
