@@ -249,7 +249,7 @@ describe("boardServer's supertask sidebar", () => {
     tag: string;
     textContent?: string;
     className?: string;
-    style: { width?: string };
+    style: { width?: string; setProperty(name?: string, value?: string): void };
     children: Node[];
     listeners: Record<string, (event: object) => void>;
     append(...n: Node[]): void;
@@ -265,7 +265,7 @@ describe("boardServer's supertask sidebar", () => {
     const make = (tag: string): Node => {
       const node: Node = {
         tag,
-        style: {},
+        style: { setProperty() {} },
         children: [],
         listeners: {},
         append: (...n) => void node.children.push(...n),
@@ -288,7 +288,7 @@ describe("boardServer's supertask sidebar", () => {
         current: () => supertask,
         renderSupertasks,
       };`;
-    const mounted = new Function("document", "supertasksOf", body)(document, supertasksOf) as {
+    const mounted = new Function("document", "supertasksOf", "projectColour", body)(document, supertasksOf, projectColour) as {
       cardNode(card: object): Node;
       setSnapshot(snapshot: object, on: string[]): void;
       disable(repo: string): void;
