@@ -32,3 +32,31 @@ describe("parseFindings", () => {
     assert.equal(parseFindings("Looks fine to me."), undefined);
   });
 });
+
+describe("parseFindings boundaries and shapes", () => {
+  it("ends the last finding at a trailing heading of its level or higher, or a rule", () => {
+    const report = "### Finding 1: A\n- Screen: /\n#### Detail\nmore\n## Summary\nAll fine.";
+    assert.deepEqual(parseFindings(report), [
+      { title: "A", body: "- Screen: /\n#### Detail\nmore", belongsIn: "project" },
+    ]);
+    assert.equal(parseFindings("### Finding 1: A\nbody\n---\nclosing prose")?.[0]?.body, "body");
+    assert.equal(parseFindings("### Finding 1: A\nbody\n### Notes\nx")?.[0]?.body, "body");
+  });
+
+  it("reads a heading with no separator", () => {
+    assert.deepEqual(
+      parseFindings("### Finding 1\nx\n### Finding 2 Title\ny")?.map((finding) => finding.title),
+      ["Finding 1", "Title"],
+    );
+  });
+
+  it("reads nothing when a finding is announced in a shape it cannot read", () => {
+    assert.equal(parseFindings("### Finding 1: A\nx\n**Finding 2: B**\ny"), undefined);
+  });
+
+  it("tags household-ui from a Repo line however it is written", () => {
+    for (const line of ["- Repo: `household-ui`.", "Repo: household-ui (shared token)", "Repo: nadav-alon/household-ui", "Repo: Household-UI"]) {
+      assert.equal(parseFindings(`### Finding 1: A\n${line}`)?.[0]?.belongsIn, "household-ui", line);
+    }
+  });
+});

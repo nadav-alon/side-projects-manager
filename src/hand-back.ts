@@ -187,7 +187,8 @@ type UniformFilesTouchedContext =
  * rather than a share of `"finished"`: neither run ever creates a branch, so
  * neither has a `RunFinished` to carry, and its own report is what becomes
  * the comment in place of a handover — see `Sandbox.specReview` and
- * `Sandbox.uxReview`.
+ * `Sandbox.uxReview`. A ux or design review reaches this only when
+ * `fileReviewFindings` could not file its findings; otherwise it closes.
  */
 export type HandBackEnding =
   | (GaveUp & GaveUpContext)
@@ -549,7 +550,8 @@ function handoverComment(pullRequest: PullRequestUrl, reviewTicket: Ticket): str
 }
 
 /**
- * What a spec review or ux review ticket is told once its run finished: its
+ * What a spec review, or a ux or design review whose findings could not be
+ * filed, is told once its run finished: its
  * own report, verbatim, since that report — not a pull request comment, which
  * neither has anywhere to post — is the whole of its findings, and the ticket
  * itself is how they reach the developer, per CONTEXT.md's "Spec review

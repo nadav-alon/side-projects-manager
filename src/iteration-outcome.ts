@@ -956,9 +956,9 @@ export interface SpecReviewed {
 
 /**
  * A ux review ticket's own run that finished without the agent giving up.
- * Ends in hand-back exactly as `SpecReviewed` does, per CONTEXT.md's "UX
- * review ticket": `review`'s own output is the comment, and the ticket never
- * closes. A run that gave up is `Failed` instead.
+ * Closes its ticket once its findings are filed (`filed`), per CONTEXT.md's "UX
+ * review ticket"; otherwise ends in hand-back as `SpecReviewed` does, with
+ * `review`'s own output as the comment. A run that gave up is `Failed` instead.
  */
 export interface UxReviewed {
   kind: "ux-reviewed";
@@ -979,9 +979,8 @@ export interface UxReviewed {
 
 /**
  * A design review ticket's own run that finished without the agent giving up.
- * Ends in hand-back exactly as `UxReviewed` does, per CONTEXT.md's "Design
- * review ticket": `review`'s own output is the comment, and the ticket never
- * closes. A run that gave up is `Failed` instead.
+ * As `UxReviewed`, per CONTEXT.md's "Design review ticket". A run that gave
+ * up is `Failed` instead.
  */
 export interface DesignReviewed {
   kind: "design-reviewed";
@@ -990,11 +989,7 @@ export interface DesignReviewed {
   tokensUsed: TokenCount;
   /** What became of the ticket's own hand-back, or of its close where `filed` is set. */
   handedBack: HandBackRecord;
-  /**
-   * The needs-triage tickets the report's findings were filed as, when the
-   * review ticket was closed rather than handed back, per CONTEXT.md's "UX
-   * review ticket".
-   */
+  /** As `UxReviewed.filed`. */
   filed?: Ticket[];
   /** As `Finished.discoveryReport`. */
   discoveryReport?: DiscoveryReport;

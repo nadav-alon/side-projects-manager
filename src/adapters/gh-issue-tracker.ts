@@ -218,25 +218,7 @@ export function ghIssueTracker(
         ...args,
         ...(comment === undefined ? [] : ["--comment", comment]),
       ]);
-      try {
-        await execFileAsync("gh", [
-          "issue",
-          "edit",
-          ...args,
-          "--remove-label",
-          READY_FOR_AGENT_LABEL,
-        ]);
-      } catch (error) {
-        // Warned about rather than raised, the way handBack's own trailing
-        // label edit is (below): the close already succeeded, so a caller
-        // told this failed would report the ticket as not closed, sending the
-        // developer to close a review that is already done — and never
-        // naming the actual fault, a closed ticket still carrying
-        // ready-for-agent.
-        console.warn(
-          `${ticket.repo}#${ticket.number} is closed but still labelled ${READY_FOR_AGENT_LABEL}: ${errorMessage(error)}`,
-        );
-      }
+      await dropReadyLabelBestEffort(ticket);
     },
 
     async closeApplyReviewTicket(
@@ -589,17 +571,7 @@ export function ghIssueTracker(
 
     async closeFiledReviewTicket(ticket: Ticket, comment: string): Promise<void> {
       await closeWithComment(ticket, comment);
-      try {
-        await execFileAsync("gh", [
-          "issue",
-          "edit",
-          ...issueArgs(ticket),
-          "--remove-label",
-          READY_FOR_AGENT_LABEL,
-        ]);
-      } catch {
-        // Best effort, as `closeReviewTicket`'s: the close alone un-selects it.
-      }
+      await dropReadyLabelBestEffort(ticket);
     },
 
     async createDiscoveredTicket(
@@ -738,6 +710,30 @@ async function blockOn(ticket: Ticket, blocker: IssueReference): Promise<void> {
  * to keep apart, since each answers to its own port method, but the `gh` call
  * underneath is identical.
  */
+/**
+ * Removes `READY_FOR_AGENT_LABEL` from a ticket just closed. Warned about
+ * rather than raised, the way handBack's own trailing label edit is: the close
+ * already succeeded, so a caller told this failed would report the ticket as
+ * not closed, sending the developer to close a ticket that is already done —
+ * and never naming the actual fault, a closed ticket still carrying
+ * ready-for-agent.
+ */
+async function dropReadyLabelBestEffort(ticket: IssueReference & { repo: RepoSlug }): Promise<void> {
+  try {
+    await execFileAsync("gh", [
+      "issue",
+      "edit",
+      ...issueArgs(ticket),
+      "--remove-label",
+      READY_FOR_AGENT_LABEL,
+    ]);
+  } catch (error) {
+    console.warn(
+      `${ticket.repo}#${ticket.number} is closed but still labelled ${READY_FOR_AGENT_LABEL}: ${errorMessage(error)}`,
+    );
+  }
+}
+
 async function closeWithComment(
   ticket: Ticket,
   comment: string,

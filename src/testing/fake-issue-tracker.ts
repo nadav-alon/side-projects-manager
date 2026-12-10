@@ -442,11 +442,11 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
    * `createDiscoveredTicket` to number what they open above `ticket` too, in
    * case `repo` was seeded with a smaller newest number than `ticket`'s own.
    */
-  #nextNumber(repo: RepoSlug, ticket: Ticket): IssueNumber {
+  #nextNumber(repo: RepoSlug, ticket?: Ticket): IssueNumber {
     const numbers = (this.#issues.get(repo) ?? []).map(
       (entry) => entry.issue.number,
     );
-    return issueNumber(Math.max(ticket.number, ...numbers) + 1);
+    return issueNumber(Math.max(ticket?.number ?? 0, ...numbers) + 1);
   }
 
   /**
@@ -898,14 +898,6 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     this.addLabel(ticket, label);
   }
 
-  /**
-   * Opens a discovered ticket, carrying `discoveredTicketLabels(ready)` — the
-   * same set the real tracker's own `createDiscoveredTicket` builds a ticket
-   * from. Numbered above every ticket the repo has, the way `createReviewTicket`
-   * numbers a review. Asking for `discovery.blocking` adds `ticket`'s number
-   * to its own open blockers, the same fact `openBlockers` reports from on
-   * the next `listOpenIssues`.
-   */
   /** Opens a finding ticket in `repo` carrying `discoveredTicketLabels(false)`, keeping what it was told. */
   async createFindingTicket(
     repo: RepoSlug,
@@ -918,7 +910,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     const [firstLabel, ...restLabels] = discoveredTicketLabels(false);
     const opened = this.#add(
       repo,
-      { number: this.#nextNumber(repo, review.repo === repo ? review : { repo, number: issueNumber(1), title: finding.title }), title: finding.title },
+      { number: this.#nextNumber(repo, review.repo === repo ? review : undefined), title: finding.title },
       firstLabel,
     );
     for (const label of restLabels) {
@@ -938,6 +930,14 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     this.#find(ticket)?.labels.delete(READY_FOR_AGENT_LABEL);
   }
 
+  /**
+   * Opens a discovered ticket, carrying `discoveredTicketLabels(ready)` — the
+   * same set the real tracker's own `createDiscoveredTicket` builds a ticket
+   * from. Numbered above every ticket the repo has, the way `createReviewTicket`
+   * numbers a review. Asking for `discovery.blocking` adds `ticket`'s number
+   * to its own open blockers, the same fact `openBlockers` reports from on
+   * the next `listOpenIssues`.
+   */
   async createDiscoveredTicket(
     ticket: Ticket,
     discovery: DiscoveredTicketRequest,
