@@ -2,6 +2,7 @@
 import type { AddressInfo } from "node:net";
 
 import { documentStore } from "../adapters/document-store.ts";
+import { fileHalt } from "../adapters/file-halt.ts";
 import { ghIssueTracker } from "../adapters/gh-issue-tracker.ts";
 import { githubRepoHost } from "../adapters/github-repo-host.ts";
 import { systemClock } from "../adapters/system-clock.ts";
@@ -35,6 +36,7 @@ function main(): void {
     store: documentStore(),
     tracker: ghIssueTracker(),
     repoHost: githubRepoHost(),
+    halt: fileHalt(),
     now: () => systemClock.now(),
   });
   server.on("error", (error) => {

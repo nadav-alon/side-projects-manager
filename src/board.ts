@@ -1,3 +1,4 @@
+import type { Halt } from "./halt.ts";
 import type {
   ChecksStatus,
   ClosedIssue,
@@ -48,6 +49,8 @@ export interface BoardPorts {
     | "readChecksStatus"
     | "readPullRequestLabels"
   >;
+  /** Whether the loop is halted: the one fact about the whole loop the Queue tab states. */
+  halt: Pick<Halt, "engaged">;
   now(): Date;
 }
 
@@ -132,6 +135,8 @@ export interface BoardProjectError {
 
 export interface BoardSnapshot {
   generatedAt: string;
+  /** Whether the halt is engaged, so no trigger will work the queue until `resume`. */
+  halted: boolean;
   projects: (BoardProject | BoardProjectError)[];
 }
 
@@ -170,9 +175,10 @@ const isSummary = (ticket: Ticket) => ticket.title.startsWith(SUMMARY_TITLE_PREF
 export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
   const now = ports.now();
   const since = new Date(now.getTime() - DONE_WINDOW_DAYS * DAY);
-  const [registry, state] = await Promise.all([
+  const [registry, state, halted] = await Promise.all([
     ports.store.loadRegistry(),
     ports.store.loadState(),
+    ports.halt.engaged(),
   ]);
 
   const reads = await Promise.all(
@@ -205,6 +211,7 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
 
   return {
     generatedAt: now.toISOString(),
+    halted,
     projects: reads.map((read): BoardProject | BoardProjectError => {
       if (read.kind === "paused") {
         return { repo: read.repo, paused: true, truncated: false, issues: [] };

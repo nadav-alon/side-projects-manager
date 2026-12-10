@@ -84,6 +84,7 @@ describe("columnOf", () => {
 function snapshotOf(...issues: BoardIssue[]): BoardSnapshot {
   return {
     generatedAt: "2026-12-09T00:00:00.000Z",
+    halted: false,
     projects: [
       { repo: PILOT, paused: false, truncated: false, issues },
     ],
@@ -178,6 +179,7 @@ describe("boardCards", () => {
     assert.deepEqual(
       boardCards({
         generatedAt: "x",
+        halted: false,
         projects: [{ repo: PILOT, paused: false, error: "boom" }],
       }),
       [],
@@ -206,6 +208,7 @@ describe("filterCards", () => {
   const OTHER = repoSlug("nadav-alon/other");
   const cards = boardCards({
     generatedAt: "x",
+    halted: false,
     projects: [
       {
         repo: PILOT,

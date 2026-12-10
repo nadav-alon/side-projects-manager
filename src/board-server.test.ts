@@ -20,6 +20,7 @@ async function serving(t: TestContext, ports?: Partial<BoardPorts>) {
     store,
     tracker,
     repoHost: new FakeRepoHost(),
+    halt: { engaged: async () => false },
     now: () => clock.now(),
     ...ports,
   });
