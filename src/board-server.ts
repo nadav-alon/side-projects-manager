@@ -52,7 +52,11 @@ export const BOARD_PAGE = `<!doctype html>
 <div id="filters" hidden></div>
 <main id="columns" hidden></main>
 <script type="module">
+<<<<<<< HEAD
 import { COLUMNS, boardCards, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertasksOf } from "/board-view.js";
+=======
+import { COLUMNS, boardCards, filterCards, queueNotice, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
+>>>>>>> eab568e5 (Board: test stale-child counts, extract progress label, rename subIssueCounts, drop parent counts (#2357))
 
 const repos = new Set();
 let snapshot;
@@ -118,7 +122,7 @@ function renderFilters() {
     supertask = undefined;
   }
   for (const entry of entries) {
-    const progress = entry.total === undefined ? "" : entry.total === 0 ? " no sub-issues" : " " + entry.closed + "/" + entry.total + " closed";
+    const progress = supertaskProgress(entry);
     const key = entry.repo + "#" + entry.number;
     select.append(new Option(key + " " + entry.title + progress, key));
   }

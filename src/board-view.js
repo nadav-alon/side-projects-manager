@@ -122,8 +122,8 @@ export function supertasksOf(snapshot) {
         number: issue.number,
         title: issue.title,
         url: issue.url,
-        closed: issue.subIssues?.closed,
-        total: issue.subIssues?.total,
+        closed: issue.subIssueCounts?.closed,
+        total: issue.subIssueCounts?.total,
       });
     }
   }
@@ -248,4 +248,18 @@ export function queueNotice(snapshot) {
   return snapshot.halted
     ? "The loop is halted: nothing below will be worked until you run `" + snapshot.resumeCommand + "`."
     : undefined;
+}
+
+/**
+ * The progress a supertask's picker entry shows: nothing where its counts are
+ * unknown, "no sub-issues" at none, else "closed/total closed".
+ */
+export function supertaskProgress(entry) {
+  if (entry.total === undefined) {
+    return "";
+  }
+  if (entry.total === 0) {
+    return " no sub-issues";
+  }
+  return " " + entry.closed + "/" + entry.total + " closed";
 }

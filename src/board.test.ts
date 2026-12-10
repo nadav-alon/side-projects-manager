@@ -181,7 +181,7 @@ describe("boardSnapshot", () => {
     const { issues } = await projectOf(ports, PILOT);
     const open = issues.find(({ number }) => number === child.number);
 
-    assert.deepEqual(open?.parent, { number: 1, title: "Epic", closed: 1, total: 2 });
+    assert.deepEqual(open?.parent, { number: 1, title: "Epic" });
     assert.deepEqual(open?.openBlockers, [{ repo: SECRET, number: 9 }]);
     assert.equal(issues.find(({ number }) => number === 1)?.supertask, true);
   });
@@ -197,9 +197,22 @@ describe("boardSnapshot", () => {
     const { issues } = await projectOf(ports, PILOT);
     const of = (number: number) => issues.find((issue) => issue.number === number);
 
-    assert.deepEqual(of(empty.number)?.subIssues, { closed: 0, total: 0 });
-    assert.deepEqual(of(full.number)?.subIssues, { closed: 1, total: 1 });
-    assert.equal(of(3)?.subIssues, undefined);
+    assert.deepEqual(of(empty.number)?.subIssueCounts, { closed: 0, total: 0 });
+    assert.deepEqual(of(full.number)?.subIssueCounts, { closed: 1, total: 1 });
+    assert.equal(of(3)?.subIssueCounts, undefined);
+  });
+
+  it("keeps a supertask's counts when all its children closed before the Done window", async () => {
+    const { tracker, store, clock, ports } = world();
+    store.register(PILOT);
+    const supertask = tracker.addSupertask(PILOT, { number: issueNumber(1), title: "Epic" });
+    const child = tracker.addEligibleTicket(PILOT, { number: issueNumber(2), title: "Child", parent: supertask.number });
+    tracker.closeOutOfBand(child, new Date(clock.now().getTime() - 8 * 86_400_000));
+
+    const { issues } = await projectOf(ports, PILOT);
+
+    assert.equal(issues.some(({ number }) => number === child.number), false);
+    assert.deepEqual(issues.find(({ number }) => number === supertask.number)?.subIssueCounts, { closed: 1, total: 1 });
   });
 
   it("names a parent supertask closed within the Done window", async () => {
@@ -215,8 +228,6 @@ describe("boardSnapshot", () => {
     assert.deepEqual(issues.find(({ number }) => number === 2)?.parent, {
       number: 1,
       title: "Epic",
-      closed: 1,
-      total: 1,
     });
   });
 

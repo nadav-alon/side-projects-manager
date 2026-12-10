@@ -41,6 +41,8 @@ export interface SupertaskEntry {
 
 export function supertasksOf(snapshot: BoardSnapshot): SupertaskEntry[];
 
+export function supertaskProgress(entry: Pick<SupertaskEntry, "closed" | "total">): string;
+
 export function filterCards(
   cards: BoardCard[],
   filter?: { repos?: ReadonlySet<string>; supertask?: { repo: RepoSlug; number: IssueNumber } },

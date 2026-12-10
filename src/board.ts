@@ -75,12 +75,12 @@ export interface SubIssueCounts {
 }
 
 /**
- * The supertask an issue belongs to. `title`, `closed` and `total` are absent
+ * The supertask an issue belongs to. `title` is absent
  * where the parent is in neither the project's open issues nor those closed in
  * the Done window — closed longer ago, or in another repo, which the tracker
  * does not report a parent of.
  */
-export interface BoardParent extends Partial<SubIssueCounts> {
+export interface BoardParent {
   number: IssueNumber;
   title?: string;
 }
@@ -101,7 +101,7 @@ export interface BoardIssue {
   kind: TicketKind;
   supertask: boolean;
   /** A supertask's own sub-issue counts, 0 of 0 when it has none; absent on any other issue. */
-  subIssues?: SubIssueCounts;
+  subIssueCounts?: SubIssueCounts;
   parent?: BoardParent;
   /** Absent on a closed issue, whose blockers the board does not read — not the same as none. */
   openBlockers?: readonly IssueReference[];
@@ -317,11 +317,9 @@ function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] 
     const resolved = [...read.open.issues, ...read.closed.issues].find(
       ({ ticket }) => ticket.number === parent,
     )?.ticket;
-    const counts = read.supertaskCounts.get(parent);
     return {
       number: parent,
       ...(resolved !== undefined && { title: resolved.title }),
-      ...(counts ?? {}),
     };
   };
 
@@ -331,7 +329,7 @@ function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] 
     parent: IssueNumber | undefined,
   ) => {
     const shownParent = parentOf(parent);
-    const subIssues = read.supertaskCounts.get(ticket.number);
+    const subIssueCounts = read.supertaskCounts.get(ticket.number);
     return {
       number: ticket.number,
       title: ticket.title,
@@ -339,7 +337,7 @@ function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] 
       labels,
       kind: ticketKind(ticket),
       supertask: isSupertask(ticket),
-      ...(subIssues !== undefined && { subIssues }),
+      ...(subIssueCounts !== undefined && { subIssueCounts }),
       ...(shownParent !== undefined && { parent: shownParent }),
     };
   };
