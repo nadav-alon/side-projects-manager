@@ -140,6 +140,21 @@ describe("boardServer", () => {
     assert.equal(await response.text(), BOARD_PAGE);
   });
 
+  it("follows the system colour scheme, every colour coming from a theme variable", () => {
+    const style = /<style>([\s\S]*?)<\/style>/.exec(BOARD_PAGE)?.[1] ?? "";
+    const dark = /@media \(prefers-color-scheme: dark\) \{[\s\S]*?\n {2}\}\n/.exec(style)?.[0] ?? "";
+    const light = /:root \{[\s\S]*?\}/.exec(style)?.[0] ?? "";
+    const rules = style.replace(dark, "").replace(light, "");
+
+    assert.match(light, /color-scheme: light dark/);
+    assert.notEqual(dark, "");
+    assert.deepEqual(
+      [...light.matchAll(/(--[\w-]+):/g)].map((m) => m[1]),
+      [...dark.matchAll(/(--[\w-]+):/g)].map((m) => m[1]),
+    );
+    assert.doesNotMatch(rules, /#[0-9a-fA-F]{3,6}\b/);
+  });
+
   it("serves the board's JSON, assembled afresh on each request", async (t) => {
     const { base, tracker } = await serving(t);
 
