@@ -128,6 +128,7 @@ export type {
   OpenIssue,
   ClosedIssue,
   OpenIssues,
+  RecentlyClosedIssues,
   PullRequestBinding,
   PullRequestTicket,
   RebaseTicket,

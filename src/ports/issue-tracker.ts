@@ -759,6 +759,16 @@ export interface ClosedIssue {
 }
 
 /**
+ * Every issue closed within a window, newest first, and whether the read was
+ * cut off — more closed in the window than one read keeps, so `issues` holds
+ * only the newest of them.
+ */
+export interface RecentlyClosedIssues {
+  issues: ClosedIssue[];
+  truncated: boolean;
+}
+
+/**
  * One project's backlog as one morning reads it: its eligible tickets, and
  * whether it is a truncated backlog, so `tickets` holds only the eligible
  * among the newest open issues.
@@ -1079,10 +1089,11 @@ export interface IssueTracker {
   listOpenIssues(repo: RepoSlug): Promise<OpenIssues>;
   /**
    * The issues of `repo` that closed at or after `since`, newest first and
-   * no more than the adapter's own limit. What the board reads its Done
+   * no more than the adapter's own limit, and whether more than that closed.
+   * What the board reads its Done
    * column from; nothing the loop selects from. None is a normal answer.
    */
-  listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<ClosedIssue[]>;
+  listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<RecentlyClosedIssues>;
   /**
    * Every sub-issue of `ticket`, open or closed alike — see {@link SubIssue}.
    *

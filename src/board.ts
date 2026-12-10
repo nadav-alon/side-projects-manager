@@ -158,6 +158,7 @@ interface ProjectRead {
   project: RegisteredProject;
   open: OpenIssues;
   closed: ClosedIssue[];
+  closedTruncated: boolean;
   pullRequests: Map<IssueNumber, BoardPullRequest>;
   supertaskCounts: Map<IssueNumber, SubIssueCounts>;
 }
@@ -269,7 +270,7 @@ async function readProject(
 
   const supertaskCounts = new Map<IssueNumber, SubIssueCounts>();
   await Promise.all(
-    [...open.issues, ...closed]
+    [...open.issues, ...closed.issues]
       .filter(({ ticket }) => isSupertask(ticket))
       .map(async ({ ticket }) => {
         const subIssues = await ports.tracker.listSubIssues(ticket);
@@ -280,7 +281,15 @@ async function readProject(
       }),
   );
 
-  return { kind: "read", project, open, closed, pullRequests, supertaskCounts };
+  return {
+    kind: "read",
+    project,
+    open,
+    closed: closed.issues,
+    closedTruncated: closed.truncated,
+    pullRequests,
+    supertaskCounts,
+  };
 }
 
 async function readPullRequest(

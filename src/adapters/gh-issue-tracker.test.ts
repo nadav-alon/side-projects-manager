@@ -3459,8 +3459,9 @@ describe("ghIssueTracker.listRecentlyClosedIssues", () => {
       ])}'`,
     );
 
-    const closed = await ghIssueTracker().listRecentlyClosedIssues(PILOT, SINCE);
+    const { issues: closed, truncated } = await ghIssueTracker().listRecentlyClosedIssues(PILOT, SINCE);
 
+    assert.equal(truncated, false);
     assert.deepEqual(closed, [
       {
         ticket: { repo: PILOT, number: 7, title: "Done", sizeLabel: { kind: "declared", size: "S" } },
@@ -3477,6 +3478,32 @@ describe("ghIssueTracker.listRecentlyClosedIssues", () => {
     const call = (await gh.calls())[0] ?? [];
     assert.equal(call[call.indexOf("--state") + 1], "closed");
     assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-12-02T00:00:00.000Z sort:closed-desc");
+  });
+
+  it("keeps 200 and reports truncation when a 201st closed issue comes back", async (t) => {
+    const closedIssue = (number: number) => ({
+      number,
+      title: "x",
+      body: "",
+      blockedBy: { nodes: [] },
+      parent: null,
+      labels: [],
+      closedAt: "2026-12-08T10:00:00Z",
+    });
+    const many = (count: number) => Array.from({ length: count }, (_, index) => closedIssue(index + 1));
+    const gh = await recordingGh(t, `echo '${JSON.stringify(many(201))}'`);
+
+    const cut = await ghIssueTracker().listRecentlyClosedIssues(PILOT, SINCE);
+
+    assert.equal(cut.issues.length, 200);
+    assert.equal(cut.truncated, true);
+    const call = (await gh.calls())[0] ?? [];
+    assert.equal(call[call.indexOf("--limit") + 1], "201");
+
+    await recordingGh(t, `echo '${JSON.stringify(many(200))}'`);
+    const whole = await ghIssueTracker().listRecentlyClosedIssues(PILOT, SINCE);
+    assert.equal(whole.issues.length, 200);
+    assert.equal(whole.truncated, false);
   });
 
   it("refuses an issue that reports no close date", async (t) => {
