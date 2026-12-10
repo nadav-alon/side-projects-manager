@@ -80,11 +80,16 @@ findings rather than stopping the run.
 
 ## 5. Report
 
-Stop the app. Output numbered findings, each with:
+Stop the app. Output the findings, each under its own heading
+`### Finding <n>: <short title>`, with these lines under it:
 
-- the screen or route;
-- repro steps, including the viewport and theme;
-- what feels off;
-- a suggested fix.
+- Screen: the screen or route;
+- Repro: steps, including the viewport and theme;
+- What feels off: what is wrong there;
+- Suggested fix: the change.
+- Repo: `household-ui` only for a shared theme token or component; omit the line for this project.
 
-Never commit, push, or open a pull request.
+The loop reads each heading as one finding and files it as its own `needs-triage` ticket, then
+closes this ticket with a comment linking them: so a finding is complete on its own, and a report
+with no such headings is handed back instead. Never commit, push, or open a pull request, and
+never file a ticket yourself: the loop does.

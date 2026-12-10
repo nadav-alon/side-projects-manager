@@ -2440,13 +2440,19 @@ type ReportedReviewIteration =
   | (Attempt<UxReviewTicket> & UxReviewed)
   | (Attempt<DesignReviewTicket> & DesignReviewed);
 
+/** The tickets a ux or design review's findings were filed as, when it closed instead of handing back. */
+function filedFindings(iteration: ReportedReviewIteration): Ticket[] | undefined {
+  return "filed" in iteration ? iteration.filed : undefined;
+}
+
 /**
  * How a spec review, ux review or design review ticket's iteration reads to the developer:
- * that it ran and reported. Unlike a review, apply-review or rebase ticket's
- * own success, none closes its ticket — its findings are the hand-back
- * comment itself, per CONTEXT.md's "Spec review ticket", "UX review
- * ticket" and "Design review ticket" — so this names only that it ran, plus whatever `handedBackNow` says
- * when the hand-back itself was refused.
+ * that it ran and reported. A spec review's findings are the hand-back
+ * comment itself, per CONTEXT.md's "Spec review ticket", so it names only
+ * that it ran, plus whatever `handedBackNow` says when the hand-back itself
+ * was refused. A ux or design review whose findings were filed closed its
+ * ticket instead, per CONTEXT.md's "UX review ticket" and "Design review
+ * ticket", and says how many.
  */
 function reportedReviewSummary(iteration: ReportedReviewIteration): string {
   const { repo, ticket, handedBack } = iteration;
@@ -2459,6 +2465,11 @@ function reportedReviewSummary(iteration: ReportedReviewIteration): string {
     "ux-reviewed": "UX-reviewed",
     "design-reviewed": "Design-reviewed",
   }[iteration.kind];
+  const filed = filedFindings(iteration);
+  if (filed !== undefined) {
+    const noun = filed.length === 1 ? "finding" : "findings";
+    return `${verb} ${repo}#${ticket.number}: filed ${filed.length} ${noun} as needs-triage ${filed.length === 1 ? "ticket" : "tickets"} and closed it.`;
+  }
   return `${verb} ${repo}#${ticket.number}: its findings are on the ticket.${now}`;
 }
 
@@ -2474,6 +2485,10 @@ function reportedReviewWaitingLine(iteration: ReportedReviewIteration): string[]
     return [stillEligibleLine(iteration)];
   }
   if (handedBack.outcome === "already-closed") {
+    return [];
+  }
+  // Closed, its findings filed as tickets the standup already counts.
+  if (filedFindings(iteration) !== undefined) {
     return [];
   }
   return [

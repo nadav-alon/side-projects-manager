@@ -1336,6 +1336,28 @@ export interface IssueTracker {
   ): Promise<Ticket>;
 
   /**
+   * Opens one finding of the UX or design review `review` as a ticket of its
+   * own in `repo` — the review's own repo, or `household-ui`'s for a finding
+   * the report tagged for the kit — and answers with it. Born carrying
+   * `discoveredTicketLabels(false)`, needs-triage and enhancement: the
+   * developer triages it like any other report. Its body is `finding.body`
+   * followed by a line naming `review`, per `findingBody`.
+   */
+  createFindingTicket(
+    repo: RepoSlug,
+    review: Ticket,
+    finding: { title: string; body: string },
+  ): Promise<Ticket>;
+
+  /**
+   * Closes the UX or design review `ticket` as completed with `comment`,
+   * listing the tickets its findings were filed as, and takes ready-for-agent
+   * off it. As `closeReviewTicket`, the close is what makes the ticket
+   * un-selectable and the label removal is best effort.
+   */
+  closeFiledReviewTicket(ticket: Ticket, comment: string): Promise<void>;
+
+  /**
    * Adds a native `blocked_by` edge from `ticket` to `prerequisite` when
    * `prerequisite` is open right now, and answers whether it did.
    *
@@ -1465,6 +1487,15 @@ export function discoveredTicketLabels(
   return ready
     ? [READY_FOR_AGENT_LABEL, SIZE_S_LABEL, ENHANCEMENT_LABEL, READY_DISCOVERY_LABEL]
     : [NEEDS_TRIAGE_LABEL, ENHANCEMENT_LABEL];
+}
+
+/**
+ * The body a finding ticket carries: `body`, followed by a line naming the
+ * review ticket it came from. Beside the verb that opens one so the real
+ * tracker and the fake write the same body.
+ */
+export function findingBody(review: Ticket, body: string): string {
+  return `${body}\n\nFound by review ${ticketReference(review)}.`;
 }
 
 /**

@@ -3524,3 +3524,36 @@ describe("ghIssueTracker.listRecentlyClosedIssues", () => {
     await assert.rejects(ghIssueTracker().listRecentlyClosedIssues(PILOT, SINCE), /closedAt/);
   });
 });
+
+describe("ghIssueTracker.createFindingTicket and closeFiledReviewTicket", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+  const UI = repoSlug("nadav-alon/household-ui");
+  const REVIEW: Ticket = { repo: PILOT, number: issueNumber(9), title: "UX review" };
+
+  it("opens the finding in the repo it belongs in, needs-triage, naming the review", async (t) => {
+    const gh = await recordingGh(t, `case "$1 $2" in "issue create") echo https://github.com/nadav-alon/household-ui/issues/5 ;; esac`);
+
+    const opened = await ghIssueTracker().createFindingTicket(UI, REVIEW, { title: "Token off", body: "- Screen: /" });
+
+    const create = callWith(await gh.calls(), "issue", "create");
+    assert.ok(create);
+    assert.equal(valueOf(create, "--repo"), UI);
+    assert.ok(create.includes(NEEDS_TRIAGE_LABEL));
+    assert.ok(!create.includes(READY_FOR_AGENT_LABEL));
+    assert.equal(valueOf(create, "--body"), `- Screen: /\n\nFound by review ${PILOT}#9.`);
+    assert.equal(opened.number, issueNumber(5));
+  });
+
+  it("closes the review as completed with the comment and takes ready-for-agent off it", async (t) => {
+    const gh = await recordingGh(t, ": ");
+
+    await ghIssueTracker().closeFiledReviewTicket(REVIEW, "Filed #1.");
+
+    const calls = await gh.calls();
+    const close = callWith(calls, "issue", "close");
+    assert.ok(close);
+    assert.equal(valueOf(close, "--comment"), "Filed #1.");
+    assert.equal(valueOf(close, "--reason"), "completed");
+    assert.equal(valueOf(callWith(calls, "issue", "edit") ?? [], "--remove-label"), READY_FOR_AGENT_LABEL);
+  });
+});

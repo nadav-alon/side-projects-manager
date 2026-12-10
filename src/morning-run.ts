@@ -56,6 +56,7 @@ import type {
   UsageLedger,
   Usd,
 } from "./ports/index.ts";
+import { fileReviewFindings } from "./review-filing.ts";
 import {
   LIVE_WRITE_LABEL,
   PENDING_MERGE_LIMIT,
@@ -126,6 +127,7 @@ import {
   discardBranch,
   handBack,
   type Discard,
+  type HandBackRecord,
   type WorkedBranch,
 } from "./hand-back.ts";
 import {
@@ -2460,14 +2462,19 @@ async function endReportedReview(
     review,
     tokensUsed: review.tokensUsed,
   };
+  // A ux or design review ends in the same fields, whichever it is.
+  const filing = async (
+    kind: "ux-review-finished" | "design-review-finished",
+  ): Promise<{ handedBack: HandBackRecord; filed?: Ticket[] }> => {
+    const { handedBack, filed } = await fileReviewFindings(ports, ticket, { kind, ...finished });
+    return { handedBack, ...(filed !== undefined && { filed }) };
+  };
   if (isUxReviewTicket(ticket)) {
-    const handedBack = await handBack(ports, ticket, { kind: "ux-review-finished", ...finished });
-    const uxReviewed: UxReviewed = { kind: "ux-reviewed", ...reported, handedBack };
+    const uxReviewed: UxReviewed = { kind: "ux-reviewed", ...reported, ...(await filing("ux-review-finished")) };
     return withDiscoveries(uxReviewed, routed);
   }
   if (isDesignReviewTicket(ticket)) {
-    const handedBack = await handBack(ports, ticket, { kind: "design-review-finished", ...finished });
-    const designReviewed: DesignReviewed = { kind: "design-reviewed", ...reported, handedBack };
+    const designReviewed: DesignReviewed = { kind: "design-reviewed", ...reported, ...(await filing("design-review-finished")) };
     return withDiscoveries(designReviewed, routed);
   }
   const handedBack = await handBack(ports, ticket, { kind: "spec-review-finished", ...finished });
