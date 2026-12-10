@@ -29,6 +29,23 @@ async function serving(t: TestContext, ports?: Partial<BoardPorts>) {
 }
 
 describe("boardServer", () => {
+  it("serves an inline script that parses", async (t) => {
+    const { base } = await serving(t);
+    const page = await (await fetch(`${base}/`)).text();
+    const script = /<script type="module">([\s\S]*?)<\/script>/.exec(page)?.[1];
+    assert.ok(script, "page has an inline module script");
+    const body = script.replace(/^import[\s\S]*?from .*$/gm, "");
+    const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+    assert.doesNotThrow(() => new AsyncFunction(body));
+  });
+
+  it("serves an inline script that links only https URLs, on board cards and queue tickets", async (t) => {
+    const { base } = await serving(t);
+    const page = await (await fetch(`${base}/`)).text();
+    const guarded = page.match(/if \((?:card|ticket)\.url\.startsWith\("https:\/\/"\)\) node\.href = (?:card|ticket)\.url;/g);
+    assert.equal(guarded?.length, 2);
+  });
+
   it("serves the page shell at /", async (t) => {
     const { base } = await serving(t);
 

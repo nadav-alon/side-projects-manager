@@ -76,7 +76,7 @@ function pullRequestBadges(pullRequest) {
 
 function cardNode(card) {
   const node = element("a", undefined, "card" + (card.blocked ? " blocked" : ""));
-  if (/^https:\/\//.test(card.url)) node.href = card.url;
+  if (card.url.startsWith("https://")) node.href = card.url;
   node.target = "_blank";
   node.rel = "noopener noreferrer";
   node.append(element("div", card.title), element("div", card.repo + "#" + card.number, "ref"));
@@ -144,7 +144,7 @@ function render() {
 
 function queueTicketNode(ticket) {
   const node = element("a", undefined, "card" + (ticket.reason ? " greyed" : ""));
-  if (/^https:\/\//.test(ticket.url)) node.href = ticket.url;
+  if (ticket.url.startsWith("https://")) node.href = ticket.url;
   node.target = "_blank";
   node.rel = "noopener noreferrer";
   node.append(element("div", ticket.title), element("div", ticket.repo + "#" + ticket.number, "ref"));
