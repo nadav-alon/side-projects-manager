@@ -1,4 +1,4 @@
-import type { Halt } from "./halt.ts";
+import { RESUME_COMMAND, type Halt } from "./halt.ts";
 import type {
   ChecksStatus,
   ClosedIssue,
@@ -135,8 +135,14 @@ export interface BoardProjectError {
 
 export interface BoardSnapshot {
   generatedAt: string;
-  /** Whether the halt is engaged, so no trigger will work the queue until `resume`. */
-  halted: boolean;
+  /**
+   * Whether the halt is engaged, so no trigger will work the queue until
+   * `resume`. `undefined` when the halt could not be read: the board then
+   * claims nothing either way.
+   */
+  halted?: boolean | undefined;
+  /** The command that clears the halt: {@link RESUME_COMMAND}, carried so the page never spells it itself. */
+  resumeCommand: string;
   projects: (BoardProject | BoardProjectError)[];
 }
 
@@ -178,7 +184,8 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
   const [registry, state, halted] = await Promise.all([
     ports.store.loadRegistry(),
     ports.store.loadState(),
-    ports.halt.engaged(),
+    // A halt file that cannot be read must not take the board down with it.
+    ports.halt.engaged().catch(() => undefined),
   ]);
 
   const reads = await Promise.all(
@@ -212,6 +219,7 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
   return {
     generatedAt: now.toISOString(),
     halted,
+    resumeCommand: RESUME_COMMAND,
     projects: reads.map((read): BoardProject | BoardProjectError => {
       if (read.kind === "paused") {
         return { repo: read.repo, paused: true, truncated: false, issues: [] };

@@ -230,10 +230,11 @@ export function readTime(iso, now = new Date()) {
 /**
  * What the Queue tab says above its sections when the loop will not work the
  * queue it shows: the halt is engaged, so "selected next" below holds only
- * once `npm run resume` clears it. `undefined` when nothing stops the loop.
+ * once the snapshot's `resumeCommand` (`RESUME_COMMAND`
+ * in `src/halt.ts`) clears it. `undefined` when nothing stops the loop.
  */
 export function queueNotice(snapshot) {
   return snapshot.halted
-    ? "The loop is halted: nothing below will be worked until you run `npm run resume`."
+    ? "The loop is halted: nothing below will be worked until you run `" + snapshot.resumeCommand + "`."
     : undefined;
 }

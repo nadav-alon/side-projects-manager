@@ -85,6 +85,7 @@ function snapshotOf(...issues: BoardIssue[]): BoardSnapshot {
   return {
     generatedAt: "2026-12-09T00:00:00.000Z",
     halted: false,
+    resumeCommand: "npm run resume",
     projects: [
       { repo: PILOT, paused: false, truncated: false, issues },
     ],
@@ -180,6 +181,7 @@ describe("boardCards", () => {
       boardCards({
         generatedAt: "x",
         halted: false,
+    resumeCommand: "npm run resume",
         projects: [{ repo: PILOT, paused: false, error: "boom" }],
       }),
       [],
@@ -209,6 +211,7 @@ describe("filterCards", () => {
   const cards = boardCards({
     generatedAt: "x",
     halted: false,
+    resumeCommand: "npm run resume",
     projects: [
       {
         repo: PILOT,

@@ -41,6 +41,22 @@ describe("boardSnapshot", () => {
     assert.equal((await boardSnapshot(ports)).halted, false);
     halted.value = true;
     assert.equal((await boardSnapshot(ports)).halted, true);
+    assert.equal((await boardSnapshot(ports)).resumeCommand, "npm run resume");
+  });
+
+  it("still loads the board, with halted unknown, when the halt cannot be read", async () => {
+    const { store, ports } = world();
+    store.register(PILOT);
+    const snapshot = await boardSnapshot({
+      ...ports,
+      halt: {
+        engaged: async () => {
+          throw new Error("EACCES");
+        },
+      },
+    });
+    assert.equal(snapshot.halted, undefined);
+    assert.equal(snapshot.projects.length, 1);
   });
 
   it("carries every registered project, the paused and private ones too", async () => {
