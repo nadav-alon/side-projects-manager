@@ -140,6 +140,31 @@ describe("boardServer", () => {
     assert.equal(await response.text(), BOARD_PAGE);
   });
 
+  it("follows the system colour scheme, every colour coming from a theme variable", () => {
+    const style = /<style>([\s\S]*?)<\/style>/.exec(BOARD_PAGE)?.[1] ?? "";
+    const dark = /@media \(prefers-color-scheme: dark\) \{[\s\S]*?\n {2}\}\n/.exec(style)?.[0] ?? "";
+    const light = /:root \{[\s\S]*?\}/.exec(style)?.[0] ?? "";
+    const rules = style.replace(dark, "").replace(light, "");
+
+    assert.match(light, /color-scheme: light dark/);
+    assert.notEqual(dark, "");
+    assert.deepEqual(
+      [...light.matchAll(/(--[\w-]+):/g)].map((m) => m[1]),
+      [...dark.matchAll(/(--[\w-]+):/g)].map((m) => m[1]),
+    );
+    const declarations = [...rules.matchAll(/[{;]\s*([\w-]+)\s*:\s*([^;}]+)/g)].map((m) => ({ property: m[1] ?? "", value: m[2] ?? "" }));
+    const colourWords = /\b(?:white|black|red|green|blue|gray|grey|silver|orange|yellow|purple|pink|brown|navy|teal|lime|aqua|maroon|olive|fuchsia|gold|crimson|tomato|coral|salmon)\b/i;
+    for (const { property, value } of declarations) {
+      assert.doesNotMatch(value, /#[0-9a-fA-F]{3,8}\b/, `${property}: ${value}`);
+      assert.doesNotMatch(value, /\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color|color-mix)a?\(/i, `${property}: ${value}`);
+      assert.doesNotMatch(value, colourWords, `${property}: ${value}`);
+    }
+    const defined = new Set([...light.matchAll(/(--[\w-]+):/g)].map((m) => m[1]));
+    const used = [...rules.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]);
+    assert.notEqual(used.length, 0);
+    for (const name of used) assert.ok(name === "--project" || defined.has(name), `${name} is not a defined theme variable`);
+  });
+
   it("serves the board's JSON, assembled afresh on each request", async (t) => {
     const { base, tracker } = await serving(t);
 
