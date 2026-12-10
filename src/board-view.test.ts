@@ -211,6 +211,19 @@ describe("supertasksOf", () => {
   });
 });
 
+describe("supertasksOf, open and enabled", () => {
+  it("leaves out a closed supertask and those of a project switched off", () => {
+    const snapshot = snapshotOf(
+      issue({ number: issueNumber(3), title: "Epic", supertask: true }),
+      issue({ number: issueNumber(4), title: "Old", supertask: true, state: "closed" }),
+    );
+
+    assert.deepEqual(supertasksOf(snapshot).map((entry) => entry.title), ["Epic"]);
+    assert.deepEqual(supertasksOf(snapshot, { repos: new Set([PILOT]) }).map((entry) => entry.title), ["Epic"]);
+    assert.deepEqual(supertasksOf(snapshot, { repos: new Set() }), []);
+  });
+});
+
 describe("filterCards", () => {
   const OTHER = repoSlug("nadav-alon/other");
   const cards = boardCards({

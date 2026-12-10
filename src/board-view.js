@@ -120,19 +120,18 @@ export function projectColour(repo) {
 }
 
 /**
- * Every supertask on the board, for its filter: `repo`, `number`, `title` and
+ * The open supertasks on the board, for its sidebar: `repo`, `number`, `title` and
  * how many of its sub-issues are closed, of how many — where the board read
- * them, which it does for any supertask that is open or was closed in the
- * Done window.
+ * them. `repos` is the set of projects switched on (all, when absent).
  */
-export function supertasksOf(snapshot) {
+export function supertasksOf(snapshot, { repos } = {}) {
   const found = [];
   for (const project of snapshot.projects) {
-    if (!("issues" in project)) {
+    if (!("issues" in project) || (repos !== undefined && !repos.has(project.repo))) {
       continue;
     }
     for (const issue of project.issues) {
-      if (!issue.supertask || hasLabel(issue, "wontfix")) {
+      if (!issue.supertask || issue.state !== "open" || hasLabel(issue, "wontfix")) {
         continue;
       }
       found.push({
