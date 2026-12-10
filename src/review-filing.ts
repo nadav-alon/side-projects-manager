@@ -14,7 +14,7 @@ export interface FiledReview {
    * through.
    */
   handedBack: HandBackRecord;
-  /** The tickets the findings were filed as, in report order; absent when the ticket was handed back as it always was. */
+  /** The tickets the findings were filed as, in report order, once the review ticket was closed; absent when it was handed back instead. */
   filed?: Ticket[];
 }
 
@@ -51,7 +51,7 @@ export async function fileReviewFindings(
         .comment(ticket, failureNote(filed, error))
         .catch(() => undefined);
     }
-    return { handedBack: await handBack(ports, ticket, ending), ...(filed.length > 0 && { filed }) };
+    return { handedBack: await handBack(ports, ticket, ending) };
   }
 }
 

@@ -2459,6 +2459,9 @@ function reportedReviewSummary(iteration: ReportedReviewIteration): string {
     "ux-reviewed": "UX-reviewed",
     "design-reviewed": "Design-reviewed",
   }[iteration.kind];
+  if ("filed" in iteration && iteration.filed !== undefined && handedBack.outcome !== "refused") {
+    return `${verb} ${repo}#${ticket.number}: filed ${iteration.filed.length} findings as needs-triage tickets and closed it.`;
+  }
   return `${verb} ${repo}#${ticket.number}: its findings are on the ticket.${now}`;
 }
 
@@ -2474,6 +2477,10 @@ function reportedReviewWaitingLine(iteration: ReportedReviewIteration): string[]
     return [stillEligibleLine(iteration)];
   }
   if (handedBack.outcome === "already-closed") {
+    return [];
+  }
+  // Closed, its findings filed as tickets the standup already counts.
+  if ("filed" in iteration && iteration.filed !== undefined) {
     return [];
   }
   return [

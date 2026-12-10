@@ -60,7 +60,7 @@ describe("fileReviewFindings", () => {
     const result = await fileReviewFindings(ports, REVIEW, { kind: "ux-review-finished", output: REPORT });
 
     assert.equal(tracker.handbacks.length, 1);
-    assert.equal(result.filed?.length, 2);
+    assert.equal(result.filed, undefined);
     assert.ok(tracker.comments[0]?.comment.includes("boom"));
   });
 });

@@ -56,6 +56,7 @@ import type {
   UsageLedger,
   Usd,
 } from "./ports/index.ts";
+import { fileReviewFindings } from "./review-filing.ts";
 import {
   LIVE_WRITE_LABEL,
   PENDING_MERGE_LIMIT,
@@ -2461,13 +2462,13 @@ async function endReportedReview(
     tokensUsed: review.tokensUsed,
   };
   if (isUxReviewTicket(ticket)) {
-    const handedBack = await handBack(ports, ticket, { kind: "ux-review-finished", ...finished });
-    const uxReviewed: UxReviewed = { kind: "ux-reviewed", ...reported, handedBack };
+    const { handedBack, filed } = await fileReviewFindings(ports, ticket, { kind: "ux-review-finished", ...finished });
+    const uxReviewed: UxReviewed = { kind: "ux-reviewed", ...reported, handedBack, ...(filed !== undefined && { filed }) };
     return withDiscoveries(uxReviewed, routed);
   }
   if (isDesignReviewTicket(ticket)) {
-    const handedBack = await handBack(ports, ticket, { kind: "design-review-finished", ...finished });
-    const designReviewed: DesignReviewed = { kind: "design-reviewed", ...reported, handedBack };
+    const { handedBack, filed } = await fileReviewFindings(ports, ticket, { kind: "design-review-finished", ...finished });
+    const designReviewed: DesignReviewed = { kind: "design-reviewed", ...reported, handedBack, ...(filed !== undefined && { filed }) };
     return withDiscoveries(designReviewed, routed);
   }
   const handedBack = await handBack(ports, ticket, { kind: "spec-review-finished", ...finished });

@@ -4615,6 +4615,27 @@ describe("morningLoop", () => {
       );
     });
 
+    it("files each finding as a needs-triage ticket and closes the ticket instead of handing it back", async () => {
+      const ports = fakePorts();
+      const ticket = queuedDesignReview(ports);
+      ports.sandbox.designReviewResult = () => ({
+        kind: "finished",
+        output: "### Finding 1: Headline role\n- Screen: /\n### Finding 2: Token off\n- Repo: household-ui",
+        tokensUsed: tokenCount(9_000),
+      });
+
+      const report = await morningLoop(ports);
+
+      const outcome = report.iterations[0];
+      assert.equal(outcome?.kind === "design-reviewed" ? outcome.filed?.length : undefined, 2);
+      assert.equal(ports.tracker.findingTickets.length, 2);
+      assert.equal(ports.tracker.closedFiledReviewTickets[0]?.ticket.number, ticket.number);
+      assert.deepEqual(ports.tracker.handbacks, []);
+      const body = ports.tracker.summaries[0]?.body ?? "";
+      assert.match(body, new RegExp(`Design-reviewed .*#${ticket.number}: filed 2 findings as needs-triage tickets and closed it`));
+      assert.doesNotMatch(body.slice(body.indexOf("## Waiting on you")), new RegExp(`#${ticket.number}: relabelled`));
+    });
+
     it("hands the ticket back with its own findings as the comment, as a ux review's is", async () => {
       const ports = fakePorts();
       const ticket = queuedDesignReview(ports);

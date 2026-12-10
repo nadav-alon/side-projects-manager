@@ -965,8 +965,14 @@ export interface UxReviewed {
   review: ReviewFinished;
   /** As `SpecReviewed.tokensUsed`. */
   tokensUsed: TokenCount;
-  /** What became of the ticket's own hand-back. */
+  /** What became of the ticket's own hand-back, or of its close where `filed` is set. */
   handedBack: HandBackRecord;
+  /**
+   * The needs-triage tickets the report's findings were filed as, when the
+   * review ticket was closed rather than handed back, per CONTEXT.md's "UX
+   * review ticket".
+   */
+  filed?: Ticket[];
   /** As `Finished.discoveryReport`. */
   discoveryReport?: DiscoveryReport;
 }
@@ -982,8 +988,14 @@ export interface DesignReviewed {
   review: ReviewFinished;
   /** As `SpecReviewed.tokensUsed`. */
   tokensUsed: TokenCount;
-  /** What became of the ticket's own hand-back. */
+  /** What became of the ticket's own hand-back, or of its close where `filed` is set. */
   handedBack: HandBackRecord;
+  /**
+   * The needs-triage tickets the report's findings were filed as, when the
+   * review ticket was closed rather than handed back, per CONTEXT.md's "UX
+   * review ticket".
+   */
+  filed?: Ticket[];
   /** As `Finished.discoveryReport`. */
   discoveryReport?: DiscoveryReport;
 }
