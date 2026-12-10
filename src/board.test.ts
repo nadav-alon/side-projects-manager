@@ -35,9 +35,12 @@ async function projectOf(ports: BoardPorts, repo: RepoSlug): Promise<BoardProjec
 
 describe("boardSnapshot", () => {
   it("carries every registered project, the paused and private ones too", async () => {
-    const { store, ports } = world();
+    const { tracker, store, clock, ports } = world();
     store.register(PILOT);
     store.register(SECRET, { paused: true });
+    tracker.addEligibleTicket(SECRET, { number: issueNumber(1), title: "Open" });
+    const closed = tracker.addEligibleTicket(SECRET, { number: issueNumber(2), title: "Closed" });
+    tracker.closeOutOfBand(closed, new Date(clock.now().getTime() - 86_400_000));
 
     const { projects } = await boardSnapshot(ports);
 
@@ -45,6 +48,28 @@ describe("boardSnapshot", () => {
       projects.map((project) => [project.repo, project.paused]),
       [[PILOT, false], [SECRET, true]],
     );
+    assert.deepEqual(
+      (projects[1] as BoardProject).issues.map(({ number, state }) => [number, state]),
+      [[1, "open"], [2, "closed"]],
+    );
+  });
+
+  it("shows a paused project's open and recently closed issues, none of them selectable", async () => {
+    const { tracker, store, clock, ports } = world();
+    store.register(SECRET, { paused: true });
+    tracker.addEligibleTicket(SECRET, { number: issueNumber(1), title: "Open" });
+    const closed = tracker.addEligibleTicket(SECRET, { number: issueNumber(2), title: "Closed" });
+    tracker.closeOutOfBand(closed, new Date(clock.now().getTime() - 86_400_000));
+
+    const secret = await projectOf(ports, SECRET);
+
+    assert.equal(secret.paused, true);
+    assert.deepEqual(
+      secret.issues.map(({ number, state, queuePosition }) => [number, state, queuePosition]),
+      [[1, "open", undefined], [2, "closed", undefined]],
+    );
+    assert.equal(secret.verdict, undefined);
+    assert.equal(secret.queueRank, undefined);
   });
 
   it("gives the loop's queue order and verdicts, and each ticket's place in its project", async () => {
@@ -235,6 +260,18 @@ describe("boardSnapshot", () => {
 
     assert.deepEqual(projects[0], { repo: PILOT, paused: false, error: "gh: HTTP 502" });
     assert.equal((projects[1] as BoardProject).issues.length, 1);
+  });
+
+  it("shows a paused project whose read fails as its error, still marked paused", async () => {
+    const { tracker, store, ports } = world();
+    store.register(SECRET, { paused: true });
+    tracker.listOpenIssues = async () => {
+      throw new Error("gh: HTTP 502");
+    };
+
+    const { projects } = await boardSnapshot(ports);
+
+    assert.deepEqual(projects, [{ repo: SECRET, paused: true, error: "gh: HTTP 502" }]);
   });
 
   it("reads and never writes", async () => {

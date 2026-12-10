@@ -310,6 +310,12 @@ describe("queueSections", () => {
     const [section] = queueSections({ generatedAt: "now", projects: [project({ paused: true })] } as unknown as BoardSnapshot);
     assert.equal(section?.verdict, "paused");
   });
+
+  it("lists no tickets for a paused project, whose issues the Board tab still shows", () => {
+    const open = { number: 1, title: "Open", url: "u", state: "open", labels: ["ready-for-agent"], kind: "implementation", supertask: false };
+    const [section] = queueSections({ generatedAt: "now", projects: [project({ paused: true, issues: [open] })] } as unknown as BoardSnapshot);
+    assert.deepEqual(section?.tickets, []);
+  });
 });
 
 describe("readTime", () => {

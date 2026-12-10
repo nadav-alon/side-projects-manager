@@ -135,14 +135,10 @@ export interface BoardSnapshot {
   projects: (BoardProject | BoardProjectError)[];
 }
 
-interface PausedProject {
-  kind: "paused";
-  repo: RepoSlug;
-}
-
 interface FailedProject {
   kind: "failed";
   repo: RepoSlug;
+  paused: boolean;
   error: string;
 }
 
@@ -162,7 +158,7 @@ const isSummary = (ticket: Ticket) => ticket.title.startsWith(SUMMARY_TITLE_PREF
 
 /**
  * The board's data, assembled afresh through the read ports: every registered
- * project, private ones included, with the loop's own queue order and verdicts
+ * project, paused and private ones included, with the loop's own queue order and verdicts
  * from `selectionQueue`, its open issues and those closed in the last
  * {@link DONE_WINDOW_DAYS} days. A project whose read fails comes back as its
  * error rather than failing the rest. Summary issues are left out.
@@ -176,19 +172,20 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
   ]);
 
   const reads = await Promise.all(
-    registry.map(async (project): Promise<ProjectRead | PausedProject | FailedProject> => {
-      if (project.paused) {
-        return { kind: "paused", repo: project.repo };
-      }
+    registry.map(async (project): Promise<ProjectRead | FailedProject> => {
       try {
         return await readProject(ports, project, since);
       } catch (error) {
-        return { kind: "failed", repo: project.repo, error: errorMessage(error) };
+        return { kind: "failed", repo: project.repo, paused: project.paused, error: errorMessage(error) };
       }
     }),
   );
 
-  const readable = reads.filter((read): read is ProjectRead => read.kind === "read");
+  // A paused project is read for the board but never considered by the loop,
+  // so it stays out of the queue.
+  const readable = reads.filter(
+    (read): read is ProjectRead => read.kind === "read" && !read.project.paused,
+  );
   const projectStates = new Map<RepoSlug, ProjectState>(state.projects);
   const workedToday = new Set(
     state.workedToday?.day === localDay(now) ? state.workedToday.tickets.map(ticketKey) : [],
@@ -206,18 +203,15 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
   return {
     generatedAt: now.toISOString(),
     projects: reads.map((read): BoardProject | BoardProjectError => {
-      if (read.kind === "paused") {
-        return { repo: read.repo, paused: true, truncated: false, issues: [] };
-      }
       if (read.kind === "failed") {
-        return { repo: read.repo, paused: false, error: read.error };
+        return { repo: read.repo, paused: read.paused, error: read.error };
       }
       const rank = queue.findIndex((entry) => entry.project.repo === read.project.repo);
       const entry = queue[rank];
       const eligible = entry?.eligible ?? [];
       const board: BoardProject = {
         repo: read.project.repo,
-        paused: false,
+        paused: read.project.paused,
         ...(entry !== undefined && { verdict: entry.outcome.verdict }),
         ...(eligible.length > 0 && { queueRank: rank }),
         truncated: read.open.truncated,
