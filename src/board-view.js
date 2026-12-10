@@ -229,6 +229,17 @@ export function readTime(iso, now = new Date()) {
 }
 
 /**
+ * What the Board and Queue tabs say of each project whose read was cut off —
+ * more open or recently closed issues than one read keeps — so some of what
+ * they show for it may be missing. Empty when every project was read whole.
+ */
+export function truncationNotices(snapshot) {
+  return snapshot.projects
+    .filter((project) => project.truncated)
+    .map((project) => project.repo + ": its read was cut off, as more issues exist than one read keeps, so some are missing here.");
+}
+
+/**
  * What the Queue tab says above its sections when the loop will not work the
  * queue it shows: the halt is engaged, so "selected next" below holds only
  * once the snapshot's `resumeCommand` (`RESUME_COMMAND`

@@ -1219,11 +1219,27 @@ describe("FakeIssueTracker.listRecentlyClosedIssues", () => {
     tracker.closeOutOfBand(earlier, new Date("2026-12-05T00:00:00Z"));
     tracker.closeOutOfBand(later, new Date("2026-12-08T00:00:00Z"));
 
-    const closed = await tracker.listRecentlyClosedIssues(PILOT, new Date("2026-12-02T00:00:00Z"));
+    const { issues: closed, truncated } = await tracker.listRecentlyClosedIssues(
+      PILOT,
+      new Date("2026-12-02T00:00:00Z"),
+    );
+
+    assert.equal(truncated, false);
 
     assert.deepEqual(
       closed.map(({ ticket }) => ticket.number),
       [3, 2],
     );
+  });
+});
+
+describe("FakeIssueTracker.truncateClosedIssues", () => {
+  it("marks one repo's recently closed read as cut off, and no other", async () => {
+    const tracker = new FakeIssueTracker();
+    tracker.truncateClosedIssues(PILOT);
+
+    const since = new Date("2026-12-02T00:00:00Z");
+    assert.equal((await tracker.listRecentlyClosedIssues(PILOT, since)).truncated, true);
+    assert.equal((await tracker.listRecentlyClosedIssues(repoSlug("a/other"), since)).truncated, false);
   });
 });

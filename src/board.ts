@@ -1,7 +1,7 @@
 import { RESUME_COMMAND, type Halt } from "./halt.ts";
 import type {
   ChecksStatus,
-  ClosedIssue,
+  RecentlyClosedIssues,
   IssueNumber,
   IssueReference,
   IssueTracker,
@@ -121,7 +121,7 @@ export interface BoardProject {
   verdict?: ProjectVerdict;
   /** Where the loop walks this project among the others, from 0; absent when it has no eligible ticket. */
   queueRank?: number;
-  /** More open issues than one read keeps. */
+  /** More open issues, or more recently closed ones, than one read keeps: what the board and queue show for this project was cut off. */
   truncated: boolean;
   issues: BoardIssue[];
 }
@@ -157,7 +157,7 @@ interface ProjectRead {
   kind: "read";
   project: RegisteredProject;
   open: OpenIssues;
-  closed: ClosedIssue[];
+  closed: RecentlyClosedIssues;
   pullRequests: Map<IssueNumber, BoardPullRequest>;
   supertaskCounts: Map<IssueNumber, SubIssueCounts>;
 }
@@ -229,7 +229,7 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
         paused: read.project.paused,
         ...(entry !== undefined && { verdict: entry.outcome.verdict }),
         ...(eligible.length > 0 && { queueRank: rank }),
-        truncated: read.open.truncated,
+        truncated: read.open.truncated || read.closed.truncated,
         issues: issuesOf(read, eligible),
       };
       return board;
@@ -269,7 +269,7 @@ async function readProject(
 
   const supertaskCounts = new Map<IssueNumber, SubIssueCounts>();
   await Promise.all(
-    [...open.issues, ...closed]
+    [...open.issues, ...closed.issues]
       .filter(({ ticket }) => isSupertask(ticket))
       .map(async ({ ticket }) => {
         const subIssues = await ports.tracker.listSubIssues(ticket);
@@ -280,7 +280,14 @@ async function readProject(
       }),
   );
 
-  return { kind: "read", project, open, closed, pullRequests, supertaskCounts };
+  return {
+    kind: "read",
+    project,
+    open,
+    closed,
+    pullRequests,
+    supertaskCounts,
+  };
 }
 
 async function readPullRequest(
@@ -305,7 +312,7 @@ function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] 
     if (parent === undefined) {
       return undefined;
     }
-    const resolved = [...read.open.issues, ...read.closed].find(
+    const resolved = [...read.open.issues, ...read.closed.issues].find(
       ({ ticket }) => ticket.number === parent,
     )?.ticket;
     const counts = read.supertaskCounts.get(parent);
@@ -347,7 +354,7 @@ function issuesOf(read: ProjectRead, eligible: readonly Ticket[]): BoardIssue[] 
       };
     });
 
-  const done = read.closed
+  const done = read.closed.issues
     .filter(({ ticket }) => !isSummary(ticket))
     .map(
       ({ ticket, labels, parent, closedAt }): BoardIssue => ({

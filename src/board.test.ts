@@ -79,6 +79,18 @@ describe("boardSnapshot", () => {
     );
   });
 
+  it("flags a project whose open or closed read was cut off, and no other", async () => {
+    const { tracker, store, ports } = world();
+    const [whole, openCut, closedCut] = [repoSlug("a/whole"), repoSlug("a/open-cut"), repoSlug("a/closed-cut")];
+    for (const repo of [whole, openCut, closedCut]) store.register(repo);
+    tracker.truncateBacklog(openCut);
+    tracker.truncateClosedIssues(closedCut);
+
+    assert.equal((await projectOf(ports, whole)).truncated, false);
+    assert.equal((await projectOf(ports, openCut)).truncated, true);
+    assert.equal((await projectOf(ports, closedCut)).truncated, true);
+  });
+
   it("shows a paused project's open and recently closed issues, none of them selectable", async () => {
     const { tracker, store, clock, ports } = world();
     store.register(SECRET, { paused: true });

@@ -29,6 +29,7 @@ export const BOARD_PAGE = `<!doctype html>
   .card { display: block; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; padding: .5rem; margin-bottom: .5rem; color: inherit; text-decoration: none; }
   .card.blocked, .card.greyed { opacity: .55; }
   .error { color: #b00; }
+  #columns > .notice { grid-column: 1 / -1; margin: 0; }
   .notice { background: #fff8c5; border: 1px solid #d4a72c; border-radius: 6px; padding: .5rem .75rem; }
   #queue { padding: 0 1rem 1rem; }
   .ref { color: #57606a; font-size: .85em; }
@@ -51,7 +52,7 @@ export const BOARD_PAGE = `<!doctype html>
 <div id="filters" hidden></div>
 <main id="columns" hidden></main>
 <script type="module">
-import { COLUMNS, boardCards, filterCards, queueNotice, queueSections, readTime, supertasksOf } from "/board-view.js";
+import { COLUMNS, boardCards, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -134,6 +135,7 @@ function render() {
   const cards = filterCards(boardCards(snapshot), { repos: enabled, supertask });
   const columns = document.getElementById("columns");
   columns.replaceChildren(
+    ...truncationNotices(snapshot).map((text) => element("p", text, "notice")),
     ...COLUMNS.map((column) => {
       const mine = cards.filter((card) => card.column === column.id);
       const node = element("section", undefined, "column");
@@ -170,6 +172,7 @@ function renderQueue() {
   const notice = queueNotice(snapshot);
   document.getElementById("queue").replaceChildren(
     ...(notice === undefined ? [] : [element("p", notice, "notice")]),
+    ...truncationNotices(snapshot).map((text) => element("p", text, "notice")),
     ...queueSections(snapshot).map((entry) => {
       const node = element("section");
       if (entry.error !== undefined) {

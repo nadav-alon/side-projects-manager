@@ -12,6 +12,7 @@ import type {
   LabelTimelineEvent,
   OpenIssue,
   ClosedIssue,
+  RecentlyClosedIssues,
   OpenIssues,
   PullRequestUrl,
   RebaseTicket,
@@ -188,6 +189,7 @@ interface Stored {
 export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   readonly #issues = new Map<RepoSlug, Stored[]>();
   readonly #truncated = new Set<RepoSlug>();
+  readonly #truncatedClosed = new Set<RepoSlug>();
   /**
    * The prerequisites `blockOnIfOpen` was asked to block a ticket on and
    * found open, by the blocked ticket's own key — never `discovery.blocking`'s
@@ -549,8 +551,8 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
    * closed without an instant reads as closed at the epoch, so it never
    * counts as recent.
    */
-  async listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<ClosedIssue[]> {
-    return (this.#issues.get(repo) ?? [])
+  async listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<RecentlyClosedIssues> {
+    const issues: ClosedIssue[] = (this.#issues.get(repo) ?? [])
       .flatMap((entry) => {
         const closedAt = entry.closedAt ?? new Date(0);
         return entry.closed === true && closedAt >= since
@@ -563,6 +565,15 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
           : [];
       })
       .sort((a, b) => b.closedAt.getTime() - a.closedAt.getTime());
+    return { issues, truncated: this.#truncatedClosed.has(repo) };
+  }
+
+  /**
+   * Marks `repo`'s recently closed issues as cut off: more closed in the
+   * window than one read keeps. The issues listed stay exactly those added.
+   */
+  truncateClosedIssues(repo: RepoSlug): void {
+    this.#truncatedClosed.add(repo);
   }
 
   /**

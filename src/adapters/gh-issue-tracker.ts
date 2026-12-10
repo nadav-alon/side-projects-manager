@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import type {
   ApplyReviewTicket,
   BumpTicketText,
-  ClosedIssue,
+  RecentlyClosedIssues,
   DiscoveredTicketRequest,
   DiscoveredTicketSummary,
   HandBackOutcome,
@@ -169,7 +169,7 @@ export function ghIssueTracker(
       return { issues, truncated };
     },
 
-    async listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<ClosedIssue[]> {
+    async listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<RecentlyClosedIssues> {
       const { stdout } = await execFileAsync("gh", [
         "issue",
         "list",
@@ -180,7 +180,8 @@ export function ghIssueTracker(
         "--search",
         `closed:>=${since.toISOString()} sort:closed-desc`,
         "--limit",
-        String(CLOSED_ISSUE_READ_LIMIT),
+        // One past what is read, so exactly that many is told apart from more.
+        String(CLOSED_ISSUE_READ_LIMIT + 1),
         "--json",
         "number,title,body,blockedBy,parent,labels,closedAt",
       ]);
@@ -188,12 +189,15 @@ export function ghIssueTracker(
       const listed = parseIssueList(parseJson(stdout, where), where, ({ closedAt }, at) =>
         parseClosedAt(closedAt, at),
       );
-      return listed.map(({ issue: { body, blockedBy: _blockedBy, parent, labels, ...issue }, extra: closedAt }) => ({
-        ticket: { repo, ...issue, ...labelDerivedTicketFields(body, labels) },
-        labels,
-        closedAt,
-        ...(parent !== null && isInRepo(parent.url, repo) && { parent: parent.number }),
-      }));
+      const issues = listed
+        .slice(0, CLOSED_ISSUE_READ_LIMIT)
+        .map(({ issue: { body, blockedBy: _blockedBy, parent, labels, ...issue }, extra: closedAt }) => ({
+          ticket: { repo, ...issue, ...labelDerivedTicketFields(body, labels) },
+          labels,
+          closedAt,
+          ...(parent !== null && isInRepo(parent.url, repo) && { parent: parent.number }),
+        }));
+      return { issues, truncated: listed.length > CLOSED_ISSUE_READ_LIMIT };
     },
 
     async closeReviewTicket(
