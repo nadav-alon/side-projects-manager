@@ -18,6 +18,7 @@ export interface BoardCard {
   size: string | undefined;
   model: string | undefined;
   turboable: boolean;
+  needsGrilling: boolean;
   blocked: boolean;
   blockers: string[];
   pullRequest?: BoardPullRequest;

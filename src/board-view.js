@@ -27,7 +27,11 @@ export function columnOf(issue) {
   if (issue.pullRequest !== undefined) {
     return "in-pr";
   }
-  if (hasLabel(issue, "needs-triage") || hasLabel(issue, "needs-info")) {
+  if (
+    hasLabel(issue, "needs-triage") ||
+    hasLabel(issue, "needs-info") ||
+    hasLabel(issue, "needs-grilling")
+  ) {
     return "triage";
   }
   if (hasLabel(issue, "ready-for-agent")) {
@@ -78,6 +82,7 @@ export function boardCards(snapshot) {
         size: valueOf(issue, "size:"),
         model: valueOf(issue, "model:"),
         turboable: hasLabel(issue, "turboable"),
+        needsGrilling: hasLabel(issue, "needs-grilling"),
         blocked: blockers.length > 0,
         blockers,
         ...(issue.pullRequest !== undefined && { pullRequest: issue.pullRequest }),
