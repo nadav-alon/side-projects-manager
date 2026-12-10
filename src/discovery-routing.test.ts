@@ -747,4 +747,23 @@ describe("routeRunDiscoveries sub-issue parent", () => {
       undefined,
     );
   });
+
+  it("gives a review run's discovery no parent", async () => {
+    const tracker = new FakeIssueTracker();
+    const ticket = tracker.addEligibleTicket(PILOT, implementation());
+    const review = await tracker.createReviewTicket(
+      ticket,
+      pullRequestUrl("https://github.com/nadav-alon/pilot/pull/12"),
+    );
+
+    await routeRunDiscoveries(tracker, review, [discovery({ kind: "suggestion" })]);
+
+    const open = await tracker.listOpenIssues(PILOT);
+    const opened = tracker.discoveredTickets[0]?.ticket;
+    assert.ok(opened !== undefined);
+    assert.equal(
+      open.issues.find((issue) => issue.ticket.number === opened.number)?.parent,
+      undefined,
+    );
+  });
 });

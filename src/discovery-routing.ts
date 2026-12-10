@@ -259,7 +259,9 @@ function isSelfReference(target: Ticket, reference: IssueReference): boolean {
  * issue its own body names — where that issue is open right now — with a
  * comment naming it, or, failing that, a discovered ticket that blocks
  * `target` instead; for a suggestion, a discovered ticket with no edge —
- * opened ready per `opensReady` where either declares itself one. For a
+ * opened ready per `opensReady` where either declares itself one. Where
+ * `runTicket` is a spec review ticket, a discovered ticket is additionally
+ * made a sub-issue of `target`, the supertask it reviews. For a
  * comment, `runTicket` names what `discoveredBody` says this was discovered
  * while working, so a discovery landing on a different ticket than the one
  * that found it still reads in context; a discovered ticket's own body names

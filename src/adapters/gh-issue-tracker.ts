@@ -573,11 +573,12 @@ export function ghIssueTracker(
       discovery: DiscoveredTicketRequest,
     ): Promise<Ticket> {
       const ready = discovery.ready === true;
+      const body = discoveredBody(ticket, discovery.body);
       const number = await createLabelledIssue(
         ticket.repo,
         discovery.title,
         discoveredTicketLabels(ready),
-        discoveredBody(ticket, discovery.body),
+        body,
       );
 
       const discovered: Ticket = {
@@ -603,12 +604,21 @@ export function ghIssueTracker(
       }
 
       if (discovery.subIssueOf !== undefined) {
-        await linkOrExplain(
-          discovered,
-          discovery.subIssueOf,
-          async () => discoveredBody(ticket, discovery.body),
-          `Opened #${discovered.number} in ${discovered.repo}`,
-        );
+        // Warned about rather than raised: the ticket exists, and for a
+        // prerequisite already blocks, so throwing would have the router
+        // record the discovery as refused — and, for a suggestion, leave the
+        // "at most the first suggestion" cap unspent. The link is only the
+        // best-effort part.
+        try {
+          await linkOrExplain(
+            discovered,
+            discovery.subIssueOf,
+            async () => body,
+            `Opened #${discovered.number} in ${discovered.repo}`,
+          );
+        } catch (error) {
+          console.warn(errorMessage(error));
+        }
       }
 
       return discovered;

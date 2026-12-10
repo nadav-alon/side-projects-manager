@@ -874,6 +874,53 @@ describe("ghIssueTracker.createDiscoveredTicket", () => {
     assert.ok(link.includes(`sub_issue_id=${DISCOVERED_ID}`));
   });
 
+  it("falls back to a parent reference in its body where sub-issues are unavailable", async (t) => {
+    const gh = await recordingGh(
+      t,
+      [
+        `case "$1 $2" in`,
+        `  "issue create") echo ${DISCOVERED_URL} ;;`,
+        `  "api repos/nadav-alon/pilot/issues/43") echo ${DISCOVERED_ID} ;;`,
+        `  "api --method") echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;`,
+        `  *) : ;;`,
+        `esac`,
+      ].join("\n"),
+    );
+    const supertask: Ticket = { repo: PILOT, number: issueNumber(9), title: "Big" };
+
+    await ghIssueTracker().createDiscoveredTicket(TICKET, { ...DISCOVERY, subIssueOf: supertask });
+
+    const edit = callWith(await gh.calls(), "issue", "edit");
+    assert.ok(edit, "the discovered ticket's body should carry the reference instead");
+    const body = valueOf(edit, "--body") ?? "";
+    assert.match(body, /^Part of #9\./);
+    assert.match(body, /Hammers the API on every failure\./);
+  });
+
+  it("warns and still answers with the ticket when linking it fails, rather than refusing the discovery", async (t) => {
+    await recordingGh(
+      t,
+      [
+        `case "$1 $2" in`,
+        `  "issue create") echo ${DISCOVERED_URL} ;;`,
+        `  "api repos/nadav-alon/pilot/issues/43") echo ${DISCOVERED_ID} ;;`,
+        `  "api --method") echo "denied" >&2; exit 1 ;;`,
+        `  *) : ;;`,
+        `esac`,
+      ].join("\n"),
+    );
+    const warn = t.mock.method(console, "warn", () => undefined);
+    const supertask: Ticket = { repo: PILOT, number: issueNumber(9), title: "Big" };
+
+    const discovered = await ghIssueTracker().createDiscoveredTicket(TICKET, {
+      ...DISCOVERY,
+      subIssueOf: supertask,
+    });
+
+    assert.equal(discovered.number, 43);
+    assert.match(String(warn.mock.calls[0]?.arguments[0]), /Opened #43 .* could not link it to #9/s);
+  });
+
   it("adds no sub-issue link when subIssueOf is absent", async (t) => {
     const gh = await recordingGh(t, WORKING);
 
