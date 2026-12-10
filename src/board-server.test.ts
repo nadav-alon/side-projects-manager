@@ -47,6 +47,13 @@ describe("boardServer", () => {
     assert.equal(guarded?.length, 2);
   });
 
+  it("renders each incomplete-read notice on both the Queue and Board tabs", async (t) => {
+    const { base } = await serving(t);
+    const page = await (await fetch(`${base}/`)).text();
+
+    assert.equal(page.split("incompleteNotices(snapshot).map").length - 1, 2);
+  });
+
   it("renders the loop's halt notice above the queue sections", async (t) => {
     const { base } = await serving(t);
     const page = await (await fetch(`${base}/`)).text();
