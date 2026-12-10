@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { boardCards, columnOf, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
+import { boardCards, columnOf, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -367,5 +368,19 @@ describe("supertaskProgress", () => {
     assert.equal(supertaskProgress({ closed: undefined, total: undefined }), "");
     assert.equal(supertaskProgress({ closed: 0, total: 0 }), " no sub-issues");
     assert.equal(supertaskProgress({ closed: 1, total: 4 }), " 1/4 closed");
+  });
+});
+
+describe("projectColour", () => {
+  it("is the same for a project on every call", () => {
+    assert.equal(projectColour(PILOT), projectColour(repoSlug("nadav-alon/pilot")));
+  });
+
+  it("differs between the registered projects", () => {
+    const registry = JSON.parse(readFileSync(new URL("../registry.json", import.meta.url), "utf8")) as {
+      projects: { repo: string }[];
+    };
+    const colours = registry.projects.map(({ repo }) => projectColour(repoSlug(repo)));
+    assert.equal(new Set(colours).size, colours.length);
   });
 });

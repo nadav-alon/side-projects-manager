@@ -3,6 +3,7 @@ import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it, type TestContext } from "node:test";
 
+import { projectColour } from "./board-view.js";
 import { boardServer, BOARD_PAGE } from "./board-server.ts";
 import type { BoardPorts, BoardSnapshot } from "./board.ts";
 import { issueNumber, repoSlug } from "./ports/index.ts";
@@ -91,14 +92,27 @@ describe("boardServer", () => {
     const page = await (await fetch(`${base}/`)).text();
     const script = /<script type="module">([\s\S]*?)<\/script>/.exec(page)?.[1] ?? "";
     const source = script.slice(script.indexOf("function element("), script.indexOf("function renderFilters("));
-    type FakeNode = { textContent?: string; className?: string; children: FakeNode[]; append(...n: FakeNode[]): void };
+    type FakeNode = {
+      textContent?: string;
+      className?: string;
+      children: FakeNode[];
+      properties: Record<string, string>;
+      style: { setProperty(name: string, value: string): void };
+      append(...n: FakeNode[]): void;
+    };
     const document = {
       createElement: (): FakeNode => {
-        const node: FakeNode = { children: [], append: (...n) => void node.children.push(...n) };
+        const properties: Record<string, string> = {};
+        const node: FakeNode = {
+          children: [],
+          properties,
+          style: { setProperty: (name, value) => void (properties[name] = value) },
+          append: (...n) => void node.children.push(...n),
+        };
         return node;
       },
     };
-    const cardNode = new Function("document", `${source}; return cardNode;`)(document) as (card: object) => FakeNode;
+    const cardNode = new Function("document", "projectColour", `${source}; return cardNode;`)(document, projectColour) as (card: object) => FakeNode;
     const card = { url: "https://example.test/1", title: "T", repo: "o/r", number: 1, machineTickets: [] };
     const badges = (kind: string) =>
       cardNode({ ...card, kind })
@@ -107,6 +121,7 @@ describe("boardServer", () => {
 
     assert.deepEqual(badges("ux-review"), ["ux-review"]);
     assert.deepEqual(badges("implementation"), []);
+    assert.equal(cardNode({ ...card, kind: "implementation" }).properties["--project"], projectColour(repoSlug("o/r")));
   });
 
   it("serves the page shell at /", async (t) => {
@@ -174,5 +189,11 @@ describe("boardServer's page logic", () => {
     assert.match(response.headers.get("content-type") ?? "", /text\/javascript/);
     assert.match(await response.text(), /export function boardCards/);
     assert.match(BOARD_PAGE, /from "\/board-view\.js"/);
+  });
+
+  it("paints each card, queue ticket and filter toggle with its project's colour", () => {
+    assert.match(BOARD_PAGE, /projectColour\(card\.repo\)/);
+    assert.match(BOARD_PAGE, /projectColour\(ticket\.repo\)/);
+    assert.match(BOARD_PAGE, /projectColour\(repo\)/);
   });
 });

@@ -27,6 +27,8 @@ export const BOARD_PAGE = `<!doctype html>
   .column { background: #e9ecef; border-radius: 6px; padding: .5rem; }
   .column h2 { font-size: 1rem; margin: 0 0 .5rem; }
   .card { display: block; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; padding: .5rem; margin-bottom: .5rem; color: inherit; text-decoration: none; }
+  .card { border-left: 5px solid var(--project, #d0d7de); }
+  .swatch { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; background: var(--project); }
   .card.blocked, .card.greyed { opacity: .55; }
   .error { color: #b00; }
   #columns > .notice { grid-column: 1 / -1; margin: 0; }
@@ -52,7 +54,7 @@ export const BOARD_PAGE = `<!doctype html>
 <div id="filters" hidden></div>
 <main id="columns" hidden></main>
 <script type="module">
-import { COLUMNS, boardCards, filterCards, truncationNotices, queueNotice, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
+import { COLUMNS, boardCards, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -82,6 +84,7 @@ function cardNode(card) {
   if (card.url.startsWith("https://")) node.href = card.url;
   node.target = "_blank";
   node.rel = "noopener noreferrer";
+  node.style.setProperty("--project", projectColour(card.repo));
   node.append(element("div", card.title), element("div", card.repo + "#" + card.number, "ref"));
   if (card.kind !== "implementation") node.append(badge(card.kind));
   if (card.parent) node.append(badge("↑ " + (card.parent.title ?? "#" + card.parent.number), "chip"));
@@ -108,7 +111,9 @@ function renderFilters() {
       box.checked ? enabled.add(repo) : enabled.delete(repo);
       render();
     });
-    label.append(box, repo);
+    const swatch = element("span", undefined, "swatch");
+    swatch.style.setProperty("--project", projectColour(repo));
+    label.append(box, swatch, repo);
     filters.append(label);
   }
   const select = element("select");
@@ -157,6 +162,7 @@ function queueTicketNode(ticket) {
   if (ticket.url.startsWith("https://")) node.href = ticket.url;
   node.target = "_blank";
   node.rel = "noopener noreferrer";
+  node.style.setProperty("--project", projectColour(ticket.repo));
   node.append(element("div", ticket.title), element("div", ticket.repo + "#" + ticket.number, "ref"));
   if (ticket.priority) node.append(badge("priority " + ticket.priority));
   if (ticket.size) node.append(badge("size " + ticket.size));

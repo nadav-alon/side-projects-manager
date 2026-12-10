@@ -39,6 +39,9 @@ export interface SupertaskEntry {
   total: number | undefined;
 }
 
+/** A CSS colour for a project, stable for its slug. */
+export function projectColour(repo: RepoSlug): string;
+
 export function supertasksOf(snapshot: BoardSnapshot): SupertaskEntry[];
 
 export function supertaskProgress(entry: Pick<SupertaskEntry, "closed" | "total">): string;

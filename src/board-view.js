@@ -101,6 +101,23 @@ export function boardCards(snapshot) {
   return cards;
 }
 
+/** The hues a project's colour is drawn from, spread round the wheel. */
+const HUES = [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345];
+
+/**
+ * A project's colour: a fixed palette entry picked by a stable hash (FNV-1a)
+ * of its repo slug alone, so it is the same on every load and no other
+ * project being added or paused moves it. Mid lightness, so it reads on both
+ * a light and a dark page.
+ */
+export function projectColour(repo) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < repo.length; i++) {
+    hash = Math.imul(hash ^ repo.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return `hsl(${HUES[hash % HUES.length]} 65% 45%)`;
+}
+
 /**
  * Every supertask on the board, for its filter: `repo`, `number`, `title` and
  * how many of its sub-issues are closed, of how many — where the board read
