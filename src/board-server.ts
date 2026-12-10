@@ -23,7 +23,7 @@ export const BOARD_PAGE = `<!doctype html>
   [hidden] { display: none !important; }
   #filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .5rem 1rem; }
   #filters label { display: inline-flex; gap: .25rem; align-items: center; background: #fff; border: 1px solid #d0d7de; border-radius: 1rem; padding: .1rem .6rem; }
-  #columns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; padding: 0 1rem 1rem; align-items: start; }
+  #columns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; align-items: start; }
   .column { background: #e9ecef; border-radius: 6px; padding: .5rem; }
   .column h2 { font-size: 1rem; margin: 0 0 .5rem; }
   .card { display: block; background: #fff; border: 1px solid #d0d7de; border-left: 5px solid var(--project, #d0d7de); border-radius: 6px; padding: .5rem; margin-bottom: .5rem; color: inherit; text-decoration: none; }
@@ -38,6 +38,14 @@ export const BOARD_PAGE = `<!doctype html>
   .badge.warn { background: #ffebe9; }
   .badge.ok { background: #dafbe1; }
   .badge.chip { background: #fbefff; }
+  #board { display: flex; gap: .75rem; align-items: start; padding: 0 1rem 1rem; }
+  #columns { flex: 1; min-width: 0; padding: 0; }
+  #supertasks { flex: 0 0 15rem; }
+  #supertasks h2 { font-size: 1rem; margin: 0 0 .5rem; }
+  .tile { display: block; width: 100%; text-align: left; font: inherit; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; padding: .5rem; margin-bottom: .5rem; cursor: pointer; }
+  .tile.selected { border-color: #0969da; box-shadow: 0 0 0 2px #b6e3ff; }
+  .bar { height: .4rem; background: #d0d7de; border-radius: .2rem; margin: .3rem 0 .1rem; }
+  .bar .fill { height: 100%; background: #1a7f37; border-radius: .2rem; }
 </style>
 </head>
 <body>
@@ -50,8 +58,11 @@ export const BOARD_PAGE = `<!doctype html>
   <span id="status"></span>
 </header>
 <main id="queue">Loading…</main>
-<div id="filters" hidden></div>
-<main id="columns" hidden></main>
+<div id="filters" hidden><span id="projects"></span><span id="chip"></span></div>
+<div id="board">
+  <aside id="supertasks" hidden></aside>
+  <main id="columns" hidden></main>
+</div>
 <script type="module">
 import { COLUMNS, boardCards, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
@@ -95,7 +106,15 @@ function cardNode(card) {
   const node = linkNode("card" + (card.blocked ? " blocked" : ""), card);
   node.append(element("div", card.title), element("div", card.repo + "#" + card.number, "ref"));
   if (card.kind !== "implementation") node.append(badge(card.kind));
-  if (card.parent) node.append(badge("↑ " + (card.parent.title ?? "#" + card.parent.number), "chip"));
+  if (card.parent) {
+    const chip = badge("↑ " + (card.parent.title ?? "#" + card.parent.number), "chip");
+    chip.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setSupertask({ repo: card.repo, number: card.parent.number });
+    });
+    node.append(chip);
+  }
   if (card.priority) node.append(badge("priority " + card.priority));
   if (card.size) node.append(badge("size " + card.size));
   if (card.model) node.append(badge("model " + card.model));
@@ -108,7 +127,7 @@ function cardNode(card) {
 }
 
 function renderFilters() {
-  const filters = document.getElementById("filters");
+  const filters = document.getElementById("projects");
   filters.replaceChildren();
   for (const repo of repos) {
     const label = element("label");
@@ -124,12 +143,39 @@ function renderFilters() {
     label.append(box, swatch, repo);
     filters.append(label);
   }
-  const select = element("select");
-  select.append(new Option("All supertasks", ""));
-  const entries = supertasksOf(snapshot);
-  if (supertask && !entries.some((entry) => entry.repo === supertask.repo && entry.number === supertask.number)) {
-    supertask = undefined;
+}
+
+const sameSupertask = (a, b) => a !== undefined && a.repo === b.repo && a.number === b.number;
+
+function setSupertask(chosen) {
+  supertask = sameSupertask(supertask, chosen) ? undefined : chosen;
+  render();
+}
+
+function tileNode(entry) {
+  const node = element("button", undefined, "tile" + (sameSupertask(supertask, entry) ? " selected" : ""));
+  node.append(element("div", entry.title), element("div", entry.repo + "#" + entry.number, "ref"));
+  const bar = element("div", undefined, "bar");
+  const fill = element("div", undefined, "fill");
+  fill.style.width = entry.total ? Math.round((100 * entry.closed) / entry.total) + "%" : "0%";
+  bar.append(fill);
+  node.append(bar, element("div", entry.total === undefined || entry.total === 0 ? "no sub-issues" : entry.closed + "/" + entry.total + " closed", "ref"));
+  node.addEventListener("click", () => setSupertask({ repo: entry.repo, number: entry.number }));
+  return node;
+}
+
+function renderSupertasks() {
+  const entries = supertasksOf(snapshot, { repos: enabled });
+  if (supertask && !entries.some((entry) => sameSupertask(supertask, entry))) supertask = undefined;
+  document.getElementById("supertasks").replaceChildren(element("h2", "Supertasks (" + entries.length + ")"), ...entries.map(tileNode));
+  const chip = document.getElementById("chip");
+  chip.replaceChildren();
+  if (supertask) {
+    const clear = badge("children of #" + supertask.number + " ×", "chip");
+    clear.addEventListener("click", () => setSupertask(supertask));
+    chip.append(clear);
   }
+<<<<<<< HEAD
   for (const entry of entries) {
     const progress = supertaskProgress(entry);
     const key = entry.repo + "#" + entry.number;
@@ -142,9 +188,12 @@ function renderFilters() {
     render();
   });
   filters.append(select);
+=======
+>>>>>>> ed02a3d6 (Board: supertasks are a sidebar of progress tiles that filter the columns (#2335))
 }
 
 function render() {
+  renderSupertasks();
   const cards = filterCards(boardCards(snapshot), { repos: enabled, supertask });
   const columns = document.getElementById("columns");
   columns.replaceChildren(
@@ -210,6 +259,7 @@ function selectTab(name) {
   }
   document.getElementById("queue").hidden = name !== "queue";
   document.getElementById("filters").hidden = name !== "board";
+  document.getElementById("supertasks").hidden = name !== "board";
   document.getElementById("columns").hidden = name !== "board";
 }
 document.getElementById("tab-queue").addEventListener("click", () => selectTab("queue"));

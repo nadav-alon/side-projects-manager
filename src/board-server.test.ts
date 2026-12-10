@@ -3,7 +3,7 @@ import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it, type TestContext } from "node:test";
 
-import { projectColour } from "./board-view.js";
+import { projectColour, supertasksOf } from "./board-view.js";
 import { boardServer, BOARD_PAGE } from "./board-server.ts";
 import type { BoardPorts, BoardSnapshot } from "./board.ts";
 import { issueNumber, repoSlug } from "./ports/index.ts";
@@ -242,4 +242,136 @@ describe("boardServer's page logic", () => {
     const swatch = made.find((node) => node.className === "swatch");
     assert.equal(swatch?.properties["--project"], projectColour(repoSlug("o/r")));
   });
+});
+
+describe("boardServer's supertask sidebar", () => {
+    type Node = {
+      tag: string;
+      textContent?: string;
+      className?: string;
+      style: { width?: string };
+      children: Node[];
+      listeners: Record<string, (event: object) => void>;
+      append(...n: Node[]): void;
+      replaceChildren(...n: Node[]): void;
+      addEventListener(type: string, listener: (event: object) => void): void;
+    };
+    const mount = async (t: import("node:test").TestContext) => {
+      const { base } = await serving(t);
+      const page = await (await fetch(`${base}/`)).text();
+      const script = /<script type="module">([\s\S]*?)<\/script>/.exec(page)?.[1] ?? "";
+      const source = script.slice(script.indexOf("const repos"), script.indexOf("function render() {"));
+      const byId = new Map<string, Node>();
+      const make = (tag: string): Node => {
+        const node: Node = {
+          tag,
+          style: {},
+          children: [],
+          listeners: {},
+          append: (...n) => void node.children.push(...n),
+          replaceChildren: (...n) => void (node.children = n),
+          addEventListener: (type, listener) => void (node.listeners[type] = listener),
+        };
+        return node;
+      };
+      const document = {
+        createElement: make,
+        getElementById: (id: string) => byId.get(id) ?? (byId.set(id, make("div")), byId.get(id) as Node),
+      };
+      const body = `${source}
+        function render() { renderSupertasks(); renders++; }
+        let renders = 0;
+        return {
+          cardNode,
+          setSnapshot(value, on) { snapshot = value; enabled.clear(); on.forEach((repo) => enabled.add(repo)); },
+          enable(repo) { enabled.add(repo); }, disable(repo) { enabled.delete(repo); },
+          current: () => supertask,
+          renderSupertasks,
+        };`;
+      const page_ = new Function("document", "supertasksOf", body)(document, supertasksOf) as {
+        cardNode(card: object): Node;
+        setSnapshot(snapshot: object, on: string[]): void;
+        disable(repo: string): void;
+        current(): { repo: string; number: number } | undefined;
+        renderSupertasks(): void;
+      };
+      return { ...page_, byId: (id: string) => document.getElementById(id) };
+    };
+    const issueRow = (number: number, extra: object = {}) => ({
+      number, title: `T${number}`, url: "https://example.test/", state: "open", labels: [], kind: "implementation", supertask: false, openBlockers: [], ...extra,
+    });
+    const snapshot = {
+      projects: [
+        { repo: "o/a", issues: [issueRow(3, { supertask: true }), issueRow(4, { supertask: true }), issueRow(5, { parent: { number: 3, closed: 1, total: 4 } })] },
+        { repo: "o/b", issues: [issueRow(7, { supertask: true })] },
+      ],
+    };
+
+    it("lists a tile per open supertask with its progress, 'no sub-issues' when it has none", async (t) => {
+      const view = await mount(t);
+      view.setSnapshot(snapshot, ["o/a", "o/b"]);
+      view.renderSupertasks();
+
+      const [heading, ...tiles] = view.byId("supertasks").children;
+      assert.equal(heading?.textContent, "Supertasks (3)");
+      assert.equal(tiles.length, 3);
+      assert.equal(tiles[0]?.children[1]?.textContent, "o/a#3");
+      assert.equal(tiles[0]?.children[2]?.children[0]?.style.width, "25%");
+      assert.equal(tiles[0]?.children[3]?.textContent, "1/4 closed");
+      assert.equal(tiles[1]?.children[3]?.textContent, "no sub-issues");
+    });
+
+    it("filters on a tile click, highlights it and shows a chip, and clears on a second click or the chip", async (t) => {
+      const view = await mount(t);
+      view.setSnapshot(snapshot, ["o/a", "o/b"]);
+      view.renderSupertasks();
+      const tile = () => view.byId("supertasks").children[1] as Node;
+
+      tile().listeners.click?.({});
+      assert.deepEqual(view.current(), { repo: "o/a", number: 3 });
+      assert.match(tile().className ?? "", /selected/);
+      const chip = view.byId("chip").children[0];
+      assert.equal(chip?.textContent, "children of #3 ×");
+
+      chip?.listeners.click?.({});
+      assert.equal(view.current(), undefined);
+      assert.equal(view.byId("chip").children.length, 0);
+
+      tile().listeners.click?.({});
+      tile().listeners.click?.({});
+      assert.equal(view.current(), undefined);
+    });
+
+    it("applies the supertask's filter from a card's parent chip, without following the card's link", async (t) => {
+      const view = await mount(t);
+      view.setSnapshot(snapshot, ["o/a", "o/b"]);
+      const card = { url: "https://example.test/5", title: "T", repo: "o/a", number: 5, kind: "implementation", machineTickets: [], parent: { number: 3, title: "Epic" } };
+      const chip = view.cardNode(card).children.find((child) => child.textContent?.startsWith("↑"));
+      const calls: string[] = [];
+
+      chip?.listeners.click?.({ preventDefault: () => calls.push("prevent"), stopPropagation: () => calls.push("stop") });
+
+      assert.deepEqual(view.current(), { repo: "o/a", number: 3 });
+      assert.deepEqual(calls, ["prevent", "stop"]);
+    });
+
+    it("hides a project's tiles when it is turned off, and clears the filter if it was one of them", async (t) => {
+      const view = await mount(t);
+      view.setSnapshot(snapshot, ["o/a", "o/b"]);
+      view.renderSupertasks();
+      view.byId("supertasks").children[3]?.listeners.click?.({});
+      assert.deepEqual(view.current(), { repo: "o/b", number: 7 });
+
+      view.disable("o/b");
+      view.renderSupertasks();
+
+      assert.equal(view.current(), undefined);
+      assert.equal(view.byId("supertasks").children[0]?.textContent, "Supertasks (2)");
+      assert.equal(view.byId("chip").children.length, 0);
+    });
+
+    it("has no supertask <select>", async (t) => {
+      const { base } = await serving(t);
+      assert.doesNotMatch(await (await fetch(`${base}/`)).text(), /element\("select"\)|All supertasks/);
+    });
 });
