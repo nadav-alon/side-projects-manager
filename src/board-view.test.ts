@@ -34,8 +34,11 @@ describe("columnOf", () => {
     assert.equal(columnOf(issue({ labels: ["needs-info"] })), "triage");
   });
 
-  it("puts an open needs-grilling ticket in Triage, badged apart from a needs-triage one", () => {
+  it("puts an open needs-grilling ticket in Triage", () => {
     assert.equal(columnOf(issue({ labels: ["needs-grilling"] })), "triage");
+  });
+
+  it("flags a needs-grilling card with needsGrilling, a needs-triage one not", () => {
     const snapshot = {
       projects: [
         {
