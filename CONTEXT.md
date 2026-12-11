@@ -55,6 +55,14 @@ greyed with the reason; a refresh button re-reads, and nothing polls. It serves 
 `node --watch`, so a pull that changes it restarts it, and an open page reloads onto the new version.
 _Avoid_: dashboard
 
+**Landed tab**:
+The **Board**'s tab listing the **Announcements** on tickets closed as completed in the last 30 days
+across every registered project, newest first and grouped by the local day the ticket closed, a
+supertask's entry shown larger. Each project's list is the `landed` field of its board entry, with
+`landedTruncated` saying its read was cut off; the tab says so, and the Queue and Board tabs'
+`truncated` is not touched by it. Not an invocation that landed something.
+_Avoid_: changelog, release notes
+
 **Dry queue**:
 No registered project had an eligible ticket. A normal quiet morning, reported explicitly rather
 than silently.
@@ -495,6 +503,34 @@ caused is fixed in that same commit, as part of the change; any other is listed 
 request body for the review to turn into a finding, rather than filed as a ticket of its own.
 _Avoid_: suggestion, minor, cosmetic
 
+**Announcement**:
+One or two lines saying what a landed change means for the project's user and why it matters, in
+their terms, with no ticket narration. An implementation run on an `enhancement` ticket with no
+parent is asked for one, and leaves it out when a user of the project would not notice the change
+(refactors, harness work, tests). The loop posts it as a comment on the ticket, opening with the
+fixed marker line `📣 Announcement`, when it opens the pull request; the pull request body records
+the run's verdict under the same marker — the text, or "none". A ticket that is asked for one is
+**announceable** (`Ticket.announceable`, `isAnnounceable`): an `enhancement` ticket with no parent.
+A spec review is asked for a required one too, covering the whole supertask: the loop posts it on
+the supertask, once, under the same marker, after handing the spec review back. One that cannot
+reach the supertask (none given, the supertask not found, the tracker failing) is left as a comment
+on the spec review ticket, with the reason, for the developer to post by hand.
+_Avoid_: release note, changelog entry
+
+**Announcement sweep**:
+A standing pass over every non-paused project, once per invocation, alongside the other sweeps. It
+judges every ticket closed as completed since the project's **announcement watermark** that is a
+supertask, or **announceable**, and carries no announcement comment — the tickets the developer
+closes by hand, and those closed before announcements existed, which no run announced. A ticket
+whose closing pull request already records a run's verdict under the marker, the text or "none", is
+skipped: that run judged it. A cheap model (haiku, the `AnnouncementJudge`) reads the ticket and
+its closing pull request and writes an announcement, or none when a user would not notice the
+change; a supertask always gets one. The sweep posts it as a marker comment on the ticket. The
+watermark, kept per project in State, is the instant the last sweep started, so each ticket is
+judged once; a ticket the judge failed on holds it at that ticket's close time, so it is tried
+again. A project with no watermark starts 30 days back, which is the backfill.
+_Avoid_: announcement backfill, release note sweep
+
 **Ready discovery**:
 A discovery its filer declares leaves no decision to the developer, so it skips triage: a
 prerequisite or a suggestion, born `ready-for-agent` and `size:S` instead of `needs-triage`, the
@@ -687,6 +723,9 @@ whether or not the pull request ever carried it. One whose own pull request is a
 closed closes the ticket the same way, without mergeability ever being asked, but leaves
 `needs-rebase` alone: that path only closes the ticket, never touching the label. One whose mergeability the repo host never settles is handed back, with
 no run, and the label left on.
+On a turbo project, a rebase that leaves green a draft pull request carrying `apply-review-retried`, with no
+review or apply-review ticket for it still open under its implementation ticket, also marks it ready for
+review and fires the merge gate on it, once, under the Turboable check; any other pull request is left as it was.
 _Avoid_: rebase task, merge ticket, conflict ticket, sync ticket, update-branch ticket
 
 **Conflict sweep**:

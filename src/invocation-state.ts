@@ -36,6 +36,7 @@ import {
   sameInvocation,
   ticketKey,
   unrecordWorked,
+  withAnnouncementWatermark,
   withoutPendingMerge,
 } from "./ports/index.ts";
 import { freesTicketToday, type Iteration } from "./iteration-outcome.ts";
@@ -145,6 +146,12 @@ export interface InvocationState {
 
   /** Records a finished run's cost against `repo`'s project. */
   recordRunCost(repo: RepoSlug, cost: RunCost): void;
+
+  /**
+   * Moves `repo`'s announcement watermark to `at`. Kept in memory like a
+   * run's cost, and written with the invocation's next save.
+   */
+  recordAnnouncementWatermark(repo: RepoSlug, at: Date): void;
 
   /**
    * Adds `run` to this invocation's own record on the journal — CONTEXT.md's
@@ -392,6 +399,9 @@ export function invocationState(
     },
     recordRunCost: (repo, cost) => {
       projects.set(repo, recordRun(projects.get(repo), cost));
+    },
+    recordAnnouncementWatermark: (repo, at) => {
+      projects.set(repo, withAnnouncementWatermark(projects.get(repo), at));
     },
     recordRunStarted: (run) => {
       if (current === undefined) {

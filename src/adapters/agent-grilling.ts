@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 
 import type { Grilling, GrillingSubject } from "../ports/index.ts";
 
+import { AGENT } from "./agent-command.ts";
+
 /**
  * How the session opens, whatever the project.
  *
@@ -48,9 +50,6 @@ const GRILLING =
 export function grillingPrompt(subject: GrillingSubject): string {
   return OPENING + (subject.existing ? EXISTING_LANGUAGE : "") + GRILLING;
 }
-
-/** The agent CLI, overridable for a developer who invokes it differently. */
-const AGENT = process.env["SIDE_PROJECTS_AGENT"] || "claude";
 
 /**
  * The grilling as an interactive agent session in the project checkout.

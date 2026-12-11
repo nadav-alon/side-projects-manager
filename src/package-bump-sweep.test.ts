@@ -125,7 +125,8 @@ describe("packageBumpSweep", () => {
 
     assert.deepEqual(outcomes.map((o) => [o.project, o.result.kind]), [[CATALOGUE, "closed"]]);
     assert.equal(tracker.closedBumpTickets.length, 1);
-    assert.deepEqual(tracker.closedBumpTickets[0]?.ticket, ticket);
+    // A bump ticket is an enhancement with no parent, so it reads back announceable.
+    assert.deepEqual(tracker.closedBumpTickets[0]?.ticket, { ...ticket, announceable: true });
     assert.match(tracker.closedBumpTickets[0]?.comment ?? "", /v0\.5\.1/);
     assert.deepEqual(await packageBumpSweep(ports, [UI, CATALOGUE]), []);
   });

@@ -6,6 +6,8 @@ import { summaryTitle } from "./summary.ts";
 import {
   NEEDS_REBASE,
   branch,
+  announcement,
+  announcementComment,
   issueNumber,
   localDay,
   priority,
@@ -79,7 +81,7 @@ describe("boardSnapshot", () => {
     );
   });
 
-  it("flags a project whose open or closed read was cut off, and no other", async () => {
+  it("flags a project whose open read was cut off as truncated, and one whose closed read was cut off as done-truncated", async () => {
     const { tracker, store, ports } = world();
     const [whole, openCut, closedCut] = [repoSlug("a/whole"), repoSlug("a/open-cut"), repoSlug("a/closed-cut")];
     for (const repo of [whole, openCut, closedCut]) store.register(repo);
@@ -87,8 +89,51 @@ describe("boardSnapshot", () => {
     tracker.truncateClosedIssues(closedCut);
 
     assert.equal((await projectOf(ports, whole)).truncated, false);
+    assert.equal((await projectOf(ports, whole)).doneTruncated, false);
     assert.equal((await projectOf(ports, openCut)).truncated, true);
-    assert.equal((await projectOf(ports, closedCut)).truncated, true);
+    assert.equal((await projectOf(ports, openCut)).doneTruncated, false);
+    assert.equal((await projectOf(ports, closedCut)).truncated, false);
+    assert.equal((await projectOf(ports, closedCut)).doneTruncated, true);
+  });
+
+  it("flags a project whose landed read was cut off on its own, leaving truncated as it was", async () => {
+    const { tracker, store, ports } = world();
+    const [whole, landedCut] = [repoSlug("a/whole"), repoSlug("a/landed-cut")];
+    for (const repo of [whole, landedCut]) store.register(repo);
+    tracker.truncateLandedAnnouncements(landedCut);
+
+    assert.equal((await projectOf(ports, whole)).landedTruncated, false);
+    assert.equal((await projectOf(ports, landedCut)).landedTruncated, true);
+    assert.equal((await projectOf(ports, landedCut)).truncated, false);
+  });
+
+  it("lists the announcements on tickets closed as completed in the last 30 days, newest first, supertasks marked", async () => {
+    const { tracker, store, clock, ports } = world();
+    store.register(PILOT);
+    const daysAgo = (days: number) => new Date(clock.now().getTime() - days * 86_400_000);
+    const lone = tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "Lone" });
+    const epic = tracker.addSupertask(PILOT, { number: issueNumber(2), title: "Epic" });
+    const stale = tracker.addEligibleTicket(PILOT, { number: issueNumber(3), title: "Stale" });
+    const dropped = tracker.addEligibleTicket(PILOT, { number: issueNumber(4), title: "Dropped" });
+    const quiet = tracker.addEligibleTicket(PILOT, { number: issueNumber(5), title: "Quiet" });
+    for (const ticket of [lone, epic, stale, dropped]) {
+      await tracker.comment(ticket, announcementComment(announcement(`About ${ticket.title}.`)));
+    }
+    tracker.closeOutOfBand(lone, daysAgo(20));
+    tracker.closeOutOfBand(epic, daysAgo(2));
+    tracker.closeOutOfBand(stale, daysAgo(31));
+    tracker.closeOutOfBand(dropped, daysAgo(1), "not planned");
+    tracker.closeOutOfBand(quiet, daysAgo(1));
+
+    const { landed } = await projectOf(ports, PILOT);
+
+    assert.deepEqual(
+      landed.map(({ number, title, url, supertask, announcement: text, closedAt }) => ({ number, title, url, supertask, text, closedAt })),
+      [
+        { number: 2, title: "Epic", url: "https://github.com/nadav-alon/pilot/issues/2", supertask: true, text: "About Epic.", closedAt: daysAgo(2).toISOString() },
+        { number: 1, title: "Lone", url: "https://github.com/nadav-alon/pilot/issues/1", supertask: false, text: "About Lone.", closedAt: daysAgo(20).toISOString() },
+      ],
+    );
   });
 
   it("shows a paused project's open and recently closed issues, none of them selectable", async () => {
@@ -241,12 +286,14 @@ describe("boardSnapshot", () => {
         number: issueNumber(40),
         state: "open",
         branch: branch("issue-5-in-a-pr"),
+        body: "",
         closesIssues: [{ repo: PILOT, number: ticket.number }],
       },
       {
         number: issueNumber(41),
         state: "merged",
         branch: branch("issue-6"),
+        body: "",
         closesIssues: [{ repo: PILOT, number: issueNumber(6) }],
       },
     ]);
@@ -275,6 +322,7 @@ describe("boardSnapshot", () => {
         number: issueNumber(40),
         state: "open",
         branch: branch("issue-5-in-a-pr"),
+        body: "",
         closesIssues: [{ repo: PILOT, number: ticket.number }],
       },
     ]);

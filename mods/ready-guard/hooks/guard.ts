@@ -1,7 +1,8 @@
 // The ready-for-agent guard: whether a shell call labelling a ticket ready-for-agent may run. Every
 // `gh issue create` that adds the label is denied; an edit is judged by the ticket's body and the
-// blockers linked to it. Pure over a tracker reader, so a mod's hook only
-// supplies the reads; it imports nothing from the engine.
+// blockers linked to it. Any `gh issue` call adding a grant label (`turboable`, `live-write`) is
+// denied too: only `npm run grant` writes the grant record the merge gate needs (ADR 0012). Pure
+// over a tracker reader, so a mod's hook only supplies the reads; it imports nothing from the engine.
 
 import { targetRepo, walkCommands, type CommandContext, type ShellTrail } from './target-repo/target.ts'
 
@@ -83,6 +84,12 @@ export interface ReadyLabelEdit {
 }
 
 const LABEL = 'ready-for-agent'
+
+/**
+ * Labels only `npm run grant` may add. One `gh` adds leaves no grant record, so the gate reads it as
+ * the run's own if any run span in the repo was live at that instant (ADR 0012).
+ */
+const GRANT_LABELS = ['turboable', 'live-write'] as const
 
 /** The flags of `gh issue create` that take a value, long and short; see `gh issue create --help`. */
 const CREATE_VALUE_FLAGS = new Set([
@@ -210,14 +217,33 @@ function issueCall(words: readonly string[], subcommands: readonly string[], val
   return null
 }
 
+function labelsIn(value: string): string[] {
+  return value.split(',').map((label) => label.trim())
+}
+
 function hasLabel(value: string): boolean {
-  return value.split(',').some((label) => label.trim() === LABEL)
+  return labelsIn(value).includes(LABEL)
+}
+
+/** The labels one `gh issue create` (or its alias `gh issue new`) gives the new ticket. */
+function createLabels(words: readonly string[]): string[] {
+  const call = issueCall(words, ['create', 'new'], CREATE_VALUE_FLAGS)
+  return (call?.flags ?? []).flatMap((flag) => (flag.name === '--label' || flag.name === '-l' ? labelsIn(flag.value) : []))
 }
 
 /** Whether one `gh issue create` (or its alias `gh issue new`) labels the new ticket `ready-for-agent`. */
 function createsReady(words: readonly string[]): boolean {
-  const call = issueCall(words, ['create', 'new'], CREATE_VALUE_FLAGS)
-  return call?.flags.some((flag) => (flag.name === '--label' || flag.name === '-l') && hasLabel(flag.value)) ?? false
+  return createLabels(words).includes(LABEL)
+}
+
+/** The grant labels one `gh issue create` or `gh issue edit` adds. */
+function grantsAdded(words: readonly string[]): string[] {
+  const edit = issueCall(words, ['edit'], EDIT_VALUE_FLAGS)
+  const added = [
+    ...createLabels(words),
+    ...(edit?.flags ?? []).flatMap((flag) => (flag.name === '--add-label' ? labelsIn(flag.value) : [])),
+  ]
+  return GRANT_LABELS.filter((grant) => added.includes(grant))
 }
 
 /** The tickets one `gh issue edit` adds `ready-for-agent` to; none when it does not add it. */
@@ -250,6 +276,11 @@ export function namedBlockers(body: string, repo: RepoSlug): IssueRef[] {
 async function denyReadyLabel(command: string, tracker: Tracker, trail?: ShellTrail): Promise<string | null> {
   // Walked first so a denied call's `cd` still reaches the trail.
   const edits = readyLabelEdits(command, trail)
+  // A grant gh adds needs no tracker either: no call of gh may add one.
+  const grants = [...new Set(simpleCommands(command).flatMap(grantsAdded))]
+  if (grants.length > 0) {
+    return `gh must not add ${grants.join(', ')}: a label gh adds leaves no grant record, so the merge gate refuses it whenever a run was live at that moment. Add the ticket's other labels with gh, then grant with \`npm run grant -- OWNER/REPO#N [turboable|live-write]\` from the manager home, before it goes ${LABEL}.`
+  }
   // A labelled create needs no tracker, so it is denied before anything is read.
   if (simpleCommands(command).some(createsReady)) {
     return `gh issue create must not add ${LABEL}: its blockers cannot be linked before the ticket exists. Create the ticket unlabelled, link its blockers, then add ${LABEL}.`

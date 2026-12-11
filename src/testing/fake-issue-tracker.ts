@@ -13,6 +13,8 @@ import type {
   OpenIssue,
   ClosedIssue,
   RecentlyClosedIssues,
+  LandedAnnouncements,
+  ClosedForAnnouncement,
   OpenIssues,
   PullRequestUrl,
   RebaseTicket,
@@ -28,7 +30,9 @@ import type {
   GrantConsent,
 } from "../ports/index.ts";
 import {
+  ANNOUNCEMENT_MARKER,
   BUMP_TICKET_LABELS,
+  latestAnnouncementIn,
   READY_FOR_AGENT_LABEL,
   READY_FOR_HUMAN_LABEL,
   SPEC_REVIEW_LABEL,
@@ -38,6 +42,7 @@ import {
   TURBOABLE_LABEL,
   GRANT_LABELS,
   carriesReadyDiscoveryLabel,
+  isAnnounceable,
   carriesReadyForAgent,
   carriesSpecReviewLabel,
   carriesUxReviewLabel,
@@ -177,6 +182,10 @@ interface Stored {
   closed?: boolean;
   /** When `closed` was set, as the test said. */
   closedAt?: Date;
+  /** Set where the issue closed as not planned rather than completed. */
+  notPlanned?: boolean;
+  /** The plain comments posted on the issue, in order. */
+  comments?: string[];
 }
 
 /**
@@ -191,6 +200,8 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   readonly #issues = new Map<RepoSlug, Stored[]>();
   readonly #truncated = new Set<RepoSlug>();
   readonly #truncatedClosed = new Set<RepoSlug>();
+  readonly #truncatedLanded = new Set<RepoSlug>();
+  readonly #announcementReadLimit = new Map<RepoSlug, number>();
   /**
    * The prerequisites `blockOnIfOpen` was asked to block a ticket on and
    * found open, by the blocked ticket's own key — never `discovery.blocking`'s
@@ -240,6 +251,8 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
 
   /** Plain comments posted, in the order they were posted. */
   readonly comments: FakeComment[] = [];
+  /** Comments a ticket already carried before the run, which `comments` does not count as posted. */
+  readonly seededComments: FakeComment[] = [];
 
   /** Discovered tickets opened, in the order they were opened. */
   readonly discoveredTickets: FakeDiscoveredTicket[] = [];
@@ -386,8 +399,19 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
    * `handBack` must leave alone: a ticket already closed by the time the loop
    * gets back to it.
    */
-  closeOutOfBand(ticket: Ticket, at: Date = new Date()): void {
+  closeOutOfBand(ticket: Ticket, at: Date = new Date(), reason: "completed" | "not planned" = "completed"): void {
     this.#close(ticket, at);
+    const entry = this.#find(ticket);
+    if (entry !== undefined && reason === "not planned") entry.notPlanned = true;
+  }
+
+  /** As `closeOutOfBand`, closing `ticket` as not planned rather than completed. */
+  closeOutOfBandAsNotPlanned(ticket: Ticket, at: Date = new Date()): void {
+    this.#close(ticket, at);
+    const entry = this.#find(ticket);
+    if (entry !== undefined) {
+      entry.notPlanned = true;
+    }
   }
 
   /**
@@ -467,7 +491,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
    * fake's two readers of a stored issue as a ticket.
    */
   #ticketOf(entry: Stored): Ticket {
-    const { parent: _parent, openBlockerNumbers: _openBlockerNumbers, ...ticket } =
+    const { parent, openBlockerNumbers: _openBlockerNumbers, ...ticket } =
       entry.issue;
     const modelLabel = modelLabelOf(entry.labels);
     const sizeLabel = sizeLabelOf(entry.labels);
@@ -485,6 +509,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       ...(uxReview && { uxReview }),
       ...(designReview && { designReview }),
       ...(readyDiscovery && { readyDiscovery }),
+      ...(isAnnounceable(entry.labels, parent !== undefined) && { announceable: true as const }),
     };
   }
 
@@ -578,11 +603,73 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   }
 
   /**
+   * Every entry in `repo` closed as completed at or after `since` that
+   * carries an announcement comment, newest first; the latest announcement
+   * counts.
+   */
+  async listLandedAnnouncements(repo: RepoSlug, since: Date): Promise<LandedAnnouncements> {
+    const announcements = (this.#issues.get(repo) ?? [])
+      .flatMap((entry) => {
+        const closedAt = entry.closedAt ?? new Date(0);
+        const text = latestAnnouncementIn(entry.comments ?? []);
+        return entry.closed === true && entry.notPlanned !== true && closedAt >= since && text !== undefined
+          ? [{ ticket: this.#ticketOf(entry), announcement: text, closedAt }]
+          : [];
+      })
+      .sort((a, b) => b.closedAt.getTime() - a.closedAt.getTime());
+    return { announcements, truncated: this.#truncatedLanded.has(repo) };
+  }
+
+  /**
+   * The issues closed as completed since `since`, oldest first and no more
+   * than the limit set with {@link limitAnnouncementReads}; announced where a
+   * comment posted on them opens with the marker.
+   */
+  async listClosedForAnnouncement(repo: RepoSlug, since: Date): Promise<ClosedForAnnouncement> {
+    const all = (this.#issues.get(repo) ?? [])
+      .flatMap((entry) => {
+        const closedAt = entry.closedAt ?? new Date(0);
+        if (entry.closed !== true || entry.notPlanned === true || closedAt < since) {
+          return [];
+        }
+        const ticket = this.#ticketOf(entry);
+        return [{
+          ticket,
+          body: "",
+          closedAt,
+          announced: this.comments.some(
+            (posted) =>
+              posted.ticket.repo === ticket.repo &&
+              posted.ticket.number === ticket.number &&
+              posted.comment.startsWith(ANNOUNCEMENT_MARKER),
+          ),
+        }];
+      })
+      .sort((a, b) => a.closedAt.getTime() - b.closedAt.getTime());
+    const limit = this.#announcementReadLimit.get(repo) ?? all.length;
+    return { candidates: all.slice(0, limit), truncated: all.length > limit };
+  }
+
+  /** Makes one announcement read of `repo` keep no more than `limit` tickets, as the adapter's own limit does. */
+  limitAnnouncementReads(repo: RepoSlug, limit: number): void {
+    this.#announcementReadLimit.set(repo, limit);
+  }
+
+  /**
    * Marks `repo`'s recently closed issues as cut off: more closed in the
    * window than one read keeps. The issues listed stay exactly those added.
    */
   truncateClosedIssues(repo: RepoSlug): void {
     this.#truncatedClosed.add(repo);
+  }
+
+  /**
+   * Marks `repo`'s landed announcements as cut off: more tickets closed as
+   * completed in the window than one read keeps. Leaves the recently closed
+   * read, which is a separate one, as it was.
+   */
+  truncateLandedAnnouncements(repo: RepoSlug): void {
+    this.#truncatedLanded.add(repo);
   }
 
   /**
@@ -886,6 +973,18 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   /** Records the comment. Touches no label, the way the real tracker's plain comment does. */
   async comment(ticket: Ticket, comment: string): Promise<void> {
     this.comments.push({ ticket, comment });
+    const entry = this.#find(ticket);
+    if (entry !== undefined) (entry.comments ??= []).push(comment);
+  }
+
+  /** Whether a comment this fake was given, or was seeded with, on `ticket` opens with the marker. */
+  async hasAnnouncementComment(ticket: IssueReference): Promise<boolean> {
+    return [...this.comments, ...this.seededComments].some(
+      (posted) =>
+        posted.ticket.repo === ticket.repo &&
+        posted.ticket.number === ticket.number &&
+        posted.comment.startsWith(ANNOUNCEMENT_MARKER),
+    );
   }
 
   /** Puts `TURBOABLE_LABEL` on `ticket`, as the real tracker does once it has made sure the label exists. */

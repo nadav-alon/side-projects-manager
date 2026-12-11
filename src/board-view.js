@@ -89,7 +89,8 @@ const valueOf = (issue, prefix) =>
  * model, turboable — plus `kind`, the ticket's kind, `parent`, the chip of the
  * supertask it belongs to, and `machineTickets`, the kinds of open machine
  * tickets that serve it. A blocked card has `blocked` set and its `blockers`
- * listed, repo included.
+ * listed, repo included, with `blockerKeys` naming each as `repo#number`
+ * whatever its repo, so the page can find the blocking card.
  */
 export function boardCards(snapshot) {
   const cards = [];
@@ -105,7 +106,8 @@ export function boardCards(snapshot) {
       if (column === undefined) {
         continue;
       }
-      const blockers = (issue.openBlockers ?? []).map(
+      const openBlockers = issue.openBlockers ?? [];
+      const blockers = openBlockers.map(
         ({ repo, number }) => (repo === project.repo ? `#${number}` : `${repo}#${number}`),
       );
       cards.push({
@@ -123,6 +125,7 @@ export function boardCards(snapshot) {
         noTriageLabel: column === "triage" && !TRIAGE_LABELS.some((name) => hasLabel(issue, name)),
         blocked: blockers.length > 0,
         blockers,
+        blockerKeys: openBlockers.map(({ repo, number }) => `${repo}#${number}`),
         ...(issue.pullRequest !== undefined && { pullRequest: issue.pullRequest }),
         ...(issue.parent !== undefined && { parent: issue.parent }),
         machineTickets: machine
@@ -265,27 +268,54 @@ export function queueSections(snapshot) {
     });
 }
 
+const two = (value) => String(value).padStart(2, "0");
+
+/** The local calendar day of `date`, "2026-12-09". */
+const localDay = (date) => date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate());
+
 /**
  * The snapshot's read time in the browser's local time, to the minute ("13:36"),
  * with the local date ahead of it ("2026-12-09 13:36") when it is not `now`'s day.
  */
 export function readTime(iso, now = new Date()) {
   const read = new Date(iso);
-  const two = (value) => String(value).padStart(2, "0");
-  const day = (date) => date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate());
   const time = two(read.getHours()) + ":" + two(read.getMinutes());
-  return day(read) === day(now) ? time : day(read) + " " + time;
+  return localDay(read) === localDay(now) ? time : localDay(read) + " " + time;
 }
 
 /**
  * What the Board and Queue tabs say of each project whose read was cut off —
- * more open or recently closed issues than one read keeps — so some of what
- * they show for it may be missing. Empty when every project was read whole.
+ * more open issues than one read keeps — so some of what they show for it may
+ * be missing. Empty when every project was read whole. A cut closed read is
+ * not named here: `columnHeading` marks the Done count instead.
  */
 export function truncationNotices(snapshot) {
   return snapshot.projects
     .filter((project) => project.truncated)
     .map((project) => project.repo + ": its read was cut off, as more issues exist than one read keeps, so some are missing here.");
+}
+
+/**
+ * The line the Landed tab ends with when any project's announcements read was cut off — more
+ * tickets closed as completed in the window than one read keeps. The read is newest first, so
+ * only the oldest are missing. `undefined` when every project was read whole.
+ */
+export function landedTail(snapshot, repos) {
+  return snapshot.projects.some((project) => project.landedTruncated && (repos === undefined || repos.has(project.repo)))
+    ? "Older announcements are not shown: more tickets closed in the last 30 days than one read keeps."
+    : undefined;
+}
+
+/**
+ * A Board column's heading with its card count, as "Done (3)". Done's count reads "200+" when the
+ * closed read of a project `repos` shows (every project, absent) was cut off: its oldest cards are
+ * missing by design, so the count says so rather than a warning.
+ */
+export function columnHeading(column, count, snapshot, repos) {
+  const cut =
+    column.id === "done" &&
+    snapshot.projects.some((project) => project.doneTruncated && (repos === undefined || repos.has(project.repo)));
+  return column.title + " (" + count + (cut ? "+" : "") + ")";
 }
 
 /**
@@ -312,4 +342,33 @@ export function supertaskProgress(entry) {
     return " no sub-issues";
   }
   return " " + entry.closed + "/" + entry.total + " closed";
+}
+
+/**
+ * The Landed tab: the announcements of every project, grouped by the
+ * local day the ticket closed, newest day first and, within a day, newest first. Each entry carries
+ * its `repo`, `number`, `title`, `url`, `announcement` and whether it is a `supertask`. Empty where
+ * nothing landed.
+ */
+export function landedDays(snapshot, { repos } = {}) {
+  const entries = [];
+  for (const project of snapshot.projects) {
+    if (!("landed" in project) || (repos !== undefined && !repos.has(project.repo))) {
+      continue;
+    }
+    for (const landed of project.landed) {
+      entries.push({ repo: project.repo, closedAt: new Date(landed.closedAt), landed });
+    }
+  }
+  entries.sort((a, b) => b.closedAt - a.closedAt);
+  const days = [];
+  for (const { repo, closedAt, landed } of entries) {
+    const day = localDay(closedAt);
+    if (days.at(-1)?.day !== day) {
+      days.push({ day, entries: [] });
+    }
+    const { number, title, url, supertask, announcement } = landed;
+    days.at(-1).entries.push({ repo, number, title, url, supertask, announcement });
+  }
+  return days;
 }

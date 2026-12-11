@@ -16,6 +16,7 @@ import type {
 } from "./issue-tracker.ts";
 import type { EffortLevel } from "./effort-level.ts";
 import type { ModelName } from "./model-name.ts";
+import type { Announcement } from "./announcement.ts";
 import type { Nits } from "./nits.ts";
 import type { ReadOnlyMount } from "./read-only-mount.ts";
 import type { TicketGist } from "./ticket-gist.ts";
@@ -343,6 +344,11 @@ export interface RunFinished extends Ended, Worked {
    * `kind`: a run missing one is `"finished"` exactly as one that has it.
    */
   nits?: Nits;
+  /**
+   * The announcement the agent gave, absent when it gave none or one that is
+   * not one or two trimmed lines. Its absence never changes `kind`.
+   */
+  announcement?: Announcement;
 }
 
 /** As `RunFinished`, for a review: there is no branch or commits to carry. */
@@ -350,6 +356,12 @@ export interface ReviewFinished extends Ended {
   kind: "finished";
   /** The reviewer's own output: what it posted, or why it could not. */
   output: string;
+  /**
+   * The announcement a spec review gave of its whole supertask, absent on any
+   * other review and where the agent gave none or one that is not one or two
+   * trimmed lines.
+   */
+  announcement?: Announcement;
 }
 
 /** The agent ran and stopped short: it said it could not, or left the tests red. */

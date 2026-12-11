@@ -91,8 +91,22 @@ export interface ProjectState {
    * which is what a project registered this morning looks like.
    */
   lastWorkedAt?: Date;
+  /**
+   * The instant the project's last announcement sweep read up to: every
+   * ticket closed before it was judged then. Absent means never swept, which
+   * the sweep reads as 30 days back. See `CONTEXT.md`'s "Announcement sweep".
+   */
+  announcementWatermark?: Date;
   /** Every run made against this project, oldest first. */
   runs: RunCost[];
+}
+
+/** `previous` with its announcement watermark moved to `at`; the rest of it untouched. */
+export function withAnnouncementWatermark(
+  previous: ProjectState | undefined,
+  at: Date,
+): ProjectState {
+  return { runs: [], ...previous, announcementWatermark: at };
 }
 
 /**
@@ -122,6 +136,7 @@ export function recordRun(
   cost: RunCost,
 ): ProjectState {
   return {
+    ...previous,
     lastWorkedAt: cost.at,
     runs: [
       ...(previous?.runs ?? []).filter(

@@ -298,6 +298,7 @@ describe("FakeRepoHost listPullRequestsClosingIssues", () => {
         number: issueNumber(50),
         state: "merged" as const,
         branch: branch("41-part-one"),
+        body: "",
         closesIssues: [{ repo: PILOT, number: issueNumber(41) }],
       },
     ];
@@ -313,7 +314,7 @@ describe("FakeRepoHost listPullRequestsClosingIssues", () => {
     const host = new FakeRepoHost();
     const other = repoSlug("nadav-alon/other");
     host.setPullRequestsClosingIssues(other, [
-      { number: issueNumber(1), state: "open", branch: branch("x"), closesIssues: [] },
+      { number: issueNumber(1), state: "open", branch: branch("x"), body: "", closesIssues: [] },
     ]);
 
     assert.deepEqual(await host.listPullRequestsClosingIssues(PILOT), []);

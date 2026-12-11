@@ -2,6 +2,7 @@ import { RESUME_COMMAND, type Halt } from "./halt.ts";
 import type {
   ChecksStatus,
   RecentlyClosedIssues,
+  LandedAnnouncements,
   IssueNumber,
   IssueReference,
   IssueTracker,
@@ -31,6 +32,9 @@ import { selectionQueue, type ProjectVerdict } from "./selection.ts";
 /** How far back the board reads closed issues, for its Done column. */
 export const DONE_WINDOW_DAYS = 7;
 
+/** How far back the board reads announcements, for its Landed tab. */
+export const LANDED_WINDOW_DAYS = 30;
+
 const DAY = 24 * 60 * 60 * 1000;
 
 /**
@@ -40,7 +44,7 @@ const DAY = 24 * 60 * 60 * 1000;
  */
 export interface BoardPorts {
   store: Pick<Store, "loadRegistry" | "loadState">;
-  tracker: Pick<IssueTracker, "listOpenIssues" | "listRecentlyClosedIssues" | "listSubIssues">;
+  tracker: Pick<IssueTracker, "listOpenIssues" | "listRecentlyClosedIssues" | "listLandedAnnouncements" | "listSubIssues">;
   repoHost: Pick<
     RepoHost,
     | "listPullRequestsClosingIssues"
@@ -110,6 +114,17 @@ export interface BoardIssue {
   queuePosition?: number;
 }
 
+/** An announcement landed on the board's Landed tab: a ticket closed as completed, and what it is worth. */
+export interface BoardLanded {
+  number: IssueNumber;
+  title: string;
+  url: string;
+  /** Whether the ticket is a supertask, whose entry the tab shows larger. */
+  supertask: boolean;
+  announcement: string;
+  closedAt: string;
+}
+
 /** A project whose reads succeeded. */
 export interface BoardProject {
   repo: RepoSlug;
@@ -123,9 +138,18 @@ export interface BoardProject {
   verdict?: ProjectVerdict;
   /** Where the loop walks this project among the others, from 0; absent when it has no eligible ticket. */
   queueRank?: number;
-  /** More open issues, or more recently closed ones, than one read keeps: what the board and queue show for this project was cut off. */
+  /** More open issues than one read keeps: what the board and queue show for this project was cut off. */
   truncated: boolean;
+  /**
+   * More issues closed in the Done window than one read keeps. The read is newest first, so only
+   * the Done column's oldest cards are missing: the board marks its count open-ended rather than warning.
+   */
+  doneTruncated: boolean;
+  /** More tickets closed as completed in the window than one read keeps: the Landed tab's list for this project was cut off. */
+  landedTruncated: boolean;
   issues: BoardIssue[];
+  /** The announcements on tickets closed as completed in the last {@link LANDED_WINDOW_DAYS} days, newest first. */
+  landed: BoardLanded[];
 }
 
 /** A project whose read failed, with why. */
@@ -160,6 +184,7 @@ interface ProjectRead {
   project: RegisteredProject;
   open: OpenIssues;
   closed: RecentlyClosedIssues;
+  landed: LandedAnnouncements;
   pullRequests: Map<IssueNumber, BoardPullRequest>;
   supertaskCounts: Map<IssueNumber, SubIssueCounts>;
 }
@@ -189,7 +214,7 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
   const reads = await Promise.all(
     registry.map(async (project): Promise<ProjectRead | FailedProject> => {
       try {
-        return await readProject(ports, project, since);
+        return await readProject(ports, project, since, new Date(now.getTime() - LANDED_WINDOW_DAYS * DAY));
       } catch (error) {
         return { kind: "failed", repo: project.repo, paused: project.paused, error: errorMessage(error) };
       }
@@ -231,8 +256,20 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
         paused: read.project.paused,
         ...(entry !== undefined && { verdict: entry.outcome.verdict }),
         ...(eligible.length > 0 && { queueRank: rank }),
-        truncated: read.open.truncated || read.closed.truncated,
+        truncated: read.open.truncated,
+        doneTruncated: read.closed.truncated,
+        landedTruncated: read.landed.truncated,
         issues: issuesOf(read, eligible),
+        landed: read.landed.announcements
+          .filter(({ ticket }) => !isSummary(ticket))
+          .map(({ ticket, announcement, closedAt }) => ({
+            number: ticket.number,
+            title: ticket.title,
+            url: issueUrl(ticket),
+            supertask: isSupertask(ticket),
+            announcement,
+            closedAt: closedAt.toISOString(),
+          })),
       };
       return board;
     }),
@@ -243,10 +280,12 @@ async function readProject(
   ports: BoardPorts,
   project: RegisteredProject,
   since: Date,
+  landedSince: Date,
 ): Promise<ProjectRead> {
-  const [open, closed, closing] = await Promise.all([
+  const [open, closed, landed, closing] = await Promise.all([
     ports.tracker.listOpenIssues(project.repo),
     ports.tracker.listRecentlyClosedIssues(project.repo, since),
+    ports.tracker.listLandedAnnouncements(project.repo, landedSince),
     ports.repoHost.listPullRequestsClosingIssues(project.repo),
   ]);
 
@@ -287,6 +326,7 @@ async function readProject(
     project,
     open,
     closed,
+    landed,
     pullRequests,
     supertaskCounts,
   };

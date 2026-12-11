@@ -17,6 +17,9 @@ import {
   DEFAULT_BUDGET,
   MergeabilityUnknown,
   NEEDS_REBASE,
+  ANNOUNCEMENT_MARKER,
+  ENHANCEMENT_LABEL,
+  announcement,
   READY_FOR_AGENT_LABEL,
   READY_FOR_HUMAN_LABEL,
   READY_FOR_HUMAN_PULL_REQUEST_LABEL,
@@ -54,6 +57,7 @@ import {
   type ChecksStatus,
   type CommitSha,
   type Discovery,
+  type Announcement,
   type Nits,
   type OpenInvocation,
   type RebaseTicket,
@@ -550,6 +554,28 @@ describe("morningLoop", () => {
       await morningLoop(ports);
 
       assert.deepEqual(ports.tracker.uxScriptTickets, []);
+    });
+  });
+
+  describe("the announcement sweep", () => {
+    it("announces a closed enhancement ticket of a registered project, and not of a paused one", async () => {
+      const ports = fakePorts();
+      ports.store.register(PILOT);
+      const paused = repoSlug("nadav-alon/paused");
+      ports.store.register(paused, { paused: true });
+      for (const repo of [PILOT, paused]) {
+        const ticket = ports.tracker.addIneligibleTicket(repo, { number: issueNumber(7), title: "Faster search" });
+        ports.tracker.addLabel(ticket, "enhancement");
+        ports.tracker.closeOutOfBand(ticket, new Date(ports.clock.now().getTime() - 86_400_000));
+      }
+      ports.judge.writes(7, announcement("Search is faster."));
+
+      await morningLoop(ports);
+
+      assert.deepEqual(
+        ports.tracker.comments.map(({ ticket }) => ticket.repo),
+        [PILOT],
+      );
     });
   });
 
@@ -1526,7 +1552,7 @@ describe("morningLoop", () => {
       await morningLoop(ports);
 
       const state = await ports.store.loadState();
-      assert.equal(state.projects.get(PILOT), undefined);
+      assert.deepEqual(state.projects.get(PILOT)?.runs ?? [], []);
     });
   });
 
@@ -1875,6 +1901,8 @@ describe("morningLoop", () => {
         failure?: string;
         gist?: TicketGist;
         nits?: Nits;
+        announcement?: Announcement;
+        enhancement?: boolean;
         discoveries?: Discovery[];
         discoveriesDropped?: number;
       } = {},
@@ -1884,6 +1912,9 @@ describe("morningLoop", () => {
         number: issueNumber(7),
         title: "Add the thing",
       });
+      if (run.enhancement === true) {
+        ports.tracker.addLabel(ticket, ENHANCEMENT_LABEL);
+      }
       ports.sandbox.result = () =>
         run.failure === undefined
           ? {
@@ -1894,6 +1925,7 @@ describe("morningLoop", () => {
               tokensUsed: tokenCount(42_000),
               ...(run.gist !== undefined && { gist: run.gist }),
               ...(run.nits !== undefined && { nits: run.nits }),
+              ...(run.announcement !== undefined && { announcement: run.announcement }),
               ...(run.discoveries !== undefined && { discoveries: run.discoveries }),
               ...(run.discoveriesDropped !== undefined && {
                 discoveriesDropped: run.discoveriesDropped,
@@ -1911,7 +1943,7 @@ describe("morningLoop", () => {
                 discoveriesDropped: run.discoveriesDropped,
               }),
             };
-      return ticket;
+      return run.enhancement === true ? { ...ticket, announceable: true } : ticket;
     }
 
     it("is opened for the branch a run left commits on", async () => {
@@ -2023,6 +2055,44 @@ describe("morningLoop", () => {
       ]);
     });
 
+    it("posts the run's announcement on its ticket, under the marker, when the pull request opens", async () => {
+      const ports = fakePorts();
+      const given = announcement("The board now shows what landed.");
+      const ticket = ran(ports, { announcement: given, enhancement: true });
+
+      await morningLoop(ports);
+
+      assert.deepEqual(
+        ports.tracker.comments.filter(({ comment }) => comment.startsWith(ANNOUNCEMENT_MARKER)),
+        [{ ticket, comment: `${ANNOUNCEMENT_MARKER}\n${given}` }],
+      );
+      assert.equal(ports.repoHost.pullRequests[0]?.announcement, given);
+    });
+
+    it("posts no announcement comment for a non-announceable ticket whose run gave one", async () => {
+      const ports = fakePorts();
+      ran(ports, { announcement: announcement("The board now shows what landed.") });
+
+      await morningLoop(ports);
+
+      assert.deepEqual(
+        ports.tracker.comments.filter(({ comment }) => comment.startsWith(ANNOUNCEMENT_MARKER)),
+        [],
+      );
+    });
+
+    it("posts no announcement comment for a run that gave none", async () => {
+      const ports = fakePorts();
+      ran(ports, { enhancement: true });
+
+      await morningLoop(ports);
+
+      assert.deepEqual(
+        ports.tracker.comments.filter(({ comment }) => comment.startsWith(ANNOUNCEMENT_MARKER)),
+        [],
+      );
+    });
+
     it("is not opened for a run that committed nothing, gist or not", async () => {
       const ports = fakePorts();
       const gist = ticketGist("Add the thing to the widget.");
@@ -2097,6 +2167,7 @@ describe("morningLoop", () => {
       // this same invocation went straight on to work, at its own cost.
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT), {
+        announcementWatermark: FROZEN_NOW,
         lastWorkedAt: FROZEN_NOW,
         runs: [
           { at: FROZEN_NOW, tokensUsed: tokenCount(42_000), kind: "implementation", repo: PILOT, number: issueNumber(7) },
@@ -3223,6 +3294,20 @@ describe("morningLoop", () => {
             /left draft: checks still running; a later run marks it ready for review once green/,
           );
           assert.equal(report.iterations[0]?.kind, "reviewed");
+        });
+
+        it("holds it pending, with no red-checks retry, while it conflicts, whatever its checks read", async () => {
+          const ports = fakePorts();
+          queued(ports);
+          postedACleanReview(ports);
+          ports.repoHost.mergeStatus = () => "conflicting";
+          ports.repoHost.checksStatus = () => "red";
+
+          await morningLoop(ports);
+
+          assert.deepEqual(ports.repoHost.readyMarked, []);
+          assert.equal(ports.store.pendingReadies().length, 1);
+          assert.doesNotMatch(ports.tracker.summaries[0]?.body ?? "", /checks failing/);
         });
 
         it("leaves it a draft, unrecorded, when they are red", async () => {
@@ -4934,6 +5019,121 @@ describe("morningLoop", () => {
       assert.equal(tomorrow.outcome, "dry-queue");
     });
 
+    describe("announcing the supertask", () => {
+      const announced = (ports: FakePorts, text?: string): void => {
+        ports.sandbox.specReviewResult = () => ({
+          kind: "finished",
+          output: "no drift found",
+          tokensUsed: tokenCount(1_000),
+          ...(text !== undefined && { announcement: announcement(text) }),
+        });
+      };
+
+      it("posts the announcement on the supertask, not the spec review ticket, opened by the marker", async () => {
+        const ports = fakePorts();
+        const { supertask, specReview } = await queuedSpecReviewWithSupertask(ports);
+        announced(ports, "Landed work now shows on the board.");
+
+        await morningLoop(ports);
+
+        assert.deepEqual(
+          ports.tracker.comments.map(({ ticket, comment }) => [ticket.number, comment]),
+          [[supertask.number, `${ANNOUNCEMENT_MARKER}\nLanded work now shows on the board.`]],
+        );
+        assert.notEqual(ports.tracker.comments[0]?.ticket.number, specReview.number);
+      });
+
+      it("posts nothing when the supertask already carries an announcement comment", async () => {
+        const ports = fakePorts();
+        const { supertask } = await queuedSpecReviewWithSupertask(ports);
+        ports.tracker.seededComments.push({
+          ticket: supertask,
+          comment: `${ANNOUNCEMENT_MARKER}\nAn earlier announcement.`,
+        });
+        announced(ports, "Landed work now shows on the board.");
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.tracker.comments, []);
+      });
+
+      it("leaves the announcement on the spec review ticket when the run gave none", async () => {
+        const ports = fakePorts();
+        const { specReview } = await queuedSpecReviewWithSupertask(ports);
+        announced(ports);
+
+        await morningLoop(ports);
+
+        assert.deepEqual(
+          ports.tracker.comments.map(({ ticket, comment }) => [ticket.number, comment]),
+          [[specReview.number, "The supertask's announcement was not posted: the review gave no valid announcement."]],
+        );
+      });
+
+      it("leaves the announcement on the spec review ticket when it has no linked supertask", async () => {
+        const ports = fakePorts();
+        const specReview = queuedSpecReview(ports);
+        announced(ports, "Landed work now shows on the board.");
+
+        await morningLoop(ports);
+
+        assert.deepEqual(
+          ports.tracker.comments.map(({ ticket, comment }) => [ticket.number, comment]),
+          [[
+            specReview.number,
+            `The supertask's announcement was not posted: its supertask was not found among the open issues.\n\n${ANNOUNCEMENT_MARKER}\nLanded work now shows on the board.`,
+          ]],
+        );
+      });
+
+      for (const failing of ["listOpenIssues", "hasAnnouncementComment", "comment"] as const) {
+        it(`survives the tracker's ${failing} failing, leaving the announcement on the spec review ticket`, async (t) => {
+          const ports = fakePorts();
+          const { specReview } = await queuedSpecReviewWithSupertask(ports);
+          announced(ports, "Landed work now shows on the board.");
+          const tracker = ports.tracker;
+          const original = tracker[failing].bind(tracker) as (...args: unknown[]) => Promise<unknown>;
+          t.mock.method(tracker, failing, (async (...args: unknown[]) => {
+            // Only the announcement's own use fails: after the hand-back, and not the fallback comment.
+            const text = failing === "comment" ? (args[1] as string) : "";
+            const announcing =
+              failing === "comment" ? text.startsWith(ANNOUNCEMENT_MARKER) : tracker.handbacks.length > 0;
+            if (announcing) {
+              throw new Error("tracker unavailable");
+            }
+            return original(...args);
+          }) as never);
+
+          const report = await morningLoop(ports);
+
+          assert.equal(report.iterations[0]?.kind, "spec-reviewed");
+          assert.match(
+            tracker.comments.at(-1)?.comment ?? "",
+            /announcement was not posted: the tracker failed: tracker unavailable/,
+          );
+          assert.equal(tracker.comments.at(-1)?.ticket.number, specReview.number);
+        });
+      }
+
+      it("ignores an announcement on a design or ux review's run", async () => {
+        const ports = fakePorts();
+        queuedUxReview(ports);
+        ports.sandbox.uxReviewResult = () => ({
+          kind: "finished",
+          output: "fine",
+          tokensUsed: tokenCount(1_000),
+          announcement: announcement("Not asked for."),
+        });
+
+        await morningLoop(ports);
+
+        assert.deepEqual(
+          ports.tracker.comments.filter(({ comment }) => comment.includes(ANNOUNCEMENT_MARKER)),
+          [],
+        );
+      });
+    });
+
     it("hands back a spec review whose agent gave up, rather than leaving it to come round again", async () => {
       const ports = fakePorts();
       const ticket = queuedSpecReview(ports);
@@ -5170,6 +5370,7 @@ describe("morningLoop", () => {
           kind: "finished",
           output: "no drift found",
           tokensUsed: tokenCount(1_000),
+          announcement: announcement("Every sub-issue now lands together."),
           discoveries: [
             {
               kind: "clarification",
@@ -5181,8 +5382,8 @@ describe("morningLoop", () => {
 
         const report = await morningLoop(ports);
 
-        assert.equal(ports.tracker.comments.length, 1);
-        assert.equal(ports.tracker.comments[0]?.ticket.number, supertask.number);
+        assert.equal(ports.tracker.comments.filter(({ comment }) => !comment.startsWith(ANNOUNCEMENT_MARKER)).length, 1);
+        assert.equal(ports.tracker.comments.find(({ comment }) => !comment.startsWith(ANNOUNCEMENT_MARKER))?.ticket.number, supertask.number);
         const [iteration] = report.iterations;
         assert.equal(iteration?.kind, "spec-reviewed");
         assert.equal(
@@ -5401,7 +5602,7 @@ describe("morningLoop", () => {
       // One: the uniform sync sweep's own, since nothing here runs a ticket.
       assert.equal(ports.repoHost.clones.length, 1);
       const state = await ports.store.loadState();
-      assert.equal(state.projects.get(PILOT), undefined);
+      assert.deepEqual(state.projects.get(PILOT)?.runs ?? [], []);
       assert.match(report.message, /nothing left to apply/i);
     });
 
@@ -5584,6 +5785,24 @@ describe("morningLoop", () => {
         );
       });
 
+      it("stays pending while it conflicts, whatever its checks read, and is read again once it does not", async () => {
+        const ports = fakePorts();
+        queuedPendingReady(ports);
+        ports.repoHost.checksStatus = () => "red";
+        ports.repoHost.mergeStatus = () => "conflicting";
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, []);
+        assert.equal(ports.store.pendingReadies().length, 1);
+
+        ports.repoHost.mergeStatus = () => "clean";
+        ports.repoHost.checksStatus = () => "green";
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, [PULL_REQUEST]);
+      });
+
       it("is left a draft, dropped, when its checks have gone red", async () => {
         const ports = fakePorts();
         queuedPendingReady(ports);
@@ -5604,6 +5823,7 @@ describe("morningLoop", () => {
               number: issueNumber(pullRequestNumber(PULL_REQUEST)),
               state: "open",
               branch: branch("issue-7-add-the-thing"),
+              body: "",
               closesIssues: [{ repo: PILOT, number: IMPLEMENTATION }],
             },
           ]);
@@ -7264,7 +7484,7 @@ describe("morningLoop", () => {
       assert.equal(ports.repoHost.hasNeedsRebaseLabel(PULL_REQUEST), false);
       assert.deepEqual(ports.repoHost.readyMarked, []);
       const state = await ports.store.loadState();
-      assert.equal(state.projects.get(PILOT), undefined);
+      assert.deepEqual(state.projects.get(PILOT)?.runs ?? [], []);
       assert.match(report.message, /already sits on its base/);
       assert.match(attempts(ports), /nothing run/);
     });
@@ -7675,6 +7895,132 @@ describe("morningLoop", () => {
       assert.doesNotMatch(waitingOn(ports), /ready for review/);
     });
 
+    describe("a pull request handed back for red checks", () => {
+      const IMPLEMENTATION = issueNumber(7);
+      const RUN_STARTED = new Date(FROZEN_NOW.getTime() - 3_600_000);
+      const RUN_ENDED = new Date(FROZEN_NOW.getTime() - 1_800_000);
+      const GRANTED_IN_TIME = new Date(RUN_STARTED.getTime() - 60_000);
+
+      /** A rebase ticket under a handed-back implementation ticket; its draft carries the spent retry label. */
+      function handedBack(
+        ports: FakePorts,
+        { turbo = true, grantedAt = GRANTED_IN_TIME, retried = true, draft = true } = {},
+      ): void {
+        ports.store.register(PILOT, { turbo });
+        ports.repoHost.mergeStatus = () => "conflicting";
+        const implementation = ports.tracker.addIneligibleTicket(PILOT, {
+          number: IMPLEMENTATION,
+          title: "Add the thing",
+        });
+        ports.store.markRunSpan(implementation, RUN_STARTED, RUN_ENDED);
+        ports.tracker.recordTurboableEvent(implementation, "labeled", grantedAt);
+        ports.tracker.addEligibleTicket(PILOT, {
+          number: issueNumber(44),
+          title: "Rebase the draft pull request for #7",
+          pullRequest: { kind: "rebase", url: PULL_REQUEST },
+          parent: IMPLEMENTATION,
+        });
+        ports.repoHost.setPullRequestDraft(PULL_REQUEST, draft);
+        if (retried) {
+          ports.repoHost.labelled.push({ pullRequest: PULL_REQUEST, label: APPLY_REVIEW_RETRIED });
+        }
+        ports.repoHost.checksStatus = () => "green";
+        rebasing(ports, "clean");
+      }
+
+      it("marks it ready and fires the merge gate once when the rebase leaves it green", async () => {
+        const ports = fakePorts();
+        handedBack(ports);
+
+        const report = await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, [PULL_REQUEST]);
+        assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+        await morningLoop(ports);
+        assert.deepEqual(ports.repoHost.readyMarked, [PULL_REQUEST]);
+        assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+        const outcome = report.iterations[0];
+        assert.equal(outcome?.kind, "rebased");
+        assert.equal(outcome?.kind === "rebased" ? outcome.merge?.kind : undefined, "merged");
+        assert.match(report.message, /handed back earlier, is now merged/);
+      });
+
+      it("leaves it ready but unmerged when its implementation ticket was turboable too late", async () => {
+        const ports = fakePorts();
+        handedBack(ports, { grantedAt: new Date(RUN_STARTED.getTime() + 60_000) });
+
+        const report = await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, [PULL_REQUEST]);
+        assert.deepEqual(ports.repoHost.merged, []);
+        const outcome = report.iterations[0];
+        assert.equal(outcome?.kind === "rebased" ? outcome.merge?.kind : undefined, "not-turboable");
+      });
+
+      it("promotes it when no rebase was needed", async () => {
+        const ports = fakePorts();
+        handedBack(ports);
+        ports.repoHost.mergeStatus = () => "clean";
+        ports.sandbox.rebaseResult = () => {
+          throw new Error("no run expected");
+        };
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, [PULL_REQUEST]);
+        assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+      });
+
+      for (const kind of ["apply-review", "review"] as const) {
+        it(`leaves it alone while a ${kind} ticket for it is still open, eligible or not`, async () => {
+          const ports = fakePorts();
+          handedBack(ports);
+          ports.tracker.addIneligibleTicket(PILOT, {
+            number: issueNumber(45),
+            title: `A ${kind} ticket`,
+            pullRequest: { kind, url: PULL_REQUEST },
+            parent: IMPLEMENTATION,
+          });
+
+          await morningLoop(ports);
+
+          assert.deepEqual(ports.repoHost.readyMarked, []);
+          assert.deepEqual(ports.repoHost.merged, []);
+        });
+      }
+
+      it("leaves it alone when the rebase leaves its checks red", async () => {
+        const ports = fakePorts();
+        handedBack(ports);
+        ports.repoHost.checksStatus = () => "red";
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, []);
+        assert.deepEqual(ports.repoHost.merged, []);
+      });
+
+      it("leaves a draft that was not handed back for red checks alone", async () => {
+        const ports = fakePorts();
+        handedBack(ports, { retried: false });
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, []);
+        assert.deepEqual(ports.repoHost.merged, []);
+      });
+
+      it("leaves a pull request alone on a project that is not turbo", async () => {
+        const ports = fakePorts();
+        handedBack(ports, { turbo: false });
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, []);
+        assert.deepEqual(ports.repoHost.merged, []);
+      });
+    });
+
     it("names a handed-back rebase ticket under attempts, distinctly from an apply-review ticket", async () => {
       const ports = fakePorts();
       queued(ports);
@@ -7851,7 +8197,7 @@ describe("morningLoop", () => {
       await morningLoop(ports);
 
       const state = await ports.store.loadState();
-      assert.equal(state.projects.get(PILOT)?.runs, undefined);
+      assert.deepEqual(state.projects.get(PILOT)?.runs ?? [], []);
     });
 
     it("records what the agent spent, and leaves the ticket eligible rather than handing it back, when the sandbox fails after the agent ran", async () => {
@@ -8391,7 +8737,7 @@ describe("morningLoop", () => {
       assert.deepEqual(ports.repoHost.pullRequests, []);
       assert.deepEqual(report.iterations, []);
       const state = await ports.store.loadState();
-      assert.equal(state.projects.get(PILOT), undefined);
+      assert.deepEqual(state.projects.get(PILOT)?.runs ?? [], []);
     });
 
     it("still writes state back on a morning it stood down", async (t) => {

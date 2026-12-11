@@ -89,6 +89,17 @@ function answerInstructionsFor(work: string): string {
 }
 
 /**
+ * What a spec review is additionally asked: the required `announcement` of its
+ * structured answer, the whole supertask's value. See "Announcement" in
+ * `CONTEXT.md`.
+ */
+const SPEC_REVIEW_ANNOUNCEMENT_INSTRUCTION = [
+  "Also give the required `announcement` field of your structured answer: one or two lines",
+  "saying what the whole supertask is worth to the project's user, in their terms, with no",
+  "ticket narration.",
+].join(" ");
+
+/**
  * What the spec-reviewing agent is asked to do.
  *
  * The ticket is named explicitly for the same reason `promptFor` names the
@@ -133,6 +144,7 @@ export function specReviewPromptFor(
     ...REPORT_IN_ANSWER_INSTRUCTIONS,
     "A discovery you file below is about that supertask, not about this ticket.",
     discoveryInstructionsFor(discovered),
+    SPEC_REVIEW_ANNOUNCEMENT_INSTRUCTION,
     answerInstructionsFor("reporting your review"),
   ].join(" ");
 }
@@ -290,6 +302,18 @@ export function rebasePromptFor(
 }
 
 /**
+ * What an implementation run on an announceable ticket (`Ticket.announceable`)
+ * is additionally asked: the optional `announcement` of its structured
+ * answer, and when to leave it out. See "Announcement" in `CONTEXT.md`.
+ */
+const ANNOUNCEMENT_INSTRUCTION = [
+  "Also give an optional `announcement`: one or two lines saying what changed",
+  "for the project's user and why it matters, in their terms, with no ticket",
+  "narration. Leave the field out when a user of the project would not notice",
+  "the change (refactors, harness work, tests).",
+].join(" ");
+
+/**
  * What the agent is asked to do. The repo's own instructions say how.
  *
  * `--repo` is spelled out because the clone's `origin` is a path on the host
@@ -349,6 +373,7 @@ export function promptFor(
     "sentence saying what the ticket asked for — not what your diff did; the",
     "run is complete either way. Set `gaveUp` to true, with the `reason`, if",
     "you stopped short of finishing the ticket, and to false otherwise.",
+    ...(ticket.announceable === true ? [ANNOUNCEMENT_INSTRUCTION] : []),
   ].join(" ");
 }
 

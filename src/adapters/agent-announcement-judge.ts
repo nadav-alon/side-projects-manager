@@ -1,0 +1,71 @@
+import { execFile } from "node:child_process";
+
+import {
+  isAnnouncement,
+  modelName,
+  type Announcement,
+  type AnnouncementJudge,
+  type AnnouncementSubject,
+} from "../ports/index.ts";
+
+import { AGENT } from "./agent-command.ts";
+
+/** The cheap model the sweep judges with. */
+const JUDGE_MODEL = modelName("haiku");
+
+/** What the judge answers, alone on its reply, when a user would not notice the change. */
+export const NO_ANNOUNCEMENT = "NONE";
+
+/** The prompt that asks for `subject`'s announcement. */
+export function announcementJudgePrompt(subject: AnnouncementSubject): string {
+  const supertask = subject.ticket.supertask === true;
+  return [
+    "Write the announcement for a change that has landed in a project: one or two lines saying what changed for the project's user and why it matters, in their terms, with no ticket narration.",
+    supertask
+      ? "This ticket is a supertask, which always gets an announcement: describe what its sub-issues delivered together."
+      : `Reply with the single word ${NO_ANNOUNCEMENT} instead when a user of the project would not notice the change (refactors, harness work, tests).`,
+    "Reply with the announcement text alone, no preamble and no markup.",
+    "",
+    `Ticket: ${subject.ticket.title}`,
+    "",
+    subject.body,
+    ...(subject.pullRequestBody === undefined
+      ? []
+      : ["", "The pull request that closed it:", "", subject.pullRequestBody]),
+  ].join("\n");
+}
+
+/**
+ * Reads the judge's `reply`: `undefined` for the one word {@link NO_ANNOUNCEMENT},
+ * otherwise the announcement it is. Throws naming the reply when it is neither.
+ */
+export function announcementFromReply(reply: string): Announcement | undefined {
+  const text = reply.trim();
+  if (text === NO_ANNOUNCEMENT) {
+    return undefined;
+  }
+  if (!isAnnouncement(text)) {
+    throw new Error(`The judge's reply is not one or two lines: ${JSON.stringify(text)}`);
+  }
+  return text;
+}
+
+/** The judge as one non-interactive agent call on the cheap model. */
+export const agentAnnouncementJudge: AnnouncementJudge = {
+  async judge(subject: AnnouncementSubject): Promise<Announcement | undefined> {
+    const reply = await new Promise<string>((resolve, reject) => {
+      const child = execFile(
+        AGENT,
+        ["--print", "--model", JUDGE_MODEL],
+        { maxBuffer: 1024 * 1024 },
+        (error, stdout) => (error === null ? resolve(stdout) : reject(error)),
+      );
+      child.stdin?.end(announcementJudgePrompt(subject));
+    });
+    const announcement = announcementFromReply(reply);
+    if (announcement === undefined && subject.ticket.supertask === true) {
+      throw new Error("The judge wrote no announcement for a supertask.");
+    }
+    return announcement;
+  },
+};

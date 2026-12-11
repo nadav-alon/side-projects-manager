@@ -15,6 +15,8 @@ import {
   CLOSING_PULL_REQUEST_LIMIT,
   MergeabilityUnknown,
   NEEDS_REBASE_LABEL,
+  ANNOUNCEMENT_MARKER,
+  announcement,
   NIT_SECTION_HEADING,
   nits as toNits,
   OPEN_PULL_REQUEST_LIMIT,
@@ -1152,6 +1154,42 @@ describe("opening a draft pull request for a completed run", () => {
         "\n",
       ),
     );
+  });
+
+  it("records an announceable ticket's verdict under the marker: the announcement, or none", async (t) => {
+    const gh = await recordingGh(t, `echo ${OPENED}`);
+    const directory = await ran(RAN);
+    const ticket = { ...TICKET, announceable: true as const };
+
+    await githubRepoHost().openDraftPullRequest(
+      directory,
+      toBranch(RAN),
+      ticket,
+      undefined,
+      undefined,
+      announcement("The board now shows what landed."),
+    );
+    await githubRepoHost().openDraftPullRequest(directory, toBranch(RAN), ticket);
+
+    const [given, none] = await gh.calls();
+    assert.equal(
+      valueOf(given, "--body"),
+      [BODY_WITHOUT_GIST, "", ANNOUNCEMENT_MARKER, "The board now shows what landed."].join("\n"),
+    );
+    assert.equal(
+      valueOf(none, "--body"),
+      [BODY_WITHOUT_GIST, "", ANNOUNCEMENT_MARKER, "none"].join("\n"),
+    );
+  });
+
+  it("records no verdict on a ticket that is not announceable", async (t) => {
+    const gh = await recordingGh(t, `echo ${OPENED}`);
+    const directory = await ran(RAN);
+
+    await githubRepoHost().openDraftPullRequest(directory, toBranch(RAN), TICKET);
+
+    const [call] = await gh.calls();
+    assert.doesNotMatch(valueOf(call, "--body") ?? "", /Announcement/);
   });
 
   it("never promotes it out of draft, and never merges it", async (t) => {
@@ -2708,6 +2746,7 @@ describe("listing a repo's pull requests closing issues", () => {
       number: number;
       state: string;
       headRefName: string;
+      body?: string;
       closingIssuesReferences: RawClosingIssue[];
     }[],
   ): string {
@@ -2720,6 +2759,7 @@ describe("listing a repo's pull requests closing issues", () => {
       number: number;
       state: string;
       headRefName: string;
+      body?: string;
       closingIssuesReferences: RawClosingIssue[];
     }[],
   ) {
@@ -2734,6 +2774,7 @@ describe("listing a repo's pull requests closing issues", () => {
         number: 50,
         state: "MERGED",
         headRefName: "41-part-one",
+        body: "Closes #41\n\n📣 Announcement\nnone",
         closingIssuesReferences: [closingIssue(41)],
       },
     ]);
@@ -2743,6 +2784,7 @@ describe("listing a repo's pull requests closing issues", () => {
         number: 50,
         state: "merged",
         branch: "41-part-one",
+        body: "Closes #41\n\n📣 Announcement\nnone",
         closesIssues: [{ repo: PILOT, number: 41 }],
       },
     ]);
@@ -2792,7 +2834,7 @@ describe("listing a repo's pull requests closing issues", () => {
     ]);
 
     assert.deepEqual(pullRequests, [
-      { number: 50, state: "closed", branch: "stray", closesIssues: [] },
+      { number: 50, state: "closed", branch: "stray", body: "", closesIssues: [] },
     ]);
   });
 

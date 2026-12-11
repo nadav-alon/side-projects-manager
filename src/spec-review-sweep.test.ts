@@ -202,6 +202,7 @@ describe("specReviewSweep", () => {
         number: issueNumber(50),
         state: "open",
         branch: branch("41-part-one"),
+        body: "",
         closesIssues: [{ repo: OTHER, number: issueNumber(41) }],
       },
     ]);
@@ -398,6 +399,7 @@ describe("specReviewSweep", () => {
         number: issueNumber(50),
         state: "closed",
         branch: branch("41-part-one"),
+        body: "",
         closesIssues: [{ repo: PILOT, number: issueNumber(41) }],
       },
     ]);
@@ -415,6 +417,7 @@ describe("specReviewSweep", () => {
         number: issueNumber(50),
         state: "merged",
         branch: branch("41-part-one"),
+        body: "",
         closesIssues: [{ repo: PILOT, number: issueNumber(41) }],
       },
     ]);
@@ -442,6 +445,7 @@ describe("specReviewSweep", () => {
         number: issueNumber(50),
         state: "open",
         branch: branch("41-part-one"),
+        body: "",
         closesIssues: [{ repo: repoSlug("Nadav-Alon/Pilot"), number: issueNumber(41) }],
       },
     ]);
@@ -471,6 +475,7 @@ describe("specReviewSweep", () => {
         number: issueNumber(50),
         state: "open",
         branch: branch("41-part-one"),
+        body: "",
         closesIssues: [{ repo: PILOT, number: issueNumber(41) }],
       },
     ]);
@@ -490,6 +495,7 @@ describe("specReviewSweep", () => {
         number: issueNumber(50),
         state: "open",
         branch: branch("41-part-one"),
+        body: "",
         closesIssues: [{ repo: OTHER, number: issueNumber(41) }],
       },
     ]);
@@ -511,6 +517,7 @@ describe("specReviewSweep", () => {
         number: issueNumber(50),
         state: "open",
         branch: branch("41-part-one"),
+        body: "",
         closesIssues: [{ repo: OTHER, number: issueNumber(41) }],
       },
     ]);
@@ -532,6 +539,7 @@ describe("specReviewSweep", () => {
         number: issueNumber(50),
         state: "closed",
         branch: branch("41-part-one"),
+        body: "",
         closesIssues: [{ repo: OTHER, number: issueNumber(41) }],
       },
     ]);

@@ -9,6 +9,7 @@ import {
   NEEDS_TRIAGE_LABEL,
   READY_DISCOVERY_LABEL,
   READY_FOR_AGENT_LABEL,
+  ANNOUNCEMENT_MARKER,
   READY_FOR_HUMAN_LABEL,
   SIZE_S_LABEL,
   TURBOABLE_LABEL,
@@ -1303,6 +1304,28 @@ describe("ghIssueTracker.listOpenIssues — parent", () => {
     await assert.rejects(ghIssueTracker().listOpenIssues(PILOT), {
       message: /"parent.number" must be a positive integer, got 0/,
     });
+  });
+});
+
+describe("ghIssueTracker.listOpenIssues — announceable", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+
+  it("marks an enhancement with no parent, and no other ticket", async (t) => {
+    await recordingGh(
+      t,
+      listing([
+        issue(1, ["enhancement"]),
+        issue(2, ["bug"]),
+        { ...issue(3, ["enhancement"]), parent: linkedIssue("nadav-alon/pilot", 1) },
+      ]),
+    );
+
+    const { issues: listed } = await ghIssueTracker().listOpenIssues(PILOT);
+
+    assert.deepEqual(
+      listed.map((entry) => entry.ticket.announceable),
+      [true, undefined, undefined],
+    );
   });
 });
 
@@ -3525,6 +3548,54 @@ describe("ghIssueTracker.listRecentlyClosedIssues", () => {
   });
 });
 
+describe("ghIssueTracker.listClosedForAnnouncement", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+  const SINCE = new Date("2026-11-11T00:00:00.000Z");
+  const issue = (fields: Record<string, unknown>) => ({
+    number: 7,
+    title: "Done",
+    body: "The body",
+    blockedBy: { nodes: [] },
+    parent: null,
+    labels: [{ name: "enhancement" }],
+    closedAt: "2026-12-08T10:00:00Z",
+    stateReason: "COMPLETED",
+    comments: [],
+    ...fields,
+  });
+
+  it("lists the issues closed as completed, marking the announced and the announceable", async (t) => {
+    const gh = await recordingGh(
+      t,
+      `echo '${JSON.stringify([
+        issue({}),
+        issue({ number: 8, comments: [{ body: "📣 Announcement" }] }),
+        issue({ number: 9, stateReason: "NOT_PLANNED" }),
+        issue({ number: 10, parent: { number: 2, url: "https://github.com/nadav-alon/pilot/issues/2" } }),
+        issue({ number: 11, labels: [{ name: "supertask" }] }),
+      ])}'`,
+    );
+
+    const { candidates, truncated } = await ghIssueTracker().listClosedForAnnouncement(PILOT, SINCE);
+    assert.equal(truncated, false);
+
+    assert.deepEqual(
+      candidates.map(({ ticket, announced }) => [ticket.number, announced, ticket.announceable, ticket.supertask]),
+      [
+        [7, false, true, undefined],
+        [8, true, true, undefined],
+        [10, false, undefined, undefined],
+        [11, false, undefined, true],
+      ],
+    );
+    assert.equal(candidates[0]?.body, "The body");
+    assert.deepEqual(candidates[0]?.closedAt, new Date("2026-12-08T10:00:00Z"));
+    const call = (await gh.calls())[0] ?? [];
+    assert.equal(call[call.indexOf("--state") + 1], "closed");
+    assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-11-11T00:00:00.000Z reason:completed sort:closed-asc");
+  });
+});
+
 describe("ghIssueTracker.createFindingTicket and closeFiledReviewTicket", () => {
   const PILOT = repoSlug("nadav-alon/pilot");
   const UI = repoSlug("nadav-alon/household-ui");
@@ -3555,5 +3626,76 @@ describe("ghIssueTracker.createFindingTicket and closeFiledReviewTicket", () => 
     assert.equal(valueOf(close, "--comment"), "Filed #1.");
     assert.equal(valueOf(close, "--reason"), "completed");
     assert.equal(valueOf(callWith(calls, "issue", "edit") ?? [], "--remove-label"), READY_FOR_AGENT_LABEL);
+  });
+});
+
+describe("ghIssueTracker.hasAnnouncementComment", () => {
+  const TICKET = { repo: repoSlug("nadav-alon/pilot"), number: issueNumber(7) };
+
+  it("reads the ticket's comments and answers what gh computes from them", async (t) => {
+    const gh = await recordingGh(t, `case "$1 $2" in "issue view") echo true ;; esac`);
+
+    assert.equal(await ghIssueTracker().hasAnnouncementComment(TICKET), true);
+
+    const view = callWith(await gh.calls(), "issue", "view", "7");
+    assert.equal(valueOf(view, "--repo"), TICKET.repo);
+    assert.equal(valueOf(view, "--json"), "comments");
+    assert.ok((valueOf(view, "--jq") ?? "").includes(`startswith("${ANNOUNCEMENT_MARKER}")`));
+  });
+
+  it("answers false when gh says no comment opens with the marker", async (t) => {
+    await recordingGh(t, `case "$1 $2" in "issue view") echo false ;; esac`);
+
+    assert.equal(await ghIssueTracker().hasAnnouncementComment(TICKET), false);
+  });
+
+  it("raises a read failure, since it says nothing about the ticket", async (t) => {
+    await recordingGh(t, `case "$1 $2" in "issue view") echo "rate limited" >&2; exit 1 ;; esac`);
+
+    await assert.rejects(ghIssueTracker().hasAnnouncementComment(TICKET), /rate limited/);
+  });
+});
+
+describe("ghIssueTracker.listLandedAnnouncements", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+  const SINCE = new Date("2026-12-02T00:00:00.000Z");
+  const raw = (number: number, stateReason: string, comments: string[]) => ({
+    number,
+    title: `T${number}`,
+    body: "",
+    blockedBy: { nodes: [] },
+    parent: null,
+    labels: [],
+    closedAt: "2026-12-08T10:00:00Z",
+    stateReason,
+    comments: comments.map((body) => ({ body })),
+  });
+
+  it("lists the announcement of each issue closed as completed, the latest where there are several", async (t) => {
+    const gh = await recordingGh(
+      t,
+      `printf '%s' '${JSON.stringify([
+        raw(7, "COMPLETED", ["📣 Announcement\nFirst.", "Thanks.", "📣 Announcement\nSecond."]),
+        raw(6, "COMPLETED", ["No announcement here."]),
+        raw(5, "NOT_PLANNED", ["📣 Announcement\nNever built."]),
+      ])}'`,
+    );
+
+    const { announcements, truncated } = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
+
+    assert.equal(truncated, false);
+    assert.deepEqual(announcements, [
+      { ticket: { repo: PILOT, number: 7, title: "T7" }, announcement: "Second.", closedAt: new Date("2026-12-08T10:00:00Z") },
+    ]);
+    const call = (await gh.calls())[0] ?? [];
+    assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-12-02T00:00:00.000Z reason:completed sort:closed-desc");
+  });
+
+  it("reports truncation when a 201st closed issue comes back", async (t) => {
+    await recordingGh(t, `printf '%s' '${JSON.stringify(Array.from({ length: 201 }, (_, i) => raw(i + 1, "COMPLETED", [])))}'`);
+
+    const cut = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
+
+    assert.equal(cut.truncated, true);
   });
 });

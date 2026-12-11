@@ -921,6 +921,17 @@ export interface Rebased {
    * ready-for-agent.
    */
   notClosed?: RebaseNotClosed;
+  /**
+   * Set when the pull request was a draft handed back for red checks and the
+   * rebase left it green but its ready-mark was held: why, and where. Absent
+   * once it was marked ready, and on any pull request left as it was.
+   */
+  readyHeld?: ReadyHold;
+  /**
+   * Set when the rebase promoted such a pull request: what the merge gate
+   * fired on it came to, as for an apply-review ticket.
+   */
+  merge?: MergeGate;
   /** As `Finished.discoveryReport`. */
   discoveryReport?: DiscoveryReport;
 }

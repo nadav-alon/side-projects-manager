@@ -382,6 +382,11 @@ export interface Ticket {
   priority?: TicketPriority;
   sizeLabel?: SizeLabel;
   readyDiscovery?: true;
+  /**
+   * Set when the ticket is an `enhancement` with no parent: the only kind
+   * whose implementation run is asked for an announcement.
+   */
+  announceable?: true;
 }
 
 /**
@@ -634,6 +639,14 @@ export function carriesDesignReviewLabel(labels: Iterable<string>): boolean {
 }
 
 /**
+ * Whether a ticket with `labels`, and a parent or not, is one whose run is
+ * asked for an announcement: an `enhancement` ticket with no parent.
+ */
+export function isAnnounceable(labels: Iterable<string>, hasParent: boolean): boolean {
+  return !hasParent && carriesLabel(labels, ENHANCEMENT_LABEL);
+}
+
+/**
  * The label that marks a ticket as born from a ready discovery, per
  * `CONTEXT.md`'s "Ready discovery": what the chain guard reads to tell that
  * a ticket's own run declaring another discovery ready is one hop into a
@@ -759,12 +772,56 @@ export interface ClosedIssue {
 }
 
 /**
+ * One issue closed as completed, as the announcement sweep reads it: the
+ * ticket (carrying `supertask` or `announceable` where it is one), its body,
+ * when it closed, and whether a comment on it already opens with
+ * `ANNOUNCEMENT_MARKER`.
+ */
+export interface AnnouncementCandidate {
+  ticket: Ticket;
+  body: string;
+  closedAt: Date;
+  announced: boolean;
+}
+
+/**
+ * The issues closed as completed that the announcement sweep reads, oldest
+ * first, and whether the read was cut off — more closed since the window's
+ * start than one read keeps, so `candidates` holds only the oldest of them
+ * and the rest wait for a read that starts at the last one's `closedAt`.
+ */
+export interface ClosedForAnnouncement {
+  candidates: AnnouncementCandidate[];
+  truncated: boolean;
+}
+
+/**
  * Every issue closed within a window, newest first, and whether the read was
  * cut off — more closed in the window than one read keeps, so `issues` holds
  * only the newest of them.
  */
 export interface RecentlyClosedIssues {
   issues: ClosedIssue[];
+  truncated: boolean;
+}
+
+/**
+ * One ticket that closed as completed with an announcement on it: the
+ * ticket, the announcement's text (marker line left off) and when it closed.
+ */
+export interface LandedAnnouncement {
+  ticket: Ticket;
+  announcement: string;
+  closedAt: Date;
+}
+
+/**
+ * Every announcement landed within a window, newest first, and whether the
+ * read was cut off — more closed in the window than one read keeps, so
+ * `announcements` holds only those of the newest.
+ */
+export interface LandedAnnouncements {
+  announcements: LandedAnnouncement[];
   truncated: boolean;
 }
 
@@ -1095,6 +1152,22 @@ export interface IssueTracker {
    */
   listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<RecentlyClosedIssues>;
   /**
+   * The announcements on the issues of `repo` that closed as completed at or
+   * after `since`, newest first and no more than the adapter's own limit, and
+   * whether more than that closed. An issue closed as not planned, or with no
+   * announcement comment (see `announcementIn`), is left out; where it has
+   * several, the latest counts. What the board's Landed tab reads; none is a
+   * normal answer.
+   */
+  listLandedAnnouncements(repo: RepoSlug, since: Date): Promise<LandedAnnouncements>;
+  /**
+   * The issues of `repo` that closed as completed at or after `since`, oldest
+   * first and no more than the adapter's own limit, whatever their kind — one
+   * closed as not planned is never among them, nor spends the limit. What the
+   * announcement sweep (`announcement-sweep.ts`) judges from.
+   */
+  listClosedForAnnouncement(repo: RepoSlug, since: Date): Promise<ClosedForAnnouncement>;
+  /**
    * Every sub-issue of `ticket`, open or closed alike — see {@link SubIssue}.
    *
    * What the spec review sweep (`spec-review-sweep.ts`) reads a supertask
@@ -1382,6 +1455,13 @@ export interface IssueTracker {
    * fails any other way throws, since it says nothing about the ticket.
    */
   isWaitingOnDeveloper(ticket: IssueReference): Promise<boolean>;
+
+  /**
+   * Whether a comment on `ticket` opens with `ANNOUNCEMENT_MARKER`: it already
+   * carries an announcement. A read that fails throws, since it says nothing
+   * about the ticket.
+   */
+  hasAnnouncementComment(ticket: IssueReference): Promise<boolean>;
 
   /**
    * Closes `ticket`, once its review has been posted, and takes

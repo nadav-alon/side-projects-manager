@@ -22,6 +22,7 @@ import type {
   IssueNumber,
   MergeStatus,
   Milliseconds,
+  Announcement,
   Nits,
   OpenPullRequest,
   Proposal,
@@ -38,6 +39,7 @@ import type {
   Visibility,
 } from "../ports/index.ts";
 import {
+  ANNOUNCEMENT_MARKER,
   COMPARE_FILE_LIMIT,
   branch,
   checkout,
@@ -399,6 +401,7 @@ export function githubRepoHost(
       ticket: Ticket,
       gist?: TicketGist,
       nits?: Nits,
+      announcement?: Announcement,
     ): Promise<DraftPullRequestOpening> {
       // Only the git steps hold the checkout's lock. Opening the pull request
       // is a conversation with GitHub alone, and waiting on it would hold up
@@ -452,7 +455,7 @@ export function githubRepoHost(
             "--title",
             ticket.title,
             "--body",
-            pullRequestBody(ticket, gist, nits),
+            pullRequestBody(ticket, gist, nits, announcement),
           ],
           { cwd: directory },
         );
@@ -949,7 +952,7 @@ export function githubRepoHost(
         "--state",
         "all",
         "--json",
-        "number,state,headRefName,closingIssuesReferences",
+        "number,state,headRefName,body,closingIssuesReferences",
         "--limit",
         String(CLOSING_PULL_REQUEST_LIMIT),
       ]);
@@ -1493,14 +1496,21 @@ export function pullRequestFrom(
  * just the closing reference and draft note. With nits, it closes with a
  * blank line and {@link NIT_SECTION_HEADING}, followed by the run's own list
  * — the section `reviewPromptFor` reads back to turn each nit into a review
- * finding of its own.
+ * finding of its own. On an announceable ticket the body also records the
+ * run's verdict under {@link ANNOUNCEMENT_MARKER}: the announcement, or
+ * "none", between the closing body and the nits.
  *
  * The closing reference is what links the two in GitHub's own UI. It closes
  * nothing by itself — the pull request is a draft, and only a merge acts on
  * it. It stays on its own line either way: a reviewing agent finds the
  * ticket by reading for it.
  */
-function pullRequestBody(ticket: Ticket, gist?: TicketGist, nits?: Nits): string {
+function pullRequestBody(
+  ticket: Ticket,
+  gist?: TicketGist,
+  nits?: Nits,
+  announcement?: Announcement,
+): string {
   const body = [
     closingLine(ticket),
     "",
@@ -1508,9 +1518,13 @@ function pullRequestBody(ticket: Ticket, gist?: TicketGist, nits?: Nits): string
     "It opens as a draft; the manager marks it ready once an apply-review pass on it finishes. Merging it is yours, unless its ticket is turboable, when the manager may merge it itself.",
   ].join("\n");
   const withGist = gist === undefined ? body : [gist, "", body].join("\n");
+  const withVerdict =
+    ticket.announceable === true
+      ? [withGist, "", ANNOUNCEMENT_MARKER, announcement ?? "none"].join("\n")
+      : withGist;
   return nits === undefined
-    ? withGist
-    : [withGist, "", NIT_SECTION_HEADING, nits].join("\n");
+    ? withVerdict
+    : [withVerdict, "", NIT_SECTION_HEADING, nits].join("\n");
 }
 
 /** The line {@link pullRequestBody} opens with, naming `ticket` as what the pull request closes. */
@@ -1819,8 +1833,8 @@ function pullRequestStateFrom(state: string, where: string): PullRequestState {
 }
 
 /**
- * `gh pr list --state all --json number,state,headRefName,closingIssuesReferences`:
- * a JSON array of `{ number, state, headRefName, closingIssuesReferences }`,
+ * `gh pr list --state all --json number,state,headRefName,body,closingIssuesReferences`:
+ * a JSON array of `{ number, state, headRefName, body, closingIssuesReferences }`,
  * one entry per pull request of `repo`, any state. What a spec review sweep
  * reads a supertask's closed sub-issues' pull requests with — see {@link
  * ClosingPullRequest}.
@@ -1838,7 +1852,7 @@ function closingPullRequestsFrom(
 
   return payload.map((raw, index) => {
     const at = `${where}: pull request ${index + 1}`;
-    const { number, state, headRefName, closingIssuesReferences } = objectAt(
+    const { number, state, headRefName, body, closingIssuesReferences } = objectAt(
       raw,
       at,
     );
@@ -1852,6 +1866,7 @@ function closingPullRequestsFrom(
         expectField(headRefName, "string", "headRefName", at),
         at,
       ),
+      body: expectField(body ?? "", "string", "body", at),
       closesIssues: closingIssuesIn(closingIssuesReferences, at),
     };
   });

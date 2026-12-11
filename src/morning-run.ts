@@ -1,6 +1,7 @@
 import type {
   ApplyReviewAnswers,
   ApplyReviewGaveUp,
+  Announcement,
   ApplyReviewTicket,
   Branch,
   Checkout,
@@ -58,6 +59,8 @@ import type {
 } from "./ports/index.ts";
 import { fileReviewFindings } from "./review-filing.ts";
 import {
+  announcementComment,
+  type AnnouncementJudge,
   LIVE_WRITE_LABEL,
   PENDING_MERGE_LIMIT,
   PENDING_READY_LIMIT,
@@ -200,7 +203,7 @@ import { SWEEPS, runSweeps, startLoopTurnSweeps, type LoopTurnSweepReport } from
 import { SANDBOX_DIRECTORY } from "./sandbox-directory.ts";
 
 /**
- * The eight outside-world dependencies of the loop. Everything it knows about
+ * The nine outside-world dependencies of the loop. Everything it knows about
  * GitHub, containers, session logs, the filesystem and the wall clock arrives
  * through these — `progress` alone carries nothing back: the loop only ever
  * writes through it, and reads nothing.
@@ -213,6 +216,7 @@ export interface MorningLoopPorts {
   clock: Clock;
   store: Store;
   harness: Harness;
+  judge: AnnouncementJudge;
   progress: Progress;
 }
 
@@ -1255,6 +1259,7 @@ async function handOver(
     ticket,
     run.gist,
     run.nits,
+    run.announcement,
   );
   if (opening.kind === "unpushed") {
     return handoverFailed(
@@ -1275,6 +1280,18 @@ async function handOver(
     );
   }
   const { pullRequest } = opening;
+
+  // Best effort: the pull request is open and carries the same text in its
+  // body, so a comment that cannot be posted must not fail the handover.
+  // Only an announceable ticket's run is asked for one, so one volunteered
+  // on any other is ignored, as the pull request body ignores it.
+  if (ticket.announceable === true && run.announcement !== undefined) {
+    try {
+      await ports.tracker.comment(ticket, announcementComment(run.announcement));
+    } catch {
+      // Best effort: the pull request body carries the same text.
+    }
+  }
 
   // Queued here rather than asked of the agent that wrote the code: an agent
   // that ran out of steam cannot forget to, and the review it asks for is a
@@ -2478,8 +2495,54 @@ async function endReportedReview(
     return withDiscoveries(designReviewed, routed);
   }
   const handedBack = await handBack(ports, ticket, { kind: "spec-review-finished", ...finished });
+  await announceSupertask(ports, ticket, review.announcement);
   const specReviewed: SpecReviewed = { kind: "spec-reviewed", ...reported, handedBack };
   return withDiscoveries(specReviewed, routed);
+}
+
+/**
+ * Posts `announcement` on the supertask `ticket` reviews, opened by the
+ * announcement marker, unless the supertask already carries one. A spec
+ * review is required to give one and its ticket is never re-run, so an
+ * announcement that cannot reach the supertask — none given, the supertask
+ * not found, the tracker failing — is left as a comment on the spec review
+ * ticket instead, with the reason, for the developer to post by hand. Best
+ * effort throughout: the review is already handed back, so nothing here fails
+ * the run.
+ */
+async function announceSupertask(
+  ports: MorningLoopPorts,
+  ticket: SpecReviewTicket,
+  announcement: Announcement | undefined,
+): Promise<void> {
+  let unposted: string;
+  if (announcement === undefined) {
+    unposted = "the review gave no valid announcement";
+  } else {
+    try {
+      const supertask = parentTicketIn(await ports.tracker.listOpenIssues(ticket.repo), ticket);
+      if (supertask === undefined) {
+        unposted = "its supertask was not found among the open issues";
+      } else {
+        if (!(await ports.tracker.hasAnnouncementComment(supertask))) {
+          await ports.tracker.comment(supertask, announcementComment(announcement));
+        }
+        return;
+      }
+    } catch (error) {
+      unposted = `the tracker failed: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  try {
+    await ports.tracker.comment(
+      ticket,
+      `The supertask's announcement was not posted: ${unposted}.${
+        announcement === undefined ? "" : `\n\n${announcementComment(announcement)}`
+      }`,
+    );
+  } catch {
+    // Nowhere left to report it.
+  }
 }
 
 /**
@@ -2956,9 +3019,24 @@ async function findOpenTicket(
 }
 
 /**
+ * The checks `read` gives for `pullRequest`, unless the repo host reports it
+ * conflicting: GitHub runs no workflow on a conflicting pull request, so its
+ * checks cannot have run on the code that will merge, and it reads pending
+ * without `read` being called. The one home of that rule at the ready-mark.
+ */
+async function checksUnlessConflicting(
+  ports: MorningLoopPorts,
+  pullRequest: PullRequestUrl,
+  read: () => Promise<ChecksStatus>,
+): Promise<ChecksStatus> {
+  return (await ports.repoHost.readMergeStatus(pullRequest)) === "conflicting" ? "pending" : read();
+}
+
+/**
  * Marks `pullRequest` ready for review only on green checks, read through
  * `settledChecks` — no checks at all reads pending, as the merge gate does
- * (ADR 0016, ADR 0017). Checks still running when the wait ends leave it a
+ * (ADR 0016, ADR 0017). A pull request the repo host reports conflicting
+ * reads pending without its checks being read. Checks still running when the wait ends leave it a
  * draft, recorded in `invocation` for `pendingReadySweep`; failing checks
  * leave it a draft, unmarked. Comes back with why it was held, or undefined once
  * marked. Throws what a check read or the ready-mark throws; a record that
@@ -2971,7 +3049,9 @@ async function readyOnGreen(
   pullRequest: PullRequestUrl,
 ): Promise<ReadyHold | undefined> {
   const head = await ports.repoHost.readPullRequestHead(pullRequest);
-  const checks = await settledChecks(ports.repoHost, ports.clock, pullRequest, head);
+  const checks = await checksUnlessConflicting(ports, pullRequest, () =>
+    settledChecks(ports.repoHost, ports.clock, pullRequest, head),
+  );
   if (checks === "red") {
     return { kind: "checks-failing", head };
   }
@@ -3002,7 +3082,8 @@ function heldChecks(held: ReadyHold | undefined): ChecksReading | undefined {
  * A sweep over the draft pull requests whose ready-mark waited on checks
  * still running (`State.pendingReadies`), built and called as
  * `pendingMergeSweep` is. Each call reads the checks of every one once
- * more, with no wait: green marks it ready for review, still running stays
+ * more, with no wait (a pull request the repo host reports conflicting reads
+ * pending without them being read): green marks it ready for review, still running stays
  * pending until `PENDING_READY_LIMIT` and then is left for the developer, and
  * failing checks leave it a draft, unmarked, with the one automatic retry a
  * red apply-review finish gets (`queueChecksRetry`), under the ticket its
@@ -3032,7 +3113,9 @@ export function pendingReadySweep(
           continue;
         }
         const head = await ports.repoHost.readPullRequestHead(pullRequest);
-        const checks = await ports.repoHost.readChecksStatus(pullRequest, head);
+        const checks = await checksUnlessConflicting(ports, pullRequest, () =>
+          ports.repoHost.readChecksStatus(pullRequest, head),
+        );
         let held: string | undefined;
         let noChecksOn: string | undefined;
         let retry: ChecksRetry | undefined;
@@ -3093,8 +3176,9 @@ export function pendingReadySweep(
  * "Turboable", ADR 0009 — and, only then, whether the pull request's own
  * checks read green — waiting out a pending read, up to `CHECKS_WAIT` —
  * attempting the merge itself to settle mergeable. Fires once, right after
- * the one apply-review run, or the one clean review, already in the loop: no
- * `/rebase`, whatever it finds. Checks still pending when that wait ends
+ * the one apply-review run, or the one clean review, already in the loop, or
+ * once when a rebase leaves a handed-back draft green (`promoteHandedBack`);
+ * never on a `/rebase` otherwise, whatever it finds. Checks still pending when that wait ends
  * leave the pull request unlabelled, its merge recorded pending for
  * `pendingMergeSweep`, which reads them again. `readChecks`, given where
  * the ready-mark already read those checks and left the draft, stands in for
@@ -3475,7 +3559,7 @@ async function runRebase(
   | PullRequestResolved
   | DiscoveryBlocked
 > {
-  const { manager } = project;
+  const { manager, turbo } = project;
   const pullRequest = ticket.pullRequest.url;
 
   const resolved = await resolvedPullRequestOutcome(ports, ticket, (comment) =>
@@ -3484,6 +3568,10 @@ async function runRebase(
   if (resolved !== undefined) {
     return resolved;
   }
+
+  // Read before the ticket closes, as for an apply-review ticket: the
+  // implementation ticket is found through the rebase ticket's own parent link.
+  const promotion = turbo ? await rebasePromotionFor(ports, ticket, invocation) : undefined;
 
   let needsRebase: boolean;
   try {
@@ -3498,7 +3586,7 @@ async function runRebase(
     return infrastructureFailure(error);
   }
   if (!needsRebase) {
-    return finishRebase(ports, ticket, { kind: "rebased" });
+    return finishRebase(ports, ticket, { kind: "rebased" }, promotion);
   }
 
   const result = await runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
@@ -3581,12 +3669,91 @@ async function runRebase(
     );
   }
 
-  const finished = await finishRebase(ports, ticket, {
-    kind: "rebased",
-    rebase: run,
-    tokensUsed: run.tokensUsed,
-  });
+  const finished = await finishRebase(
+    ports,
+    ticket,
+    { kind: "rebased", rebase: run, tokensUsed: run.tokensUsed },
+    promotion,
+  );
   return withDiscoveries(finished, routed);
+}
+
+/**
+ * What a rebase finish needs to promote a handed-back pull request: the merge
+ * gate's own context, built before the ticket closes, and whether a review or
+ * apply-review ticket for the pull request is still open — eligible or not,
+ * so one in progress, blocked or handed back counts — whose own finish
+ * would fire the gate instead.
+ */
+interface RebasePromotion {
+  context: MergeGateContext & { invocation: Pick<RunRecording, "deferReady"> };
+  queued: boolean;
+}
+
+/** Whether `ticket` is a review or apply-review ticket, whose own finish fires the merge gate. */
+function isReviewPassTicket(ticket: Ticket): boolean {
+  return ticket.pullRequest?.kind === "apply-review" || ticket.pullRequest?.kind === "review";
+}
+
+/**
+ * Builds `RebasePromotion` for a rebase `ticket` of a turbo project. Caught,
+ * like `mergeGateContextFor`: it only feeds a promotion that happens after the
+ * run, so a transient tracker failure reads as nothing to promote.
+ */
+async function rebasePromotionFor(
+  ports: MorningLoopPorts,
+  ticket: RebaseTicket,
+  invocation: RunRecording,
+): Promise<RebasePromotion | undefined> {
+  try {
+    const open = await ports.tracker.listOpenIssues(ticket.repo);
+    const implementation = parentTicketIn(open, ticket);
+    if (implementation === undefined) {
+      return undefined;
+    }
+    const retryTitle = applyReviewTitle(ticket.pullRequest.url);
+    const queued = open.issues.some(
+      (issue) =>
+        issue.ticket.title === retryTitle ||
+        (issue.parent === implementation.number && isReviewPassTicket(issue.ticket)),
+    );
+    return { context: { implementation, invocation }, queued };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Once a rebase has left `ticket`'s pull request green: if it is a draft
+ * one whose fix attempt was queued for red checks — it carries
+ * `APPLY_REVIEW_RETRIED`, and no review or apply-review ticket, the retry
+ * included, is still open — marks it ready for review and fires the merge
+ * gate on it, with the Turboable check. Any other pull request, a ready one
+ * included, is left as it was, and red checks leave it untouched. Never throws.
+ */
+async function promoteHandedBack(
+  ports: MorningLoopPorts,
+  ticket: RebaseTicket,
+  promotion: RebasePromotion,
+): Promise<Pick<Rebased, "readyHeld" | "merge">> {
+  const pullRequest = ticket.pullRequest.url;
+  try {
+    if (promotion.queued || !(await ports.repoHost.isPullRequestDraft(pullRequest))) {
+      return {};
+    }
+    if (!(await ports.repoHost.readPullRequestLabels(pullRequest)).includes(APPLY_REVIEW_RETRIED)) {
+      return {};
+    }
+    const readyHeld = await readyOnGreen(ports, promotion.context.invocation, pullRequest);
+    if (readyHeld?.kind === "checks-failing") {
+      return {};
+    }
+    const merge = await mergeGate(ports, ticket, promotion.context, heldChecks(readyHeld));
+    return { ...(readyHeld !== undefined && { readyHeld }), merge };
+  } catch (error: unknown) {
+    console.warn(`Could not promote ${pullRequest} after its rebase: ${errorMessage(error)}`);
+    return {};
+  }
 }
 
 /**
@@ -3602,6 +3769,7 @@ async function finishRebase(
   ports: MorningLoopPorts,
   ticket: RebaseTicket,
   rebased: Rebased,
+  promotion?: RebasePromotion,
 ): Promise<Rebased> {
   const pullRequest = ticket.pullRequest.url;
   try {
@@ -3623,7 +3791,7 @@ async function finishRebase(
       notClosed: { kind: "close-failed", error: errorMessage(error) },
     };
   }
-  return rebased;
+  return promotion === undefined ? rebased : { ...rebased, ...(await promoteHandedBack(ports, ticket, promotion)) };
 }
 
 /**

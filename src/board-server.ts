@@ -6,7 +6,7 @@ import { boardSnapshot, type BoardPorts } from "./board.ts";
 import { errorMessage } from "./error-message.ts";
 
 /**
- * The page shell `GET /` serves: a Queue tab (the default) and a Board tab drawn from `/api/board` by
+ * The page shell `GET /` serves: a Queue tab (the default), a Board tab and a Landed tab drawn from `/api/board` by
  * `/board-view.js`. It holds no token of its own, since the server reads
  * through the manager's adapters. Text goes in by `textContent` alone, so an
  * issue title is never read as markup.
@@ -52,6 +52,7 @@ export const BOARD_PAGE = `<!doctype html>
   .card:hover, .tile:hover { transform: translateY(-2px); box-shadow: 0 6px 14px -6px var(--shadow), -3px 0 12px -6px var(--project, var(--accent)); }
   .swatch { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; background: var(--project, var(--line)); }
   .card.blocked, .card.greyed { opacity: .55; }
+  .card.blocking { opacity: 1; outline: 2px solid var(--error); outline-offset: 2px; }
   .error { color: var(--error); }
   #columns > .notice { grid-column: 1 / -1; margin: 0; }
   .notice { background: var(--notice-bg); border: 1px solid var(--notice-line); border-radius: 6px; padding: .5rem .75rem; }
@@ -62,6 +63,11 @@ export const BOARD_PAGE = `<!doctype html>
   .badge.ok { background: var(--badge-ok); }
   .badge.chip { background: var(--badge-chip); }
   button.badge { color: var(--text); border: 0; font: inherit; font-size: .75em; cursor: pointer; }
+  #landed { padding: 0 1rem 1rem; max-width: 50rem; }
+  #landed h2 { font-size: 1rem; margin: 1rem 0 .5rem; }
+  .win { display: block; background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--project, var(--line)); border-radius: 6px; padding: .5rem; margin-bottom: .5rem; color: inherit; text-decoration: none; }
+  .win.super { font-size: 1.2rem; padding: 1rem; border-left-width: 8px; }
+  .win p { margin: .3rem 0 0; }
   #board { display: flex; gap: .75rem; align-items: start; padding: 0 1rem 1rem; }
   #supertasks { flex: 0 0 15rem; }
   #supertasks h2 { font-size: 1rem; margin: 0 0 .5rem; }
@@ -97,6 +103,7 @@ export const BOARD_PAGE = `<!doctype html>
   <nav role="tablist">
     <button role="tab" id="tab-queue" aria-selected="true">Queue</button>
     <button role="tab" id="tab-board" aria-selected="false">Board</button>
+    <button role="tab" id="tab-landed" aria-selected="false">Landed</button>
   </nav>
   <button id="parked-toggle" aria-pressed="false" hidden></button>
   <button id="refresh"><span class="spin" aria-hidden="true">↻</span> Refresh</button>
@@ -104,12 +111,13 @@ export const BOARD_PAGE = `<!doctype html>
 </header>
 <main id="queue"><p>Loading…</p><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></main>
 <div id="filters" hidden><span id="projects"></span><span id="chip"></span></div>
+<main id="landed" hidden></main>
 <div id="board">
   <aside id="supertasks" hidden></aside>
   <main id="columns" hidden></main>
 </div>
 <script type="module">
-import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
+import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, landedTail, columnHeading, queueNotice, projectColour, queueSections, landedDays, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -150,8 +158,18 @@ function pullRequestBadges(pullRequest) {
   ];
 }
 
+/**
+ * Tags a card with its ticket's \`repo#number\`, and a blocked one with its blockers' too, so hovering
+ * or focusing it can outline the cards that block it.
+ */
+function keyed(node, ticket, blockerKeys) {
+  node.dataset.ticket = ticket.repo + "#" + ticket.number;
+  if (blockerKeys.length > 0) node.dataset.blockers = blockerKeys.join(" ");
+  return node;
+}
+
 function cardNode(card) {
-  const node = linkNode("card" + (card.blocked ? " blocked" : ""), card);
+  const node = keyed(linkNode("card" + (card.blocked ? " blocked" : ""), card), card, card.blockerKeys ?? []);
   node.append(element("div", card.title), element("div", card.repo + "#" + card.number, "ref"));
   if (card.kind !== "implementation") node.append(badge(card.kind));
   if (card.parent) {
@@ -188,6 +206,7 @@ function renderProjects() {
     box.addEventListener("change", () => {
       box.checked ? enabled.add(repo) : enabled.delete(repo);
       render();
+      renderLanded();
     });
     const swatch = element("span", undefined, "swatch");
     paint(swatch, repo);
@@ -251,7 +270,7 @@ function draw() {
     ...shown.map((column) => {
       const mine = cards.filter((card) => card.column === column.id);
       const node = element("section", undefined, "column");
-      node.append(element("h2", column.title + " (" + mine.length + ")"), ...mine.map(cardNode));
+      node.append(element("h2", columnHeading(column, mine.length, snapshot, enabled)), ...mine.map(cardNode));
       return node;
     }),
   );
@@ -260,12 +279,28 @@ function draw() {
     "Read " + readTime(snapshot.generatedAt) + failed.map((project) => " · " + project.repo + " failed: " + project.error).join("");
 }
 
+function renderLanded() {
+  const days = landedDays(snapshot, { repos: enabled });
+  document.getElementById("landed").replaceChildren(
+    ...(days.length === 0 ? [element("p", "Nothing has landed in the last 30 days.", "notice")] : []),
+    ...days.flatMap(({ day, entries }) => [
+      element("h2", day),
+      ...entries.map((entry) => {
+        const node = linkNode("win" + (entry.supertask ? " super" : ""), entry);
+        node.append(element("div", entry.repo + "#" + entry.number + " · " + entry.title, "ref"), element("p", entry.announcement));
+        return node;
+      }),
+    ]),
+    ...[landedTail(snapshot, enabled)].flatMap((text) => (text === undefined ? [] : [element("p", text, "ref")])),
+  );
+}
+
 function isHeld(ticket) {
   return Boolean(ticket.reason);
 }
 
 function queueTicketNode(ticket) {
-  const node = linkNode("card" + (isHeld(ticket) ? " greyed" : ""), ticket);
+  const node = keyed(linkNode("card" + (isHeld(ticket) ? " greyed" : ""), ticket), ticket, ticket.blockers);
   node.append(element("div", ticket.title), element("div", ticket.repo + "#" + ticket.number, "ref"));
   if (ticket.priority) node.append(badge("priority " + ticket.priority));
   if (ticket.size) node.append(badge("size " + ticket.size));
@@ -468,15 +503,17 @@ function noteArrivals() {
 }
 
 function selectTab(name) {
-  for (const id of ["queue", "board"]) {
+  for (const id of ["queue", "board", "landed"]) {
     document.getElementById("tab-" + id).setAttribute("aria-selected", String(id === name));
   }
   document.getElementById("queue").hidden = name !== "queue";
-  document.getElementById("filters").hidden = name !== "board";
+  document.getElementById("landed").hidden = name !== "landed";
+  document.getElementById("filters").hidden = name === "queue";
+  document.getElementById("chip").hidden = name !== "board";
   document.getElementById("supertasks").hidden = name !== "board";
   document.getElementById("columns").hidden = name !== "board";
   document.getElementById("parked-toggle").hidden = name !== "board";
-  rise(name === "board" ? [document.getElementById("filters"), document.getElementById("board")] : [document.getElementById("queue")]);
+  rise(name === "queue" ? [document.getElementById("queue")] : [document.getElementById("filters"), document.getElementById(name)]);
   if (name === "board") setTimeout(celebrate, 350);
 }
 document.getElementById("parked-toggle").addEventListener("click", () => {
@@ -487,6 +524,7 @@ document.getElementById("parked-toggle").addEventListener("click", () => {
 });
 document.getElementById("tab-queue").addEventListener("click", () => selectTab("queue"));
 document.getElementById("tab-board").addEventListener("click", () => selectTab("board"));
+document.getElementById("tab-landed").addEventListener("click", () => selectTab("landed"));
 
 async function load() {
   let fresh;
@@ -510,6 +548,7 @@ async function load() {
     if (!snapshot) {
       document.getElementById("queue").textContent = "Could not load the board: " + failure;
       document.getElementById("columns").textContent = "Could not load the board.";
+      document.getElementById("landed").textContent = "Could not load the board.";
     }
     return;
   }
@@ -522,12 +561,27 @@ async function load() {
   }
   noteArrivals();
   renderQueue();
+  renderLanded();
   renderProjects();
   render();
   arrivals.clear();
 }
 
 document.getElementById("refresh").addEventListener("click", load);
+
+/** Outlines, or stops outlining, every shown card that blocks the card \`event\` entered or left. */
+function showBlockers(event, on) {
+  const card = event.target.closest?.("[data-blockers]");
+  if (!card || card.contains(event.relatedTarget)) return;
+  const keys = new Set(card.dataset.blockers.split(" "));
+  for (const node of document.querySelectorAll("[data-ticket]")) {
+    if (keys.has(node.dataset.ticket)) node.classList.toggle("blocking", on);
+  }
+}
+document.addEventListener("mouseover", (event) => showBlockers(event, true));
+document.addEventListener("mouseout", (event) => showBlockers(event, false));
+document.addEventListener("focusin", (event) => showBlockers(event, true));
+document.addEventListener("focusout", (event) => showBlockers(event, false));
 
 // A pull that changes the board restarts its server with the new page; an open tab watches the page's version
 // and reloads onto it, keeping its tab and the projects switched off. Only the version is read, never GitHub.
@@ -550,7 +604,7 @@ async function watchVersion() {
   if (now === undefined) return;
   if (version === undefined) version = now;
   else if (now !== version) {
-    const tab = document.getElementById("tab-board").getAttribute("aria-selected") === "true" ? "board" : "queue";
+    const tab = ["board", "landed"].find((id) => document.getElementById("tab-" + id).getAttribute("aria-selected") === "true") ?? "queue";
     sessionStorage.setItem(KEPT, JSON.stringify({ tab, off: [...repos].filter((repo) => !enabled.has(repo)) }));
     location.reload();
   }
@@ -560,7 +614,7 @@ const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null");
 sessionStorage.removeItem(KEPT);
 if (kept) {
   for (const repo of kept.off ?? []) repos.add(repo);
-  if (kept.tab === "board") selectTab("board");
+  if (kept.tab === "board" || kept.tab === "landed") selectTab(kept.tab);
 }
 watchVersion();
 setInterval(watchVersion, VERSION_MS);
