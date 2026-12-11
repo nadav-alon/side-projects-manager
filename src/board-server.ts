@@ -626,6 +626,7 @@ const TICK_MS = 15000;
 let usage;
 
 function renderUsage() {
+  if (usage === undefined) return;
   document.getElementById("usage").replaceChildren(
     ...usageMeters(usage, Date.now()).map((meter) => {
       const node = element("span", meter.text + (meter.age ? " · " + meter.age : ""), "meter " + meter.level);
@@ -685,8 +686,9 @@ export interface BoardServerPorts extends BoardPorts {
 }
 
 /**
- * The board's HTTP server: `GET /` is the page shell, `GET /board-view.js` its logic and `GET /api/board` is
- * the JSON {@link boardSnapshot} assembles afresh on each request. Nothing
+ * The board's HTTP server: `GET /` is the page shell, `GET /board-view.js` its logic, `GET /api/board` is
+ * the JSON {@link boardSnapshot} assembles afresh on each request, and `GET /api/usage` answers the stored
+ * usage snapshot (empty when none is recorded). Nothing
  * else is served, and nothing it serves writes. Not yet listening — callers
  * bind it to the loopback address.
  */

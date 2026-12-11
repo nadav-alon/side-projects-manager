@@ -402,8 +402,9 @@ export function usageMeters(snapshot, nowMs) {
     if (!observation) return { window, text: label + " —", level: "ok", muted: true, dimmed: false };
     const reset = observation.resetsAt * 1000 - nowMs;
     const percent = Math.round(observation.usedPercentage);
-    const text = reset <= 0 ? label + " 0% · reset" : label + " " + percent + "% · resets " + span(reset);
-    const level = reset <= 0 ? "ok" : observation.usedPercentage >= 90 ? "critical" : observation.usedPercentage >= 75 ? "warn" : "ok";
+    const expired = reset <= 0;
+    const text = expired ? label + " 0% · reset" : label + " " + percent + "% · resets " + span(reset);
+    const level = expired ? "ok" : percent >= 90 ? "critical" : percent >= 75 ? "warn" : "ok";
     const stale = nowMs - observation.observedAt > USAGE_STALE_MS;
     return { window, text, level, muted: false, dimmed: stale, ...(stale ? { age: "as of " + span(nowMs - observation.observedAt) + " ago" } : {}) };
   });

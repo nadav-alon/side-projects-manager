@@ -594,7 +594,7 @@ describe("usageMeters", () => {
   it("goes amber from 75% and red from 90%", () => {
     const level = (usedPercentage: number) =>
       usageMeters({ fiveHour: { usedPercentage, resetsAt: at(H), observedAt: NOW } }, NOW)[0]?.level;
-    assert.deepEqual([74, 75, 89, 90].map(level), ["ok", "warn", "warn", "critical"]);
+    assert.deepEqual([74, 74.6, 75, 89, 89.6, 90].map(level), ["ok", "warn", "warn", "warn", "critical", "critical"]);
   });
 
   it("reads a window never observed as a muted dash", () => {

@@ -6,8 +6,8 @@ import { fileHalt } from "../adapters/file-halt.ts";
 import { ghIssueTracker } from "../adapters/gh-issue-tracker.ts";
 import { githubRepoHost } from "../adapters/github-repo-host.ts";
 import { MANAGER_HOME } from "../adapters/manager-home.ts";
-import { readUsageSnapshot } from "../adapters/usage-snapshot.ts";
 import { systemClock } from "../adapters/system-clock.ts";
+import { readUsageSnapshot } from "../adapters/usage-snapshot.ts";
 import { boardServer } from "../board-server.ts";
 import { errorMessage } from "../error-message.ts";
 
