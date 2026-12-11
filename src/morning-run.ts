@@ -3100,7 +3100,10 @@ export function pendingReadySweep(
           continue;
         }
         const head = await ports.repoHost.readPullRequestHead(pullRequest);
-        const checks = await ports.repoHost.readChecksStatus(pullRequest, head);
+        const checks: ChecksStatus =
+          (await ports.repoHost.readMergeStatus(pullRequest)) === "conflicting"
+            ? "pending"
+            : await ports.repoHost.readChecksStatus(pullRequest, head);
         let held: string | undefined;
         let noChecksOn: string | undefined;
         let retry: ChecksRetry | undefined;

@@ -5785,6 +5785,24 @@ describe("morningLoop", () => {
         );
       });
 
+      it("stays pending while it conflicts, whatever its checks read, and is read again once it does not", async () => {
+        const ports = fakePorts();
+        queuedPendingReady(ports);
+        ports.repoHost.checksStatus = () => "red";
+        ports.repoHost.mergeStatus = () => "conflicting";
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, []);
+        assert.equal(ports.store.pendingReadies().length, 1);
+
+        ports.repoHost.mergeStatus = () => "clean";
+        ports.repoHost.checksStatus = () => "green";
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, [PULL_REQUEST]);
+      });
+
       it("is left a draft, dropped, when its checks have gone red", async () => {
         const ports = fakePorts();
         queuedPendingReady(ports);
