@@ -3310,6 +3310,21 @@ describe("morningLoop", () => {
           assert.doesNotMatch(ports.tracker.summaries[0]?.body ?? "", /checks failing/);
         });
 
+        it("holds it pending, re-running the failed runs once, when they read red on a head not yet re-run", async () => {
+          const ports = fakePorts();
+          queued(ports);
+          postedACleanReview(ports);
+          ports.repoHost.checksStatus = () => "red";
+          ports.repoHost.rerunnable = () => true;
+
+          await morningLoop(ports);
+
+          assert.deepEqual(ports.repoHost.readyMarked, []);
+          assert.equal(ports.repoHost.rerunRequests.length, 1);
+          assert.equal(ports.store.pendingReadies().length, 1);
+          assert.doesNotMatch(ports.tracker.summaries[0]?.body ?? "", /checks failing/);
+        });
+
         it("leaves it a draft, unrecorded, when they are red", async () => {
           const ports = fakePorts();
           // No parent: the implementation ticket is not found, so the retry
@@ -5848,6 +5863,19 @@ describe("morningLoop", () => {
             ports.tracker.summaries[0]?.body ?? "",
             new RegExp(`checks failing \\(test\\); queued apply-review #${retry?.ticket.number} to fix them`),
           );
+        });
+
+        it("re-runs the failed runs instead, queueing nothing, on a head not yet re-run", async () => {
+          const ports = fakePorts();
+          redUnderImplementation(ports);
+          ports.repoHost.rerunnable = () => true;
+
+          await morningLoop(ports);
+
+          assert.equal(ports.repoHost.rerunRequests.length > 0, true);
+          assert.deepEqual(ports.tracker.applyReviewTickets, []);
+          assert.deepEqual(ports.repoHost.readyMarked, []);
+          assert.equal(ports.store.pendingReadies().length, 1);
         });
 
         it("leaves it for the developer, queueing nothing, once it has spent its one retry", async () => {

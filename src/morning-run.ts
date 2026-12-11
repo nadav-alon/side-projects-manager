@@ -3035,7 +3035,9 @@ async function checksUnlessConflicting(
 /**
  * Marks `pullRequest` ready for review only on green checks, read through
  * `settledChecks` — no checks at all reads pending, as the merge gate does
- * (ADR 0016, ADR 0017). A pull request the repo host reports conflicting
+ * (ADR 0016, ADR 0017). Red checks first get their failed runs re-run once
+ * on the head (`RepoHost.rerunFailedRuns`) and read pending meanwhile; only
+ * red after that is failing. A pull request the repo host reports conflicting
  * reads pending without its checks being read. Checks still running when the wait ends leave it a
  * draft, recorded in `invocation` for `pendingReadySweep`; failing checks
  * leave it a draft, unmarked. Comes back with why it was held, or undefined once
@@ -3052,10 +3054,10 @@ async function readyOnGreen(
   const checks = await checksUnlessConflicting(ports, pullRequest, () =>
     settledChecks(ports.repoHost, ports.clock, pullRequest, head),
   );
-  if (checks === "red") {
+  if (checks === "red" && !(await ports.repoHost.rerunFailedRuns(pullRequest, head))) {
     return { kind: "checks-failing", head };
   }
-  if (checks === "pending" || checks === "none") {
+  if (checks === "red" || checks === "pending" || checks === "none") {
     await invocation.deferReady(pullRequest, ports.clock.now()).catch((error: unknown) => {
       console.warn(`Could not record the pending ready of ${pullRequest}: ${errorMessage(error)}`);
     });
@@ -3085,7 +3087,8 @@ function heldChecks(held: ReadyHold | undefined): ChecksReading | undefined {
  * more, with no wait (a pull request the repo host reports conflicting reads
  * pending without them being read): green marks it ready for review, still running stays
  * pending until `PENDING_READY_LIMIT` and then is left for the developer, and
- * failing checks leave it a draft, unmarked, with the one automatic retry a
+ * failing checks, once their failed runs were re-run on the head, leave it
+ * a draft, unmarked, with the one automatic retry a
  * red apply-review finish gets (`queueChecksRetry`), under the ticket its
  * body closes. A pull request closed, merged or already marked ready by
  * hand settles quietly. Never throws: a failure leaves it pending for the
@@ -3113,9 +3116,12 @@ export function pendingReadySweep(
           continue;
         }
         const head = await ports.repoHost.readPullRequestHead(pullRequest);
-        const checks = await checksUnlessConflicting(ports, pullRequest, () =>
+        let checks = await checksUnlessConflicting(ports, pullRequest, () =>
           ports.repoHost.readChecksStatus(pullRequest, head),
         );
+        if (checks === "red" && (await ports.repoHost.rerunFailedRuns(pullRequest, head))) {
+          checks = "pending";
+        }
         let held: string | undefined;
         let noChecksOn: string | undefined;
         let retry: ChecksRetry | undefined;

@@ -893,6 +893,16 @@ export interface RepoHost {
    */
   readFailingChecks(pullRequest: PullRequestUrl, head: CommitSha): Promise<FailingCheck[]>;
   /**
+   * Re-runs the failed workflow runs of commit `head` of `pullRequest`'s
+   * branch, once for the head: a head any of whose runs was already attempted
+   * more than once is not re-run again. Comes back true when runs were
+   * re-run, so the checks read pending until they settle; false when none
+   * failed or the head had its one re-run already. CI failing on something
+   * outside the code, a registry timeout say, then costs a re-run, not a
+   * red verdict.
+   */
+  rerunFailedRuns(pullRequest: PullRequestUrl, head: CommitSha): Promise<boolean>;
+  /**
    * Opens a review thread on `pullRequest` carrying `body`, so an
    * apply-review run works it like any finding. A check has no line of its
    * own, so the thread is anchored to the pull request's first changed file.

@@ -178,6 +178,12 @@ export class FakeRepoHost implements RepoHost {
   /** What `readFailingChecks` answers for a pull request. None, unless a test says otherwise. */
   failingChecks: (pullRequest: PullRequestUrl, head: CommitSha) => FailingCheck[] = () => [];
 
+  /** What `rerunFailedRuns` answers for a pull request: whether runs were re-run. No, unless a test says otherwise. */
+  rerunnable: (pullRequest: PullRequestUrl, head: CommitSha) => boolean = () => false;
+
+  /** Every call `rerunFailedRuns` took, in order. */
+  readonly rerunRequests: { pullRequest: PullRequestUrl; head: CommitSha }[] = [];
+
   /** Every review thread opened on a pull request, in the order `postReviewThread` was called. */
   readonly reviewThreads: { pullRequest: PullRequestUrl; body: string }[] = [];
 
@@ -575,6 +581,11 @@ export class FakeRepoHost implements RepoHost {
 
   async readFailingChecks(pullRequest: PullRequestUrl, head: CommitSha): Promise<FailingCheck[]> {
     return this.failingChecks(pullRequest, head);
+  }
+
+  async rerunFailedRuns(pullRequest: PullRequestUrl, head: CommitSha): Promise<boolean> {
+    this.rerunRequests.push({ pullRequest, head });
+    return this.rerunnable(pullRequest, head);
   }
 
   async postReviewThread(pullRequest: PullRequestUrl, body: string): Promise<void> {

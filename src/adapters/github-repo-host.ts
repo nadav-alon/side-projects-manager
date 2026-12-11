@@ -667,6 +667,31 @@ export function githubRepoHost(
       return failing;
     },
 
+    async rerunFailedRuns(pullRequest: PullRequestUrl, head: CommitSha): Promise<boolean> {
+      const { owner, repo } = pullRequestParts(pullRequest);
+      const { stdout } = await run("gh", [
+        "run",
+        "list",
+        "--repo",
+        `${owner}/${repo}`,
+        "--commit",
+        head,
+        "--limit",
+        "100",
+        "--json",
+        "databaseId,attempt,conclusion",
+      ]);
+      const runs = JSON.parse(stdout) as { databaseId: number; attempt: number; conclusion: string }[];
+      if (runs.some((candidate) => candidate.attempt > 1)) {
+        return false;
+      }
+      const failed = runs.filter((candidate) => candidate.conclusion === "failure" || candidate.conclusion === "timed_out");
+      for (const failure of failed) {
+        await run("gh", ["run", "rerun", String(failure.databaseId), "--failed", "--repo", `${owner}/${repo}`]);
+      }
+      return failed.length > 0;
+    },
+
     async postReviewThread(pullRequest: PullRequestUrl, body: string): Promise<void> {
       const { owner, repo, number } = pullRequestParts(pullRequest);
       const endpoint = `repos/${owner}/${repo}/pulls/${number}`;

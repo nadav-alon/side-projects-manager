@@ -2934,6 +2934,32 @@ describe("reading the checks of a head", () => {
     assert.ok(!calls.some((call) => call[0] === "pr" && call[1] === "view"));
   });
 
+  it("re-runs the failed runs of a head none of whose runs was attempted twice", async (t) => {
+    const gh = await answering(
+      t,
+      [
+        { databaseId: 11, attempt: 1, conclusion: "failure" },
+        { databaseId: 12, attempt: 1, conclusion: "success" },
+      ] as unknown as object,
+    );
+
+    assert.equal(await githubRepoHost().rerunFailedRuns(PULL_REQUEST, HEAD), true);
+
+    const calls = await gh.calls();
+    assert.ok(callWith(calls, "list")?.includes(HEAD));
+    const reruns = calls.filter((call) => call[0] === "run" && call[1] === "rerun");
+    assert.equal(reruns.length, 1);
+    assert.ok(reruns[0]?.includes("11") && reruns[0]?.includes("--failed"));
+  });
+
+  it("re-runs nothing on a head that already had its one re-run", async (t) => {
+    const gh = await answering(t, [{ databaseId: 11, attempt: 2, conclusion: "failure" }] as unknown as object);
+
+    assert.equal(await githubRepoHost().rerunFailedRuns(PULL_REQUEST, HEAD), false);
+
+    assert.ok(!(await gh.calls()).some((call) => call[1] === "rerun"));
+  });
+
   it("asks for that commit by its own oid, with every variable a raw string", async (t) => {
     const gh = await answering(t, rollup([]));
 
