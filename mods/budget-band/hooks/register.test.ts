@@ -1,4 +1,5 @@
 import type { RenderElement } from 'claude-code'
+import { epochMs, epochSeconds, percent } from './band'
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 
 const ABOVE_PROMPT = {
@@ -8,7 +9,7 @@ const ABOVE_PROMPT = {
 
 type On = Parameters<TestBody>[1]
 
-const NOW = Date.parse('2026-10-30T12:00:00Z')
+const NOW = epochMs(Date.parse('2026-10-30T12:00:00Z'))
 
 /** Stands for the engine beneath the mod: a manager home holding `files`, and a band already drawn when `drawn`; the shell reports `managerHome` as `SIDE_PROJECTS_MANAGER_HOME` (empty when unset) and `configDir` as the Claude config directory. */
 function engine(on: On, files: Record<string, string>, drawn = false, { managerHome = '', configDir = '', reads = [] as string[] } = {}): void {
@@ -30,14 +31,14 @@ function engine(on: On, files: Record<string, string>, drawn = false, { managerH
   })
 }
 
-const NOW_SECONDS = NOW / 1000
+const NOW_SECONDS = epochSeconds(NOW / 1000)
 const MINUTE = 60_000
 const HOUR = 3_600_000
 
 const window = (usedPercentage: number, resetsInMs: number, observedAgoMs = 0) => ({
-  usedPercentage,
-  resetsAt: NOW_SECONDS + resetsInMs / 1000,
-  observedAt: NOW - observedAgoMs,
+  usedPercentage: percent(usedPercentage),
+  resetsAt: epochSeconds(NOW_SECONDS + resetsInMs / 1000),
+  observedAt: epochMs(NOW - observedAgoMs),
 })
 
 const usage = (fiveHour?: object, weekly?: object) => JSON.stringify({ fiveHour, weekly })
@@ -63,6 +64,14 @@ test('a window turns amber at 75% and red at 90%', async ($, on) => {
 
   files['usage.json'] = usage(window(89, HOUR), window(90, HOUR))
   expect((await band($)).map(s => s.color)).toEqual(['yellow', 'red'])
+})
+
+test('a window turns amber and red on the provider value, not its rounded display', async ($, on) => {
+  engine(on, { 'usage.json': usage(window(74.6, HOUR), window(89.5, HOUR)) })
+  expect(await band($)).toMatchObject([
+    { text: '5h: 75% · 1h 0m', color: 'green' },
+    { text: 'week: 90% · 1h 0m', color: 'yellow' },
+  ])
 })
 
 test('a snapshot older than 15 minutes is marked with its age', async ($, on) => {
