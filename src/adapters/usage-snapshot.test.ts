@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { epochMilliseconds } from "../ports/epoch-milliseconds.ts";
+import { epochSeconds } from "../ports/epoch-seconds.ts";
 import { usedPercentage } from "../ports/used-percentage.ts";
 import { tempHome } from "../testing/index.ts";
 import { readUsageSnapshot, recordUsage, type UsageObservation } from "./usage-snapshot.ts";
 
 const at = (observedAt: number, percentage = 10): UsageObservation => ({
   usedPercentage: usedPercentage(percentage),
-  resetsAt: 1_800_000_000,
-  observedAt,
+  resetsAt: epochSeconds(1_800_000_000),
+  observedAt: epochMilliseconds(observedAt),
 });
 
 describe("the usage snapshot", () => {
@@ -38,5 +40,16 @@ describe("the usage snapshot", () => {
     recordUsage(home, { weekly: at(3, 70) });
     recordUsage(home, {});
     assert.deepEqual(readUsageSnapshot(home), { fiveHour: at(1), weekly: at(3, 70) });
+  });
+});
+
+describe("the usage snapshot's instants", () => {
+  it("does not take epoch seconds for epoch milliseconds, or the reverse", () => {
+    const observation = at(1);
+    // @ts-expect-error an instant in milliseconds is not one in seconds
+    const resetsAt: typeof observation.resetsAt = observation.observedAt;
+    // @ts-expect-error an instant in seconds is not one in milliseconds
+    const observedAt: typeof observation.observedAt = observation.resetsAt;
+    assert.equal(typeof resetsAt + typeof observedAt, "numbernumber");
   });
 });

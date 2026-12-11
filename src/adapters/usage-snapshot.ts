@@ -4,6 +4,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { type EpochMilliseconds, isEpochMilliseconds } from "../ports/epoch-milliseconds.ts";
+import { type EpochSeconds, isEpochSeconds } from "../ports/epoch-seconds.ts";
 import { isUsedPercentage, type UsedPercentage } from "../ports/used-percentage.ts";
 
 export const USAGE_WINDOWS = ["fiveHour", "weekly"] as const;
@@ -12,8 +14,8 @@ export type UsageWindow = (typeof USAGE_WINDOWS)[number];
 /** One window's provider usage; `resetsAt` is epoch seconds, `observedAt` epoch milliseconds. */
 export interface UsageObservation {
   usedPercentage: UsedPercentage;
-  resetsAt: number;
-  observedAt: number;
+  resetsAt: EpochSeconds;
+  observedAt: EpochMilliseconds;
 }
 
 /** A window absent from the snapshot has never been observed. */
@@ -28,7 +30,9 @@ function isObservation(value: unknown): value is UsageObservation {
     typeof v["usedPercentage"] === "number" &&
     isUsedPercentage(v["usedPercentage"]) &&
     typeof v["resetsAt"] === "number" &&
-    typeof v["observedAt"] === "number"
+    isEpochSeconds(v["resetsAt"]) &&
+    typeof v["observedAt"] === "number" &&
+    isEpochMilliseconds(v["observedAt"])
   );
 }
 

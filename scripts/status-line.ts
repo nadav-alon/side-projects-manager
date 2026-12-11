@@ -18,6 +18,8 @@ import { fileHalt } from "../src/adapters/file-halt.ts";
 import { MANAGER_HOME } from "../src/adapters/manager-home.ts";
 import { isProcessAlive } from "../src/adapters/process-alive.ts";
 import { recordUsage, type UsageSnapshot, USAGE_WINDOWS, type UsageWindow } from "../src/adapters/usage-snapshot.ts";
+import { type EpochMilliseconds, epochMilliseconds } from "../src/ports/epoch-milliseconds.ts";
+import { isEpochSeconds } from "../src/ports/epoch-seconds.ts";
 import { isClosedInvocation } from "../src/ports/journal.ts";
 import { isUsedPercentage } from "../src/ports/used-percentage.ts";
 
@@ -55,14 +57,15 @@ const RATE_LIMIT_KEYS: Record<UsageWindow, "five_hour" | "seven_day"> = {
 };
 
 /** The provider usage the input carries; a window it lacks or misshapes is left out. */
-function observedUsage(input: StatusInput, observedAt: number): UsageSnapshot {
+function observedUsage(input: StatusInput, observedAt: EpochMilliseconds): UsageSnapshot {
   const snapshot: UsageSnapshot = {};
   for (const window of USAGE_WINDOWS) {
     const limit = input.rate_limits?.[RATE_LIMIT_KEYS[window]];
     if (
       typeof limit?.used_percentage === "number" &&
       isUsedPercentage(limit.used_percentage) &&
-      typeof limit.resets_at === "number"
+      typeof limit.resets_at === "number" &&
+      isEpochSeconds(limit.resets_at)
     ) {
       snapshot[window] = { usedPercentage: limit.used_percentage, resetsAt: limit.resets_at, observedAt };
     }
@@ -142,7 +145,7 @@ async function main(): Promise<void> {
     // An unreadable stdin still gets the loop's part.
   }
   try {
-    recordUsage(MANAGER_HOME, observedUsage(input, Date.now()));
+    recordUsage(MANAGER_HOME, observedUsage(input, epochMilliseconds(Date.now())));
   } catch {
     // An unwritable snapshot never breaks the line.
   }
