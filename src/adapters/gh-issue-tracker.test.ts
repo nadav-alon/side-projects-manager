@@ -3548,6 +3548,54 @@ describe("ghIssueTracker.listRecentlyClosedIssues", () => {
   });
 });
 
+describe("ghIssueTracker.listClosedForAnnouncement", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+  const SINCE = new Date("2026-11-11T00:00:00.000Z");
+  const issue = (fields: Record<string, unknown>) => ({
+    number: 7,
+    title: "Done",
+    body: "The body",
+    blockedBy: { nodes: [] },
+    parent: null,
+    labels: [{ name: "enhancement" }],
+    closedAt: "2026-12-08T10:00:00Z",
+    stateReason: "COMPLETED",
+    comments: [],
+    ...fields,
+  });
+
+  it("lists the issues closed as completed, marking the announced and the announceable", async (t) => {
+    const gh = await recordingGh(
+      t,
+      `echo '${JSON.stringify([
+        issue({}),
+        issue({ number: 8, comments: [{ body: "📣 Announcement" }] }),
+        issue({ number: 9, stateReason: "NOT_PLANNED" }),
+        issue({ number: 10, parent: { number: 2, url: "https://github.com/nadav-alon/pilot/issues/2" } }),
+        issue({ number: 11, labels: [{ name: "supertask" }] }),
+      ])}'`,
+    );
+
+    const { candidates, truncated } = await ghIssueTracker().listClosedForAnnouncement(PILOT, SINCE);
+    assert.equal(truncated, false);
+
+    assert.deepEqual(
+      candidates.map(({ ticket, announced }) => [ticket.number, announced, ticket.announceable, ticket.supertask]),
+      [
+        [7, false, true, undefined],
+        [8, true, true, undefined],
+        [10, false, undefined, undefined],
+        [11, false, undefined, true],
+      ],
+    );
+    assert.equal(candidates[0]?.body, "The body");
+    assert.deepEqual(candidates[0]?.closedAt, new Date("2026-12-08T10:00:00Z"));
+    const call = (await gh.calls())[0] ?? [];
+    assert.equal(call[call.indexOf("--state") + 1], "closed");
+    assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-11-11T00:00:00.000Z reason:completed sort:closed-asc");
+  });
+});
+
 describe("ghIssueTracker.createFindingTicket and closeFiledReviewTicket", () => {
   const PILOT = repoSlug("nadav-alon/pilot");
   const UI = repoSlug("nadav-alon/household-ui");

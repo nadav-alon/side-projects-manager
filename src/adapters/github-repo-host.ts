@@ -952,7 +952,7 @@ export function githubRepoHost(
         "--state",
         "all",
         "--json",
-        "number,state,headRefName,closingIssuesReferences",
+        "number,state,headRefName,body,closingIssuesReferences",
         "--limit",
         String(CLOSING_PULL_REQUEST_LIMIT),
       ]);
@@ -1833,8 +1833,8 @@ function pullRequestStateFrom(state: string, where: string): PullRequestState {
 }
 
 /**
- * `gh pr list --state all --json number,state,headRefName,closingIssuesReferences`:
- * a JSON array of `{ number, state, headRefName, closingIssuesReferences }`,
+ * `gh pr list --state all --json number,state,headRefName,body,closingIssuesReferences`:
+ * a JSON array of `{ number, state, headRefName, body, closingIssuesReferences }`,
  * one entry per pull request of `repo`, any state. What a spec review sweep
  * reads a supertask's closed sub-issues' pull requests with — see {@link
  * ClosingPullRequest}.
@@ -1852,7 +1852,7 @@ function closingPullRequestsFrom(
 
   return payload.map((raw, index) => {
     const at = `${where}: pull request ${index + 1}`;
-    const { number, state, headRefName, closingIssuesReferences } = objectAt(
+    const { number, state, headRefName, body, closingIssuesReferences } = objectAt(
       raw,
       at,
     );
@@ -1866,6 +1866,7 @@ function closingPullRequestsFrom(
         expectField(headRefName, "string", "headRefName", at),
         at,
       ),
+      body: expectField(body ?? "", "string", "body", at),
       closesIssues: closingIssuesIn(closingIssuesReferences, at),
     };
   });

@@ -1143,6 +1143,19 @@ describe("the state document", () => {
     );
   });
 
+  it("round-trips a project's announcement watermark", async () => {
+    const store = documentStore(await home());
+
+    await store.saveState({
+      projects: new Map([[PILOT, { announcementWatermark: YESTERDAY, runs: [] }]]),
+    });
+
+    assert.deepEqual((await store.loadState()).projects.get(PILOT), {
+      announcementWatermark: YESTERDAY,
+      runs: [],
+    });
+  });
+
   it("replaces what an earlier invocation wrote", async () => {
     const store = documentStore(await home());
 

@@ -507,6 +507,20 @@ reach the supertask (none given, the supertask not found, the tracker failing) i
 on the spec review ticket, with the reason, for the developer to post by hand.
 _Avoid_: release note, changelog entry
 
+**Announcement sweep**:
+A standing pass over every non-paused project, once per invocation, alongside the other sweeps. It
+judges every ticket closed as completed since the project's **announcement watermark** that is a
+supertask, or **announceable**, and carries no announcement comment — the tickets the developer
+closes by hand, and those closed before announcements existed, which no run announced. A ticket
+whose closing pull request already records a run's verdict under the marker, the text or "none", is
+skipped: that run judged it. A cheap model (haiku, the `AnnouncementJudge`) reads the ticket and
+its closing pull request and writes an announcement, or none when a user would not notice the
+change; a supertask always gets one. The sweep posts it as a marker comment on the ticket. The
+watermark, kept per project in State, is the instant the last sweep started, so each ticket is
+judged once; a ticket the judge failed on holds it at that ticket's close time, so it is tried
+again. A project with no watermark starts 30 days back, which is the backfill.
+_Avoid_: announcement backfill, release note sweep
+
 **Ready discovery**:
 A discovery its filer declares leaves no decision to the developer, so it skips triage: a
 prerequisite or a suggestion, born `ready-for-agent` and `size:S` instead of `needs-triage`, the

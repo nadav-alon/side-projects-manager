@@ -2746,6 +2746,7 @@ describe("listing a repo's pull requests closing issues", () => {
       number: number;
       state: string;
       headRefName: string;
+      body?: string;
       closingIssuesReferences: RawClosingIssue[];
     }[],
   ): string {
@@ -2758,6 +2759,7 @@ describe("listing a repo's pull requests closing issues", () => {
       number: number;
       state: string;
       headRefName: string;
+      body?: string;
       closingIssuesReferences: RawClosingIssue[];
     }[],
   ) {
@@ -2772,6 +2774,7 @@ describe("listing a repo's pull requests closing issues", () => {
         number: 50,
         state: "MERGED",
         headRefName: "41-part-one",
+        body: "Closes #41\n\n📣 Announcement\nnone",
         closingIssuesReferences: [closingIssue(41)],
       },
     ]);
@@ -2781,6 +2784,7 @@ describe("listing a repo's pull requests closing issues", () => {
         number: 50,
         state: "merged",
         branch: "41-part-one",
+        body: "Closes #41\n\n📣 Announcement\nnone",
         closesIssues: [{ repo: PILOT, number: 41 }],
       },
     ]);
@@ -2830,7 +2834,7 @@ describe("listing a repo's pull requests closing issues", () => {
     ]);
 
     assert.deepEqual(pullRequests, [
-      { number: 50, state: "closed", branch: "stray", closesIssues: [] },
+      { number: 50, state: "closed", branch: "stray", body: "", closesIssues: [] },
     ]);
   });
 

@@ -1129,6 +1129,7 @@ function parseProjectStates(
     }
 
     const lastWorkedAt = fieldOf(entry, "lastWorkedAt", where);
+    const announcementWatermark = fieldOf(entry, "announcementWatermark", where);
     const runs = fieldOf(entry, "runs", where) ?? [];
     if (!Array.isArray(runs)) {
       throw new Error(`${where}: "runs" must be a list of runs.`);
@@ -1137,6 +1138,9 @@ function parseProjectStates(
     state.set(repo, {
       ...(lastWorkedAt !== undefined && {
         lastWorkedAt: parseInstant(lastWorkedAt, `${where}: "lastWorkedAt"`),
+      }),
+      ...(announcementWatermark !== undefined && {
+        announcementWatermark: parseInstant(announcementWatermark, `${where}: "announcementWatermark"`),
       }),
       runs: runs.map((run, index) => parseRun(run, `${where}: run ${index + 1}`)),
     });
@@ -1238,6 +1242,9 @@ function formatState(state: State): string {
       {
         ...(project.lastWorkedAt !== undefined && {
           lastWorkedAt: project.lastWorkedAt.toISOString(),
+        }),
+        ...(project.announcementWatermark !== undefined && {
+          announcementWatermark: project.announcementWatermark.toISOString(),
         }),
         runs: project.runs.map((run) => ({
           at: run.at.toISOString(),

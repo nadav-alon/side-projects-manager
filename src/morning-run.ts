@@ -60,6 +60,7 @@ import type {
 import { fileReviewFindings } from "./review-filing.ts";
 import {
   announcementComment,
+  type AnnouncementJudge,
   LIVE_WRITE_LABEL,
   PENDING_MERGE_LIMIT,
   PENDING_READY_LIMIT,
@@ -202,7 +203,7 @@ import { SWEEPS, runSweeps, startLoopTurnSweeps, type LoopTurnSweepReport } from
 import { SANDBOX_DIRECTORY } from "./sandbox-directory.ts";
 
 /**
- * The eight outside-world dependencies of the loop. Everything it knows about
+ * The nine outside-world dependencies of the loop. Everything it knows about
  * GitHub, containers, session logs, the filesystem and the wall clock arrives
  * through these — `progress` alone carries nothing back: the loop only ever
  * writes through it, and reads nothing.
@@ -215,6 +216,7 @@ export interface MorningLoopPorts {
   clock: Clock;
   store: Store;
   harness: Harness;
+  judge: AnnouncementJudge;
   progress: Progress;
 }
 

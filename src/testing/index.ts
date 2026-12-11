@@ -1,3 +1,4 @@
+export { FakeAnnouncementJudge } from "./fake-announcement-judge.ts";
 export { FROZEN_NOW, FakeClock } from "./fake-clock.ts";
 export { FakeGrilling } from "./fake-grilling.ts";
 export { gate, HANGS } from "./gate.ts";

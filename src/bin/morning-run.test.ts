@@ -523,7 +523,9 @@ describe("the morning-run command", () => {
         t,
         [
           `case "$1 $2" in`,
-          `  "issue list") touch "${marker}"; sleep 2; echo "[]" ;;`,
+          // Only the scan's listing of open issues is slow; the announcement
+          // sweep's read of closed ones, ahead of it, answers at once.
+          `  "issue list") case "$*" in *closed*) echo "[]" ;; *) touch "${marker}"; sleep 2; echo "[]" ;; esac ;;`,
           `  "issue create") echo "https://github.com/nadav-alon/side-projects-manager/issues/0" ;;`,
           `  *) : ;;`,
           `esac`,
