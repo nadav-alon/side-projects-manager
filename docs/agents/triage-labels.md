@@ -14,6 +14,19 @@ When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the 
 
 Edit the right-hand column to match whatever vocabulary you actually use.
 
+## Parked label
+
+Deliberately set aside. Not one of the five canonical triage roles above — a label a person applies
+to hold a ticket back from the loop.
+
+| Label    | Meaning                                                                      |
+| -------- | ----------------------------------------------------------------------------- |
+| `parked` | Deliberately set aside; never picked by the loop until a person relabels it. |
+
+- A label may not exist yet in a given repo: create it on first use (`gh label create parked`)
+  before `gh issue edit --add-label`.
+- The loop never removes it; a person relabels the ticket to bring it back.
+
 ## Ticket priority labels
 
 Optional, on top of the state role. Orders `ready-for-agent` tickets within this project: smaller first, unlabelled tickets after every labelled one, ties broken by lowest issue number. Review and spec review tickets are always worked before any of them.
