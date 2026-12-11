@@ -3156,8 +3156,9 @@ export function pendingReadySweep(
  * "Turboable", ADR 0009 — and, only then, whether the pull request's own
  * checks read green — waiting out a pending read, up to `CHECKS_WAIT` —
  * attempting the merge itself to settle mergeable. Fires once, right after
- * the one apply-review run, or the one clean review, already in the loop: no
- * `/rebase`, whatever it finds. Checks still pending when that wait ends
+ * the one apply-review run, or the one clean review, already in the loop, or
+ * once when a rebase leaves a handed-back draft green (`promoteHandedBack`);
+ * never on a `/rebase` otherwise, whatever it finds. Checks still pending when that wait ends
  * leave the pull request unlabelled, its merge recorded pending for
  * `pendingMergeSweep`, which reads them again. `readChecks`, given where
  * the ready-mark already read those checks and left the draft, stands in for
@@ -3659,13 +3660,19 @@ async function runRebase(
 
 /**
  * What a rebase finish needs to promote a handed-back pull request: the merge
- * gate's own context, built before the ticket closes, and whether the pull
- * request's implementation ticket still has a review or apply-review ticket
- * queued, whose own finish would fire the gate instead.
+ * gate's own context, built before the ticket closes, and whether a review or
+ * apply-review ticket for the pull request is still open — eligible or not,
+ * so one in progress, blocked or handed back counts — whose own finish
+ * would fire the gate instead.
  */
 interface RebasePromotion {
   context: MergeGateContext & { invocation: Pick<RunRecording, "deferReady"> };
   queued: boolean;
+}
+
+/** Whether `ticket` is a review or apply-review ticket, whose own finish fires the merge gate. */
+function isReviewPassTicket(ticket: Ticket): boolean {
+  return ticket.pullRequest?.kind === "apply-review" || ticket.pullRequest?.kind === "review";
 }
 
 /**
@@ -3684,11 +3691,11 @@ async function rebasePromotionFor(
     if (implementation === undefined) {
       return undefined;
     }
+    const retryTitle = applyReviewTitle(ticket.pullRequest.url);
     const queued = open.issues.some(
       (issue) =>
-        issue.eligible &&
-        issue.parent === implementation.number &&
-        (issue.ticket.pullRequest?.kind === "apply-review" || issue.ticket.pullRequest?.kind === "review"),
+        issue.ticket.title === retryTitle ||
+        (issue.parent === implementation.number && isReviewPassTicket(issue.ticket)),
     );
     return { context: { implementation, invocation }, queued };
   } catch {
@@ -3698,10 +3705,10 @@ async function rebasePromotionFor(
 
 /**
  * Once a rebase has left `ticket`'s pull request green: if it is a draft
- * handed back for red checks — it carries `APPLY_REVIEW_RETRIED`, so its one
- * automatic fix attempt is spent, and no review ticket is still queued to fire
- * the gate itself — marks it ready for review and fires the merge gate on it,
- * with the same consent check as ever. Any other pull request, a ready one
+ * one whose fix attempt was queued for red checks — it carries
+ * `APPLY_REVIEW_RETRIED`, and no review or apply-review ticket, the retry
+ * included, is still open — marks it ready for review and fires the merge
+ * gate on it, with the Turboable check. Any other pull request, a ready one
  * included, is left as it was, and red checks leave it untouched. Never throws.
  */
 async function promoteHandedBack(

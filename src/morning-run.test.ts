@@ -7904,10 +7904,13 @@ describe("morningLoop", () => {
 
         assert.deepEqual(ports.repoHost.readyMarked, [PULL_REQUEST]);
         assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+        await morningLoop(ports);
+        assert.deepEqual(ports.repoHost.readyMarked, [PULL_REQUEST]);
+        assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
         const outcome = report.iterations[0];
         assert.equal(outcome?.kind, "rebased");
         assert.equal(outcome?.kind === "rebased" ? outcome.merge?.kind : undefined, "merged");
-        assert.match(report.message, /handed back for red checks/);
+        assert.match(report.message, /handed back earlier, is now merged/);
       });
 
       it("leaves it ready but unmerged when its implementation ticket was turboable too late", async () => {
@@ -7916,10 +7919,43 @@ describe("morningLoop", () => {
 
         const report = await morningLoop(ports);
 
+        assert.deepEqual(ports.repoHost.readyMarked, [PULL_REQUEST]);
         assert.deepEqual(ports.repoHost.merged, []);
         const outcome = report.iterations[0];
         assert.equal(outcome?.kind === "rebased" ? outcome.merge?.kind : undefined, "not-turboable");
       });
+
+      it("promotes it when no rebase was needed", async () => {
+        const ports = fakePorts();
+        handedBack(ports);
+        ports.repoHost.mergeStatus = () => "clean";
+        ports.sandbox.rebaseResult = () => {
+          throw new Error("no run expected");
+        };
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, [PULL_REQUEST]);
+        assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+      });
+
+      for (const kind of ["apply-review", "review"] as const) {
+        it(`leaves it alone while a ${kind} ticket for it is still open, eligible or not`, async () => {
+          const ports = fakePorts();
+          handedBack(ports);
+          ports.tracker.addIneligibleTicket(PILOT, {
+            number: issueNumber(45),
+            title: `A ${kind} ticket`,
+            pullRequest: { kind, url: PULL_REQUEST },
+            parent: IMPLEMENTATION,
+          });
+
+          await morningLoop(ports);
+
+          assert.deepEqual(ports.repoHost.readyMarked, []);
+          assert.deepEqual(ports.repoHost.merged, []);
+        });
+      }
 
       it("leaves it alone when the rebase leaves its checks red", async () => {
         const ports = fakePorts();
