@@ -24,6 +24,10 @@ test("the budget document is not committed", () => {
   assert.equal(isIgnored("budget.json"), true);
 });
 
+test("the usage snapshot is not committed", () => {
+  assert.equal(isIgnored("usage.json"), true);
+});
+
 test("the registry stays committed", () => {
   assert.equal(isIgnored("registry.json"), false);
 });
