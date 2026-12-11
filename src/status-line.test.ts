@@ -161,6 +161,38 @@ describe("the status line's usage snapshot", () => {
     assert.equal(stored.weekly.resetsAt, 1_800_500_000);
   });
 
+  it("keeps observedAt when the same input is handed in again", async () => {
+    const home = await tempHome("status-line");
+    render(home, withLimits);
+    const first = JSON.parse(await readFile(path.join(home, "usage.json"), "utf8"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    render(home, withLimits);
+    const second = JSON.parse(await readFile(path.join(home, "usage.json"), "utf8"));
+    assert.deepEqual(second, first);
+  });
+
+  it("leaves a stored window unchanged when the input lacks it, lacks rate_limits, or misshapes it", async () => {
+    const home = await tempHome("status-line");
+    const file = path.join(home, "usage.json");
+    const withOnly = (rate_limits: unknown) => JSON.stringify({ cwd: "/nowhere/pilot", rate_limits });
+    render(home, withLimits);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    render(home, withOnly({ five_hour: { used_percentage: 99, resets_at: 1_800_000_000 } }));
+    const afterOne = JSON.parse(await readFile(file, "utf8"));
+    assert.equal(afterOne.fiveHour.usedPercentage, 99);
+    assert.equal(afterOne.weekly.usedPercentage, 41);
+    const snapshot = await readFile(file, "utf8");
+    for (const stdin of [
+      input(),
+      withOnly({}),
+      withOnly({ five_hour: { used_percentage: "7", resets_at: 1 }, seven_day: { used_percentage: null, resets_at: 1 } }),
+      withOnly({ five_hour: { used_percentage: 7 }, seven_day: { resets_at: 1 } }),
+    ]) {
+      render(home, stdin);
+      assert.equal(await readFile(file, "utf8"), snapshot);
+    }
+  });
+
   it("writes nothing without rate_limits", async () => {
     const home = await tempHome("status-line");
     render(home, input());

@@ -31,14 +31,18 @@ function isObservation(value: unknown): value is UsageObservation {
 
 /**
  * Per window, the observation with the latest `observedAt` wins; a window missing from `incoming`
- * keeps the stored one, and a tie keeps the stored one.
+ * keeps the stored one, and a tie keeps the stored one. An incoming observation that repeats the
+ * stored `usedPercentage` and `resetsAt` also keeps the stored one, so `observedAt` marks when the
+ * values last changed, not when they were last handed in.
  */
 export function mergeUsage(stored: UsageSnapshot, incoming: UsageSnapshot): UsageSnapshot {
   const merged: UsageSnapshot = {};
   for (const window of USAGE_WINDOWS) {
     const old = stored[window];
     const next = incoming[window];
-    const winner = next !== undefined && (old === undefined || next.observedAt > old.observedAt) ? next : old;
+    const repeats =
+      old !== undefined && next !== undefined && next.usedPercentage === old.usedPercentage && next.resetsAt === old.resetsAt;
+    const winner = next !== undefined && !repeats && (old === undefined || next.observedAt > old.observedAt) ? next : old;
     if (winner !== undefined) merged[window] = winner;
   }
   return merged;
