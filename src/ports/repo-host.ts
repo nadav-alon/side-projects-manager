@@ -6,6 +6,7 @@ import type { Checkout } from "./checkout.ts";
 import { isIssueNumber, type IssueNumber } from "./issue-number.ts";
 import type { Ticket } from "./issue-tracker.ts";
 import { milliseconds, type Milliseconds } from "./milliseconds.ts";
+import type { Announcement } from "./announcement.ts";
 import type { Nits } from "./nits.ts";
 import { pullRequestLabel, type PullRequestLabel } from "./pull-request-label.ts";
 import type { PullRequestUrl } from "./pull-request-url.ts";
@@ -723,6 +724,10 @@ export interface RepoHost {
    * `nits`, when the run left any, renders under {@link NIT_SECTION_HEADING}
    * so the review run `reviewPromptFor` sends against this pull request finds
    * them there. Absent, the body carries no such section.
+   *
+   * On an announceable ticket the body records the run's verdict under
+   * `ANNOUNCEMENT_MARKER`: `announcement`, or "none" when the run gave
+   * none, so the announcement sweep can tell a ticket a run already judged.
    */
   openDraftPullRequest(
     directory: Checkout,
@@ -730,6 +735,7 @@ export interface RepoHost {
     ticket: Ticket,
     gist?: TicketGist,
     nits?: Nits,
+    announcement?: Announcement,
   ): Promise<DraftPullRequestOpening>;
   /**
    * Deletes `branch` from the checkout at `directory`, whatever it points at.
