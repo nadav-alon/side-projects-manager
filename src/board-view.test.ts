@@ -34,6 +34,17 @@ describe("columnOf", () => {
     assert.equal(columnOf(issue({ labels: ["needs-info"] })), "triage");
   });
 
+  it("puts an open parked ticket in Parked, ahead of any triage or ready label", () => {
+    assert.equal(columnOf(issue({ labels: ["parked"] })), "parked");
+    assert.equal(columnOf(issue({ labels: ["parked", "needs-triage"] })), "parked");
+    assert.equal(columnOf(issue({ labels: ["ready-for-agent", "parked"] })), "parked");
+  });
+
+  it("keeps a parked ticket with a pull request in In PR, a closed one in Done", () => {
+    assert.equal(columnOf(issue({ labels: ["parked"], pullRequest: PULL_REQUEST })), "in-pr");
+    assert.equal(columnOf(issue({ state: "closed", labels: ["parked"] })), "done");
+  });
+
   it("puts an open needs-grilling ticket in Triage", () => {
     assert.equal(columnOf(issue({ labels: ["needs-grilling"] })), "triage");
   });
@@ -84,7 +95,6 @@ describe("columnOf", () => {
     assert.equal(columnOf(issue({ labels: ["ready-for-agent"], supertask: true })), undefined);
     assert.equal(columnOf(issue({ labels: ["ready-for-agent"], kind: "review" })), undefined);
     assert.equal(columnOf(issue({ state: "closed", kind: "rebase" })), undefined);
-    assert.equal(columnOf(issue({ labels: ["parked"] })), undefined);
   });
 
   it("puts an open ticket with no triage label in Triage, badged; a supertask stays out", () => {

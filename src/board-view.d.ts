@@ -5,7 +5,7 @@ import type { BoardIssue, BoardParent, BoardPullRequest, BoardSnapshot } from ".
 
 export const COLUMNS: readonly { id: ColumnId; title: string }[];
 
-export type ColumnId = "triage" | "ready-agent" | "ready-human" | "in-pr" | "done";
+export type ColumnId = "parked" | "triage" | "ready-agent" | "ready-human" | "in-pr" | "done";
 
 export function columnOf(issue: BoardIssue): ColumnId | undefined;
 

@@ -34,6 +34,9 @@ export function columnOf(issue) {
   if (issue.pullRequest !== undefined) {
     return "in-pr";
   }
+  if (hasLabel(issue, "parked")) {
+    return "parked";
+  }
   if (TRIAGE_LABELS.some((name) => hasLabel(issue, name))) {
     return "triage";
   }
