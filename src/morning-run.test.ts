@@ -5985,6 +5985,49 @@ describe("morningLoop", () => {
           assert.deepEqual(ports.store.pendingMerges(), []);
           assert.equal(readyForHumanLabels(ports).length, 1);
         });
+
+      describe("with a pending merge beside it", () => {
+        function redWithMergePending(ports: FakePorts): void {
+          redUnderImplementation(ports);
+          ports.repoHost.labelled.push({ pullRequest: PULL_REQUEST, label: APPLY_REVIEW_RETRIED });
+          const implementation = ports.tracker.addIneligibleTicket(PILOT, {
+            number: issueNumber(8),
+            title: "Another",
+          });
+          ports.store.markMergePending(implementation, PULL_REQUEST, FROZEN_NOW);
+        }
+
+        it("reports, under the merges settled, the merge the ready sweep left for the developer", async () => {
+          const ports = fakePorts();
+          redWithMergePending(ports);
+
+          await morningLoop(ports);
+
+          assert.match(
+            ports.tracker.summaries[0]?.body ?? "",
+            new RegExp(`## Merges settled\\n- ${PULL_REQUEST}: .*checks failing`),
+          );
+        });
+
+        it("reports the ready-for-review section ahead of the merges settled", async () => {
+          const ports = fakePorts();
+          queuedPendingReady(ports);
+          const merging = pullRequestUrl("https://github.com/nadav-alon/pilot/pull/12");
+          const implementation = ports.tracker.addIneligibleTicket(PILOT, {
+            number: issueNumber(8),
+            title: "Another",
+          });
+          ports.store.markMergePending(implementation, merging, FROZEN_NOW);
+          ports.repoHost.setPullRequestDraft(merging, true);
+
+          await morningLoop(ports);
+
+          const body = ports.tracker.summaries[0]?.body ?? "";
+          assert.match(body, /## Ready for review settled/);
+          assert.match(body, /## Merges settled/);
+          assert.ok(body.indexOf("## Ready for review settled") < body.indexOf("## Merges settled"));
+        });
+      });
       });
 
       it("is left for the developer naming the head once its checks never started in a day", async () => {
