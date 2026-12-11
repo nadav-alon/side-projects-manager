@@ -3127,7 +3127,7 @@ export const RUN_ANSWER_SCHEMA = {
     announcement: {
       type: "string",
       description:
-        "One or two lines saying what changed for the project's user and why it matters. Asked of an enhancement ticket with no parent, where it may be omitted when a user would not notice the change, and required of a spec review, where it is the whole supertask's value.",
+        "One or two lines saying what changed for the project's user and why it matters. Asked of an enhancement ticket with no parent, where it may be omitted when a user would not notice the change, and of a spec review, where it is the whole supertask's value and a missing one is reported on the spec review ticket.",
     },
     nits: {
       type: "string",

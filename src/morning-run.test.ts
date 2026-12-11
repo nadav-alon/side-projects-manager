@@ -5020,14 +5020,80 @@ describe("morningLoop", () => {
         assert.deepEqual(ports.tracker.comments, []);
       });
 
-      it("posts nothing when the run gave no announcement", async () => {
+      it("leaves the announcement on the spec review ticket when the run gave none", async () => {
         const ports = fakePorts();
-        await queuedSpecReviewWithSupertask(ports);
+        const { specReview } = await queuedSpecReviewWithSupertask(ports);
         announced(ports);
 
         await morningLoop(ports);
 
-        assert.deepEqual(ports.tracker.comments, []);
+        assert.deepEqual(
+          ports.tracker.comments.map(({ ticket, comment }) => [ticket.number, comment]),
+          [[specReview.number, "The supertask's announcement was not posted: the review gave no valid announcement."]],
+        );
+      });
+
+      it("leaves the announcement on the spec review ticket when it has no linked supertask", async () => {
+        const ports = fakePorts();
+        const specReview = queuedSpecReview(ports);
+        announced(ports, "Landed work now shows on the board.");
+
+        await morningLoop(ports);
+
+        assert.deepEqual(
+          ports.tracker.comments.map(({ ticket, comment }) => [ticket.number, comment]),
+          [[
+            specReview.number,
+            `The supertask's announcement was not posted: its supertask was not found among the open issues.\n\n${ANNOUNCEMENT_MARKER}\nLanded work now shows on the board.`,
+          ]],
+        );
+      });
+
+      for (const failing of ["listOpenIssues", "hasAnnouncementComment", "comment"] as const) {
+        it(`survives the tracker's ${failing} failing, leaving the announcement on the spec review ticket`, async (t) => {
+          const ports = fakePorts();
+          const { specReview } = await queuedSpecReviewWithSupertask(ports);
+          announced(ports, "Landed work now shows on the board.");
+          const tracker = ports.tracker;
+          const original = tracker[failing].bind(tracker) as (...args: unknown[]) => Promise<unknown>;
+          t.mock.method(tracker, failing, (async (...args: unknown[]) => {
+            // Only the announcement's own use fails: after the hand-back, and not the fallback comment.
+            const text = failing === "comment" ? (args[1] as string) : "";
+            const announcing =
+              failing === "comment" ? text.startsWith(ANNOUNCEMENT_MARKER) : tracker.handbacks.length > 0;
+            if (announcing) {
+              throw new Error("tracker unavailable");
+            }
+            return original(...args);
+          }) as never);
+
+          const report = await morningLoop(ports);
+
+          assert.equal(report.iterations[0]?.kind, "spec-reviewed");
+          assert.match(
+            tracker.comments.at(-1)?.comment ?? "",
+            /announcement was not posted: the tracker failed: tracker unavailable/,
+          );
+          assert.equal(tracker.comments.at(-1)?.ticket.number, specReview.number);
+        });
+      }
+
+      it("ignores an announcement on a design or ux review's run", async () => {
+        const ports = fakePorts();
+        queuedUxReview(ports);
+        ports.sandbox.uxReviewResult = () => ({
+          kind: "finished",
+          output: "fine",
+          tokensUsed: tokenCount(1_000),
+          announcement: announcement("Not asked for."),
+        });
+
+        await morningLoop(ports);
+
+        assert.deepEqual(
+          ports.tracker.comments.filter(({ comment }) => comment.includes(ANNOUNCEMENT_MARKER)),
+          [],
+        );
       });
     });
 
@@ -5267,6 +5333,7 @@ describe("morningLoop", () => {
           kind: "finished",
           output: "no drift found",
           tokensUsed: tokenCount(1_000),
+          announcement: announcement("Every sub-issue now lands together."),
           discoveries: [
             {
               kind: "clarification",
@@ -5278,8 +5345,8 @@ describe("morningLoop", () => {
 
         const report = await morningLoop(ports);
 
-        assert.equal(ports.tracker.comments.length, 1);
-        assert.equal(ports.tracker.comments[0]?.ticket.number, supertask.number);
+        assert.equal(ports.tracker.comments.filter(({ comment }) => !comment.startsWith(ANNOUNCEMENT_MARKER)).length, 1);
+        assert.equal(ports.tracker.comments.find(({ comment }) => !comment.startsWith(ANNOUNCEMENT_MARKER))?.ticket.number, supertask.number);
         const [iteration] = report.iterations;
         assert.equal(iteration?.kind, "spec-reviewed");
         assert.equal(

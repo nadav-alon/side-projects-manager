@@ -3613,6 +3613,30 @@ describe("containerSandbox.specReview", () => {
     assert.equal(variant(outcome, "finished")?.announcement, "The board now shows what landed.");
   });
 
+  it("drops an announcement a ux or design review gave, which are not asked for one", async () => {
+    const directory = await project();
+    const sandbox = testSandbox(async () => ({
+      output: "done",
+      tokensUsed: tokenCount(1),
+      announcement: announcement("The board now shows what landed."),
+    }));
+
+    const ux = await sandbox.uxReview({ image: TEST_IMAGE,
+      ticket: UX_REVIEW_TICKET,
+      checkout: directory,
+      spendCeiling: CEILING,
+    });
+    const design = await sandbox.designReview({
+      image: TEST_IMAGE,
+      ticket: DESIGN_REVIEW_TICKET,
+      checkout: directory,
+      spendCeiling: CEILING,
+    });
+
+    assert.equal(variant(ux, "finished")?.announcement, undefined);
+    assert.equal(variant(design, "finished")?.announcement, undefined);
+  });
+
   it("says the run is unattended, so it reports without asking", async () => {
     const directory = await project();
     let asked = "";

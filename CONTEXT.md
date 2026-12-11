@@ -493,6 +493,10 @@ parent is asked for one, and leaves it out when a user of the project would not 
 fixed marker line `📣 Announcement`, when it opens the pull request; the pull request body records
 the run's verdict under the same marker — the text, or "none". A ticket that is asked for one is
 **announceable** (`Ticket.announceable`, `isAnnounceable`): an `enhancement` ticket with no parent.
+A spec review is asked for a required one too, covering the whole supertask: the loop posts it on
+the supertask, once, under the same marker, after handing the spec review back. One that cannot
+reach the supertask (none given, the supertask not found, the tracker failing) is left as a comment
+on the spec review ticket, with the reason, for the developer to post by hand.
 _Avoid_: release note, changelog entry
 
 **Ready discovery**:
