@@ -191,6 +191,15 @@ describe("boardServer", () => {
     assert.equal(status, 403);
   });
 
+  it("serves a page whose header polls /api/usage every 60 s, skipping while hidden, and ticks the countdown between reads", () => {
+    assert.match(BOARD_PAGE, /<span id="usage"/);
+    assert.match(BOARD_PAGE, /async function fetchUsage\(\) \{\s*if \(document\.hidden\) return;[\s\S]*?fetch\("\/api\/usage"/);
+    assert.match(BOARD_PAGE, /const USAGE_MS = 60000;/);
+    assert.match(BOARD_PAGE, /setInterval\(fetchUsage, USAGE_MS\);/);
+    assert.match(BOARD_PAGE, /setInterval\(renderUsage, TICK_MS\);/);
+    assert.match(BOARD_PAGE, /--usage-warn:[\s\S]*?prefers-color-scheme: dark[\s\S]*?--usage-warn:/);
+  });
+
   it("gives the page a new version when its logic changes", () => {
     assert.notEqual(pageVersion("export const a = 1;"), pageVersion("export const a = 2;"));
     assert.equal(pageVersion("same"), pageVersion("same"));
