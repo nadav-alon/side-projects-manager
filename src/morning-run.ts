@@ -1,6 +1,7 @@
 import type {
   ApplyReviewAnswers,
   ApplyReviewGaveUp,
+  Announcement,
   ApplyReviewTicket,
   Branch,
   Checkout,
@@ -2492,8 +2493,34 @@ async function endReportedReview(
     return withDiscoveries(designReviewed, routed);
   }
   const handedBack = await handBack(ports, ticket, { kind: "spec-review-finished", ...finished });
+  await announceSupertask(ports, ticket, review.announcement);
   const specReviewed: SpecReviewed = { kind: "spec-reviewed", ...reported, handedBack };
   return withDiscoveries(specReviewed, routed);
+}
+
+/**
+ * Posts `announcement` on the supertask `ticket` reviews, opened by the
+ * announcement marker, unless the supertask already carries one. Best effort,
+ * as the implementation run's own announcement comment is: the review is
+ * already handed back, and a supertask that cannot be found or read is left
+ * unannounced rather than failing the run.
+ */
+async function announceSupertask(
+  ports: MorningLoopPorts,
+  ticket: SpecReviewTicket,
+  announcement: Announcement | undefined,
+): Promise<void> {
+  if (announcement === undefined) {
+    return;
+  }
+  try {
+    const supertask = parentTicketIn(await ports.tracker.listOpenIssues(ticket.repo), ticket);
+    if (supertask !== undefined && !(await ports.tracker.hasAnnouncementComment(supertask))) {
+      await ports.tracker.comment(supertask, announcementComment(announcement));
+    }
+  } catch {
+    // Best effort: the review is already handed back.
+  }
 }
 
 /**

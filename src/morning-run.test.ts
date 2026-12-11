@@ -4982,6 +4982,55 @@ describe("morningLoop", () => {
       assert.equal(tomorrow.outcome, "dry-queue");
     });
 
+    describe("announcing the supertask", () => {
+      const announced = (ports: FakePorts, text?: string): void => {
+        ports.sandbox.specReviewResult = () => ({
+          kind: "finished",
+          output: "no drift found",
+          tokensUsed: tokenCount(1_000),
+          ...(text !== undefined && { announcement: announcement(text) }),
+        });
+      };
+
+      it("posts the announcement on the supertask, not the spec review ticket, opened by the marker", async () => {
+        const ports = fakePorts();
+        const { supertask, specReview } = await queuedSpecReviewWithSupertask(ports);
+        announced(ports, "Landed work now shows on the board.");
+
+        await morningLoop(ports);
+
+        assert.deepEqual(
+          ports.tracker.comments.map(({ ticket, comment }) => [ticket.number, comment]),
+          [[supertask.number, `${ANNOUNCEMENT_MARKER}\nLanded work now shows on the board.`]],
+        );
+        assert.notEqual(ports.tracker.comments[0]?.ticket.number, specReview.number);
+      });
+
+      it("posts nothing when the supertask already carries an announcement comment", async () => {
+        const ports = fakePorts();
+        const { supertask } = await queuedSpecReviewWithSupertask(ports);
+        ports.tracker.seededComments.push({
+          ticket: supertask,
+          comment: `${ANNOUNCEMENT_MARKER}\nAn earlier announcement.`,
+        });
+        announced(ports, "Landed work now shows on the board.");
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.tracker.comments, []);
+      });
+
+      it("posts nothing when the run gave no announcement", async () => {
+        const ports = fakePorts();
+        await queuedSpecReviewWithSupertask(ports);
+        announced(ports);
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.tracker.comments, []);
+      });
+    });
+
     it("hands back a spec review whose agent gave up, rather than leaving it to come round again", async () => {
       const ports = fakePorts();
       const ticket = queuedSpecReview(ports);
