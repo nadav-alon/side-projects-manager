@@ -7,6 +7,10 @@ export const COLUMNS: readonly { id: ColumnId; title: string }[];
 
 export type ColumnId = "parked" | "triage" | "ready-agent" | "ready-human" | "in-pr" | "done";
 
+export function visibleColumns(showParked: boolean): readonly { id: ColumnId; title: string }[];
+
+export function parkedToggleLabel(cards: readonly BoardCard[]): string;
+
 export function columnOf(issue: BoardIssue): ColumnId | undefined;
 
 export interface BoardCard {

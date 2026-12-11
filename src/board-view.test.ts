@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { boardCards, columnOf, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
+import { boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -27,6 +27,24 @@ const PULL_REQUEST: BoardPullRequest = {
   checks: "pending",
   needsRebase: false,
 };
+
+describe("the Parked toggle", () => {
+  const parked = (number: number) =>
+    ({ repo: PILOT, number: issueNumber(number), labels: ["parked"] });
+  const snapshot = {
+    projects: [{ repo: PILOT, issues: [issue(parked(1)), issue(parked(2)), issue({ number: issueNumber(3), labels: ["needs-triage"] })] }],
+  } as unknown as BoardSnapshot;
+
+  it("hides the Parked column until the toggle is on, then puts it left of Triage", () => {
+    assert.deepEqual(visibleColumns(false).map((column) => column.id), ["triage", "ready-agent", "ready-human", "in-pr", "done"]);
+    assert.deepEqual(visibleColumns(true).map((column) => column.id), ["parked", "triage", "ready-agent", "ready-human", "in-pr", "done"]);
+  });
+
+  it("labels the toggle with the parked cards counted", () => {
+    assert.equal(parkedToggleLabel(boardCards(snapshot)), "Parked (2)");
+    assert.equal(parkedToggleLabel([]), "Parked (0)");
+  });
+});
 
 describe("columnOf", () => {
   it("puts needs-triage and needs-info in Triage", () => {

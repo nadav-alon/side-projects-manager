@@ -9,6 +9,19 @@ export const COLUMNS = [
   { id: "done", title: "Done" },
 ];
 
+/** The Parked column, left of Triage: shown only while the header toggle is on. */
+const PARKED_COLUMN = { id: "parked", title: "Parked" };
+
+/** The columns on show, left to right: Parked leads them while its toggle is on. */
+export function visibleColumns(showParked) {
+  return showParked ? [PARKED_COLUMN, ...COLUMNS] : COLUMNS;
+}
+
+/** The header toggle's label: the parked cards counted whether the column is shown or not. */
+export function parkedToggleLabel(cards) {
+  return "Parked (" + cards.filter((card) => card.column === PARKED_COLUMN.id).length + ")";
+}
+
 /** The kinds that are cards: a ux, design or spec review serves a project or supertask, no single card. */
 const CARD_KINDS = ["implementation", "ux-review", "design-review", "spec-review"];
 

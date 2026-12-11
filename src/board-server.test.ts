@@ -49,6 +49,13 @@ describe("boardServer", () => {
     assert.equal(page.match(/linkNode\("card"/g)?.length, 2);
   });
 
+  it("keeps the Parked toggle's state in localStorage and restores it on load", async (t) => {
+    const { base } = await serving(t);
+    const page = await (await fetch(`${base}/`)).text();
+    assert.match(page, /localStorage\.getItem\(PARKED_KEY\) === "true"/);
+    assert.match(page, /localStorage\.setItem\(PARKED_KEY, String\(showParked\)\)/);
+  });
+
   it("serves a truncated project from /api/board when its recently closed read was cut off", async (t) => {
     const { base, tracker } = await serving(t);
     tracker.truncateClosedIssues(PILOT);
