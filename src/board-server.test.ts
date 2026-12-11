@@ -3,7 +3,7 @@ import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it, type TestContext } from "node:test";
 
-import { projectColour, supertasksOf } from "./board-view.js";
+import { loadShowParked, projectColour, supertasksOf } from "./board-view.js";
 import { boardServer, BOARD_PAGE, pageVersion } from "./board-server.ts";
 import type { BoardPorts, BoardSnapshot } from "./board.ts";
 import { issueNumber, repoSlug } from "./ports/index.ts";
@@ -353,7 +353,7 @@ describe("boardServer's supertask sidebar", () => {
         current: () => supertask,
         renderSupertasks,
       };`;
-    const mounted = new Function("document", "supertasksOf", "projectColour", body)(document, supertasksOf, projectColour) as {
+    const mounted = new Function("document", "supertasksOf", "projectColour", "loadShowParked", "saveShowParked", "localStorage", body)(document, supertasksOf, projectColour, loadShowParked, () => {}, { getItem: () => null }) as {
       cardNode(card: object): Node;
       setSnapshot(snapshot: object, on: string[]): void;
       disable(repo: string): void;

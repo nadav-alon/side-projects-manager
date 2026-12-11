@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { boardCards, columnOf, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
+import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -28,10 +28,39 @@ const PULL_REQUEST: BoardPullRequest = {
   needsRebase: false,
 };
 
+describe("the Parked toggle", () => {
+  const parked = (number: number) =>
+    ({ repo: PILOT, number: issueNumber(number), labels: ["parked"] });
+  const snapshot = {
+    projects: [{ repo: PILOT, issues: [issue(parked(1)), issue(parked(2)), issue({ number: issueNumber(3), labels: ["needs-triage"] })] }],
+  } as unknown as BoardSnapshot;
+
+  it("hides the Parked column until the toggle is on, then puts it left of Triage", () => {
+    assert.deepEqual(visibleColumns(false).map((column) => column.id), ["triage", "ready-agent", "ready-human", "in-pr", "done"]);
+    assert.deepEqual(visibleColumns(true).map((column) => column.id), ["parked", "triage", "ready-agent", "ready-human", "in-pr", "done"]);
+  });
+
+  it("labels the toggle with the parked cards counted", () => {
+    assert.equal(parkedToggleLabel(boardCards(snapshot)), "Parked (2)");
+    assert.equal(parkedToggleLabel([]), "Parked (0)");
+  });
+});
+
 describe("columnOf", () => {
   it("puts needs-triage and needs-info in Triage", () => {
     assert.equal(columnOf(issue({ labels: ["needs-triage"] })), "triage");
     assert.equal(columnOf(issue({ labels: ["needs-info"] })), "triage");
+  });
+
+  it("puts an open parked ticket in Parked, ahead of any triage or ready label", () => {
+    assert.equal(columnOf(issue({ labels: ["parked"] })), "parked");
+    assert.equal(columnOf(issue({ labels: ["parked", "needs-triage"] })), "parked");
+    assert.equal(columnOf(issue({ labels: ["ready-for-agent", "parked"] })), "parked");
+  });
+
+  it("keeps a parked ticket with a pull request in In PR, a closed one in Done", () => {
+    assert.equal(columnOf(issue({ labels: ["parked"], pullRequest: PULL_REQUEST })), "in-pr");
+    assert.equal(columnOf(issue({ state: "closed", labels: ["parked"] })), "done");
   });
 
   it("puts an open needs-grilling ticket in Triage", () => {
@@ -84,7 +113,6 @@ describe("columnOf", () => {
     assert.equal(columnOf(issue({ labels: ["ready-for-agent"], supertask: true })), undefined);
     assert.equal(columnOf(issue({ labels: ["ready-for-agent"], kind: "review" })), undefined);
     assert.equal(columnOf(issue({ state: "closed", kind: "rebase" })), undefined);
-    assert.equal(columnOf(issue({ labels: ["parked"] })), undefined);
   });
 
   it("puts an open ticket with no triage label in Triage, badged; a supertask stays out", () => {
@@ -415,5 +443,26 @@ describe("projectColour", () => {
     assert.equal(projectColour(PILOT), "hsl(165 65% 45%)");
     assert.equal(projectColour(repoSlug("nadav-alon/a")), "hsl(270 65% 45%)");
     assert.equal(projectColour(repoSlug("nadav-alon/b")), "hsl(105 65% 45%)");
+  });
+});
+
+describe("the Parked toggle's stored state", () => {
+  it("restores what was saved, and is off with nothing saved", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+    };
+    assert.equal(loadShowParked(storage), false);
+    saveShowParked(storage, true);
+    assert.equal(loadShowParked(storage), true);
+    saveShowParked(storage, false);
+    assert.equal(loadShowParked(storage), false);
+  });
+
+  it("is off, and does not throw, where storage throws", () => {
+    const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+    assert.equal(loadShowParked(broken), false);
+    assert.doesNotThrow(() => saveShowParked(broken, true));
   });
 });

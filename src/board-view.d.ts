@@ -5,7 +5,15 @@ import type { BoardIssue, BoardParent, BoardPullRequest, BoardSnapshot } from ".
 
 export const COLUMNS: readonly { id: ColumnId; title: string }[];
 
-export type ColumnId = "triage" | "ready-agent" | "ready-human" | "in-pr" | "done";
+export type ColumnId = "parked" | "triage" | "ready-agent" | "ready-human" | "in-pr" | "done";
+
+export function visibleColumns(showParked: boolean): readonly { id: ColumnId; title: string }[];
+
+export function loadShowParked(storage: Pick<Storage, "getItem">): boolean;
+
+export function saveShowParked(storage: Pick<Storage, "setItem">, showParked: boolean): void;
+
+export function parkedToggleLabel(cards: readonly BoardCard[]): string;
 
 export function columnOf(issue: BoardIssue): ColumnId | undefined;
 

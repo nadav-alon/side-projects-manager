@@ -45,6 +45,7 @@ export const BOARD_PAGE = `<!doctype html>
   #projects { display: flex; flex-wrap: wrap; gap: .75rem; }
   #filters label { display: inline-flex; gap: .25rem; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; padding: .1rem .6rem; }
   #columns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; align-items: start; flex: 1; min-width: 0; }
+  #columns.with-parked { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .column { background: var(--column); border-radius: 6px; padding: .5rem; }
   .column h2 { font-size: 1rem; margin: 0 0 .5rem; }
   .card { display: block; background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--project, var(--line)); border-radius: 6px; padding: .5rem; margin-bottom: .5rem; color: inherit; text-decoration: none; transition: transform .18s ease, box-shadow .18s ease; }
@@ -97,6 +98,7 @@ export const BOARD_PAGE = `<!doctype html>
     <button role="tab" id="tab-queue" aria-selected="true">Queue</button>
     <button role="tab" id="tab-board" aria-selected="false">Board</button>
   </nav>
+  <button id="parked-toggle" aria-pressed="false" hidden></button>
   <button id="refresh"><span class="spin" aria-hidden="true">↻</span> Refresh</button>
   <span id="status"></span>
 </header>
@@ -107,12 +109,15 @@ export const BOARD_PAGE = `<!doctype html>
   <main id="columns" hidden></main>
 </div>
 <script type="module">
-import { COLUMNS, boardCards, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
+import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
 const enabled = new Set();
 let supertask;
+
+const parkedStorage = { getItem: (key) => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) };
+let showParked = loadShowParked(parkedStorage);
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -236,9 +241,14 @@ function draw() {
   renderSupertasks();
   const cards = filterCards(boardCards(snapshot), { repos: enabled, supertask });
   const columns = document.getElementById("columns");
+  const shown = visibleColumns(showParked);
+  columns.classList.toggle("with-parked", showParked);
+  const toggle = document.getElementById("parked-toggle");
+  toggle.textContent = parkedToggleLabel(cards);
+  toggle.setAttribute("aria-pressed", String(showParked));
   columns.replaceChildren(
     ...truncationNotices(snapshot).map((text) => element("p", text, "notice")),
-    ...COLUMNS.map((column) => {
+    ...shown.map((column) => {
       const mine = cards.filter((card) => card.column === column.id);
       const node = element("section", undefined, "column");
       node.append(element("h2", column.title + " (" + mine.length + ")"), ...mine.map(cardNode));
@@ -465,9 +475,16 @@ function selectTab(name) {
   document.getElementById("filters").hidden = name !== "board";
   document.getElementById("supertasks").hidden = name !== "board";
   document.getElementById("columns").hidden = name !== "board";
+  document.getElementById("parked-toggle").hidden = name !== "board";
   rise(name === "board" ? [document.getElementById("filters"), document.getElementById("board")] : [document.getElementById("queue")]);
   if (name === "board") setTimeout(celebrate, 350);
 }
+document.getElementById("parked-toggle").addEventListener("click", () => {
+  showParked = !showParked;
+  saveShowParked(parkedStorage, showParked);
+  if (!snapshot) return;
+  render();
+});
 document.getElementById("tab-queue").addEventListener("click", () => selectTab("queue"));
 document.getElementById("tab-board").addEventListener("click", () => selectTab("board"));
 
