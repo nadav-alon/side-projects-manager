@@ -101,6 +101,7 @@ describe("boardServer", () => {
       className?: string;
       children: FakeNode[];
       properties: Record<string, string>;
+      dataset: Record<string, string>;
       style: { setProperty(name: string, value: string): void };
       append(...n: FakeNode[]): void;
     };
@@ -110,6 +111,7 @@ describe("boardServer", () => {
         const node: FakeNode = {
           children: [],
           properties,
+          dataset: {},
           style: { setProperty: (name, value) => void (properties[name] = value) },
           append: (...n) => void node.children.push(...n),
         };
@@ -136,6 +138,15 @@ describe("boardServer", () => {
     assert.deepEqual(labelled(false), []);
     assert.equal(cardNode({ ...card, kind: "implementation" }).properties["--project"], projectColour(repoSlug("o/r")));
     assert.equal(queueTicketNode({ url: card.url, title: "T", repo: "o/r", number: 1, blockers: [] }).properties["--project"], projectColour(repoSlug("o/r")));
+    assert.deepEqual(cardNode({ ...card, kind: "implementation", blocked: true, blockers: ["#2"], blockerKeys: ["o/r#2", "o/s#3"] }).dataset, {
+      ticket: "o/r#1",
+      blockers: "o/r#2 o/s#3",
+    });
+    assert.deepEqual(cardNode({ ...card, kind: "implementation" }).dataset, { ticket: "o/r#1" });
+    assert.deepEqual(queueTicketNode({ url: card.url, title: "T", repo: "o/r", number: 1, blockers: ["o/r#2"] }).dataset, {
+      ticket: "o/r#1",
+      blockers: "o/r#2",
+    });
   });
 
   it("moves nothing for a reader who asks for reduced motion", () => {
@@ -328,6 +339,7 @@ describe("boardServer's supertask sidebar", () => {
     textContent?: string;
     className?: string;
     style: { width?: string; setProperty(name?: string, value?: string): void };
+    dataset: Record<string, string>;
     children: Node[];
     listeners: Record<string, (event: object) => void>;
     append(...n: Node[]): void;
@@ -344,6 +356,7 @@ describe("boardServer's supertask sidebar", () => {
       const node: Node = {
         tag,
         style: { setProperty() {} },
+        dataset: {},
         children: [],
         listeners: {},
         append: (...n) => void node.children.push(...n),
