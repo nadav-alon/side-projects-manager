@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { announcement, announcementComment, announcementIn, isAnnouncement } from "./announcement.ts";
+import { announcement, announcementComment, announcementIn, isAnnouncement, latestAnnouncementIn } from "./announcement.ts";
 
 describe("isAnnouncement", () => {
   it("accepts one line, or two", () => {
@@ -34,5 +34,18 @@ describe("announcementIn", () => {
     assert.equal(announcementIn("Thanks, looks good.\n📣 Announcement\nText"), undefined);
     assert.equal(announcementIn("📣 Announcement"), undefined);
     assert.equal(announcementIn("📣 Announcement\n  \n"), undefined);
+  });
+});
+
+describe("latestAnnouncementIn", () => {
+  it("is the last announcement among the comments, skipping any that carry none", () => {
+    const comments = ["hello", announcementComment(announcement("First")), "thanks", announcementComment(announcement("Second")), "bye"];
+
+    assert.equal(latestAnnouncementIn(comments), "Second");
+  });
+
+  it("is undefined where no comment carries one", () => {
+    assert.equal(latestAnnouncementIn(["hello", "📣 Announcement"]), undefined);
+    assert.equal(latestAnnouncementIn([]), undefined);
   });
 });

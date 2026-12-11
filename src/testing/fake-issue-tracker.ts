@@ -31,7 +31,7 @@ import type {
 import {
   ANNOUNCEMENT_MARKER,
   BUMP_TICKET_LABELS,
-  announcementIn,
+  latestAnnouncementIn,
   READY_FOR_AGENT_LABEL,
   READY_FOR_HUMAN_LABEL,
   SPEC_REVIEW_LABEL,
@@ -600,7 +600,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     const announcements = (this.#issues.get(repo) ?? [])
       .flatMap((entry) => {
         const closedAt = entry.closedAt ?? new Date(0);
-        const text = (entry.comments ?? []).map(announcementIn).filter((found) => found !== undefined).at(-1);
+        const text = latestAnnouncementIn(entry.comments ?? []);
         return entry.closed === true && entry.notPlanned !== true && closedAt >= since && text !== undefined
           ? [{ ticket: this.#ticketOf(entry), announcement: text, closedAt }]
           : [];

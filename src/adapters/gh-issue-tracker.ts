@@ -66,7 +66,7 @@ import {
   applyReviewBody,
   openBlockerNumbersIn,
   sameRepo,
-  announcementIn,
+  latestAnnouncementIn,
   sizeLabelOf,
   specReviewTitle,
   grantConsentAt,
@@ -176,70 +176,40 @@ export function ghIssueTracker(
     },
 
     async listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<RecentlyClosedIssues> {
-      const { stdout } = await execFileAsync("gh", [
-        "issue",
-        "list",
-        "--repo",
-        repo,
-        "--state",
-        "closed",
-        "--search",
-        `closed:>=${since.toISOString()} sort:closed-desc`,
-        "--limit",
-        // One past what is read, so exactly that many is told apart from more.
-        String(CLOSED_ISSUE_READ_LIMIT + 1),
-        "--json",
-        "number,title,body,blockedBy,parent,labels,closedAt",
-      ]);
-      const where = `gh issue list --repo ${repo}`;
-      const listed = parseIssueList(parseJson(stdout, where), where, ({ closedAt }, at) =>
-        parseClosedAt(closedAt, at),
+      const { listed, truncated } = await readClosedIssues(repo, `closed:>=${since.toISOString()} sort:closed-desc`, "", (fields, at) =>
+        parseClosedAt(fields.closedAt, at),
       );
-      const issues = listed
-        .slice(0, CLOSED_ISSUE_READ_LIMIT)
-        .map(({ issue: { body, blockedBy: _blockedBy, parent, labels, ...issue }, extra: closedAt }) => ({
-          ticket: { repo, ...issue, ...labelDerivedTicketFields(body, labels) },
-          labels,
-          closedAt,
-          ...(parent !== null && isInRepo(parent.url, repo) && { parent: parent.number }),
-        }));
-      return { issues, truncated: listed.length > CLOSED_ISSUE_READ_LIMIT };
+      const issues = listed.map(({ issue: { body, blockedBy: _blockedBy, parent, labels, ...issue }, extra: closedAt }) => ({
+        ticket: { repo, ...issue, ...labelDerivedTicketFields(body, labels) },
+        labels,
+        closedAt,
+        ...(parent !== null && isInRepo(parent.url, repo) && { parent: parent.number }),
+      }));
+      return { issues, truncated };
     },
 
     async listLandedAnnouncements(repo: RepoSlug, since: Date): Promise<LandedAnnouncements> {
-      const { stdout } = await execFileAsync("gh", [
-        "issue",
-        "list",
-        "--repo",
+      const { listed, truncated } = await readClosedIssues(
         repo,
-        "--state",
-        "closed",
-        "--search",
         `closed:>=${since.toISOString()} reason:completed sort:closed-desc`,
-        "--limit",
-        String(CLOSED_ISSUE_READ_LIMIT + 1),
-        "--json",
-        "number,title,body,blockedBy,parent,labels,closedAt,stateReason,comments",
-      ]);
-      const where = `gh issue list --repo ${repo}`;
-      const listed = parseIssueList(parseJson(stdout, where), where, (fields, at) => ({
-        closedAt: parseClosedAt(fields.closedAt, at),
-        completed: fields.stateReason === "COMPLETED",
-        comments: parseCommentBodies(fields.comments, at),
-      }));
-      const announcements = listed
-        .slice(0, CLOSED_ISSUE_READ_LIMIT)
-        .flatMap(({ issue: { body, blockedBy: _blockedBy, parent: _parent, labels, ...issue }, extra }) => {
-          const text = extra.comments.map(announcementIn).filter((found) => found !== undefined).at(-1);
-          return extra.completed && text !== undefined
-            ? [{
-                ticket: { repo, ...issue, ...labelDerivedTicketFields(body, labels) },
-                announcement: text,
-                closedAt: extra.closedAt,
-              }]
-            : [];
-        });
-      return { announcements, truncated: listed.length > CLOSED_ISSUE_READ_LIMIT };
+        ",stateReason,comments",
+        (fields, at) => ({
+          closedAt: parseClosedAt(fields.closedAt, at),
+          completed: fields.stateReason === "COMPLETED",
+          comments: parseCommentBodies(fields.comments, at),
+        }),
+      );
+      const announcements = listed.flatMap(({ issue: { body, blockedBy: _blockedBy, parent: _parent, labels, ...issue }, extra }) => {
+        const text = latestAnnouncementIn(extra.comments);
+        return extra.completed && text !== undefined
+          ? [{
+              ticket: { repo, ...issue, ...labelDerivedTicketFields(body, labels) },
+              announcement: text,
+              closedAt: extra.closedAt,
+            }]
+          : [];
+      });
+      return { announcements, truncated };
     },
 
     async closeReviewTicket(
@@ -1729,6 +1699,37 @@ function parseIssueList<Extra>(
       extra: extraOf(fields, at),
     };
   });
+}
+
+/**
+ * One read of `repo`'s closed issues matching `search`, newest first, for the listings that read
+ * them: `gh issue list` with the common fields and `moreFields` (a comma-led list), each parsed
+ * by `extraOf`. Keeps at most {@link CLOSED_ISSUE_READ_LIMIT}; `truncated` says whether more matched.
+ */
+async function readClosedIssues<Extra>(
+  repo: RepoSlug,
+  search: string,
+  moreFields: string,
+  extraOf: (fields: Record<string, unknown>, at: string) => Extra,
+): Promise<{ listed: { issue: RawIssue; extra: Extra }[]; truncated: boolean }> {
+  const { stdout } = await execFileAsync("gh", [
+    "issue",
+    "list",
+    "--repo",
+    repo,
+    "--state",
+    "closed",
+    "--search",
+    search,
+    "--limit",
+    // One past what is read, so exactly that many is told apart from more.
+    String(CLOSED_ISSUE_READ_LIMIT + 1),
+    "--json",
+    `number,title,body,blockedBy,parent,labels,closedAt${moreFields}`,
+  ]);
+  const where = `gh issue list --repo ${repo}`;
+  const listed = parseIssueList(parseJson(stdout, where), where, extraOf);
+  return { listed: listed.slice(0, CLOSED_ISSUE_READ_LIMIT), truncated: listed.length > CLOSED_ISSUE_READ_LIMIT };
 }
 
 function parseClosedAt(value: unknown, at: string): Date {
