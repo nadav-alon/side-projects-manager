@@ -3,7 +3,7 @@ import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it, type TestContext } from "node:test";
 
-import { projectColour, supertasksOf } from "./board-view.js";
+import { loadShowParked, projectColour, supertasksOf } from "./board-view.js";
 import { boardServer, BOARD_PAGE, pageVersion } from "./board-server.ts";
 import type { BoardPorts, BoardSnapshot } from "./board.ts";
 import { issueNumber, repoSlug } from "./ports/index.ts";
@@ -47,13 +47,6 @@ describe("boardServer", () => {
     const guarded = page.match(/if \(ticket\.url\.startsWith\("https:\/\/"\)\) node\.href = ticket\.url;/g);
     assert.equal(guarded?.length, 1);
     assert.equal(page.match(/linkNode\("card"/g)?.length, 2);
-  });
-
-  it("keeps the Parked toggle's state in localStorage and restores it on load", async (t) => {
-    const { base } = await serving(t);
-    const page = await (await fetch(`${base}/`)).text();
-    assert.match(page, /localStorage\.getItem\(PARKED_KEY\) === "true"/);
-    assert.match(page, /localStorage\.setItem\(PARKED_KEY, String\(showParked\)\)/);
   });
 
   it("serves a truncated project from /api/board when its recently closed read was cut off", async (t) => {
@@ -360,7 +353,7 @@ describe("boardServer's supertask sidebar", () => {
         current: () => supertask,
         renderSupertasks,
       };`;
-    const mounted = new Function("document", "supertasksOf", "projectColour", body)(document, supertasksOf, projectColour) as {
+    const mounted = new Function("document", "supertasksOf", "projectColour", "loadShowParked", "saveShowParked", "localStorage", body)(document, supertasksOf, projectColour, loadShowParked, () => {}, { getItem: () => null }) as {
       cardNode(card: object): Node;
       setSnapshot(snapshot: object, on: string[]): void;
       disable(repo: string): void;

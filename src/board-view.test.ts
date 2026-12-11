@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
+import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -443,5 +443,26 @@ describe("projectColour", () => {
     assert.equal(projectColour(PILOT), "hsl(165 65% 45%)");
     assert.equal(projectColour(repoSlug("nadav-alon/a")), "hsl(270 65% 45%)");
     assert.equal(projectColour(repoSlug("nadav-alon/b")), "hsl(105 65% 45%)");
+  });
+});
+
+describe("the Parked toggle's stored state", () => {
+  it("restores what was saved, and is off with nothing saved", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+    };
+    assert.equal(loadShowParked(storage), false);
+    saveShowParked(storage, true);
+    assert.equal(loadShowParked(storage), true);
+    saveShowParked(storage, false);
+    assert.equal(loadShowParked(storage), false);
+  });
+
+  it("is off, and does not throw, where storage throws", () => {
+    const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+    assert.equal(loadShowParked(broken), false);
+    assert.doesNotThrow(() => saveShowParked(broken, true));
   });
 });

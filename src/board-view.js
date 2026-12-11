@@ -1,6 +1,6 @@
 // The Board tab's logic, plain JS the page loads as a module and the tests import.
 
-/** The Board's columns, left to right. */
+/** The always-shown columns, left to right; `visibleColumns` adds Parked ahead of them while its toggle is on. */
 export const COLUMNS = [
   { id: "triage", title: "Triage" },
   { id: "ready-agent", title: "Ready · agent" },
@@ -8,6 +8,8 @@ export const COLUMNS = [
   { id: "in-pr", title: "In PR" },
   { id: "done", title: "Done" },
 ];
+
+const PARKED_KEY = "board.showParked";
 
 /** The Parked column, left of Triage: shown only while the header toggle is on. */
 const PARKED_COLUMN = { id: "parked", title: "Parked" };
@@ -20,6 +22,16 @@ export function visibleColumns(showParked) {
 /** The header toggle's label: the parked cards counted whether the column is shown or not. */
 export function parkedToggleLabel(cards) {
   return "Parked (" + cards.filter((card) => card.column === PARKED_COLUMN.id).length + ")";
+}
+
+/** Whether the Parked column is on, read from `storage`; off where nothing is saved or storage throws. */
+export function loadShowParked(storage) {
+  try { return storage.getItem(PARKED_KEY) === "true"; } catch { return false; }
+}
+
+/** Remembers whether the Parked column is on in `storage`; a storage that throws is ignored. */
+export function saveShowParked(storage, showParked) {
+  try { storage.setItem(PARKED_KEY, String(showParked)); } catch {}
 }
 
 /** The kinds that are cards: a ux, design or spec review serves a project or supertask, no single card. */
@@ -48,7 +60,7 @@ export function columnOf(issue) {
     return "in-pr";
   }
   if (hasLabel(issue, "parked")) {
-    return "parked";
+    return PARKED_COLUMN.id;
   }
   if (TRIAGE_LABELS.some((name) => hasLabel(issue, name))) {
     return "triage";

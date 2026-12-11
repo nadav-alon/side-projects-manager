@@ -109,16 +109,15 @@ export const BOARD_PAGE = `<!doctype html>
   <main id="columns" hidden></main>
 </div>
 <script type="module">
-import { visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
+import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
 const enabled = new Set();
 let supertask;
 
-const PARKED_KEY = "board.showParked";
-let showParked = false;
-try { showParked = localStorage.getItem(PARKED_KEY) === "true"; } catch {}
+const parkedStorage = { getItem: (key) => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) };
+let showParked = loadShowParked(parkedStorage);
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -482,7 +481,8 @@ function selectTab(name) {
 }
 document.getElementById("parked-toggle").addEventListener("click", () => {
   showParked = !showParked;
-  try { localStorage.setItem(PARKED_KEY, String(showParked)); } catch {}
+  saveShowParked(parkedStorage, showParked);
+  if (!snapshot) return;
   render();
 });
 document.getElementById("tab-queue").addEventListener("click", () => selectTab("queue"));

@@ -9,6 +9,10 @@ export type ColumnId = "parked" | "triage" | "ready-agent" | "ready-human" | "in
 
 export function visibleColumns(showParked: boolean): readonly { id: ColumnId; title: string }[];
 
+export function loadShowParked(storage: Pick<Storage, "getItem">): boolean;
+
+export function saveShowParked(storage: Pick<Storage, "setItem">, showParked: boolean): void;
+
 export function parkedToggleLabel(cards: readonly BoardCard[]): string;
 
 export function columnOf(issue: BoardIssue): ColumnId | undefined;
