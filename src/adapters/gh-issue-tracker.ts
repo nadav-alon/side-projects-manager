@@ -421,7 +421,7 @@ export function ghIssueTracker(
         "--limit",
         String(UI_REVIEW_TICKET_READ_LIMIT),
         "--json",
-        "number,title,body,labels,state,closedAt",
+        "number,title,body,labels,state,createdAt,closedAt",
       ]);
       return uiReviewTicketsIn(stdout, repo, kind);
     },
@@ -1506,7 +1506,11 @@ function uiReviewTicketsIn(stdout: string, repo: RepoSlug, kind: UiReviewKind): 
     if (typeof issue !== "object" || issue === null) {
       throw new Error(`${at}: expected an object.`);
     }
-    const { number, title, body, labels, state, closedAt } = issue as Record<string, unknown>;
+    const { number, title, body, labels, state, createdAt, closedAt } = issue as Record<string, unknown>;
+    const created = new Date(expectField(createdAt, "string", "createdAt", at));
+    if (Number.isNaN(created.getTime())) {
+      throw new Error(`${at}: "createdAt" was not a date: ${JSON.stringify(createdAt)}`);
+    }
     const ticket: Ticket = {
       repo,
       number: expectIssueNumber(number, "number", at),
@@ -1518,13 +1522,13 @@ function uiReviewTicketsIn(stdout: string, repo: RepoSlug, kind: UiReviewKind): 
     };
     switch (expectField(state, "string", "state", at)) {
       case "OPEN":
-        return { ticket };
+        return { ticket, createdAt: created };
       case "CLOSED": {
         const closed = new Date(expectField(closedAt, "string", "closedAt", at));
         if (Number.isNaN(closed.getTime())) {
           throw new Error(`${at}: "closedAt" was not a date: ${JSON.stringify(closedAt)}`);
         }
-        return { ticket, closedAt: closed };
+        return { ticket, createdAt: created, closedAt: closed };
       }
       default:
         throw new Error(`${at}: "state" was neither "OPEN" nor "CLOSED": ${JSON.stringify(state)}`);

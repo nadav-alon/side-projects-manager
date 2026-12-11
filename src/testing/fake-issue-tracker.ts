@@ -186,6 +186,8 @@ interface Stored {
   notPlanned?: boolean;
   /** The plain comments posted on the issue, in order. */
   comments?: string[];
+  /** When the issue was filed: the epoch, long ago, unless a test said otherwise. */
+  createdAt: Date;
 }
 
 /**
@@ -414,6 +416,14 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     }
   }
 
+  /** Sets the instant `ticket` was filed, which the fake otherwise puts at the epoch. */
+  createdOutOfBand(ticket: Ticket, at: Date): void {
+    const entry = this.#find(ticket);
+    if (entry !== undefined) {
+      entry.createdAt = at;
+    }
+  }
+
   /**
    * Whether `ticket` currently carries `label`, closed or not — the way a
    * label query against the real tracker would find it, even once
@@ -455,7 +465,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   #add(repo: RepoSlug, ticket: TicketInput, label: string): Ticket {
     const stored: StoredIssue = { repo, ...ticket };
     const issues = this.#issues.get(repo) ?? [];
-    issues.push({ issue: stored, labels: new Set([label]) });
+    issues.push({ issue: stored, labels: new Set([label]), createdAt: new Date(0) });
     this.#issues.set(repo, issues);
     return stored;
   }
@@ -708,6 +718,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       .filter((entry) => entry.labels.has(kind))
       .map((entry) => ({
         ticket: this.#ticketOf(entry),
+        createdAt: entry.createdAt,
         ...(entry.closed === true && entry.closedAt !== undefined && { closedAt: entry.closedAt }),
       }));
   }

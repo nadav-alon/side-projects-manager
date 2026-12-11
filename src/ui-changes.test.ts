@@ -9,6 +9,8 @@ import type { UiReviewKind } from "./ports/index.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
 const FIRST = commitSha("1111111111111111111111111111111111111111");
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = new Date("2026-12-11T12:00:00Z");
 
 /** The gather where no review is open, narrowed to the changes it found. */
 async function changes(
@@ -16,7 +18,7 @@ async function changes(
   repoHost: FakeRepoHost,
   kind: UiReviewKind,
 ): Promise<UiChanges> {
-  const gathered = await gatherUiChanges({ tracker, repoHost }, PILOT, kind);
+  const gathered = await gatherUiChanges({ tracker, repoHost }, PILOT, kind, NOW);
   assert.equal(gathered.outcome, "changes");
   return gathered;
 }
@@ -45,7 +47,7 @@ describe("gatherUiChanges", () => {
       cutOff: false,
     });
 
-    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review"), {
+    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW), {
       outcome: "changes",
       base: FIRST,
       files: [{ path: "package.json", status: "modified", additions: 1, deletions: 1, patch: "@@ pin @@" }],
@@ -112,7 +114,7 @@ describe("gatherUiChanges", () => {
       cutOff: false,
     });
 
-    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review"), {
+    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW), {
       outcome: "changes",
       base: FIRST,
       files: [
@@ -139,7 +141,7 @@ describe("gatherUiChanges", () => {
     repoHost.addDefaultBranchCommit(PILOT, new Date("2026-11-03T00:00:00Z"), atLatest);
     repoHost.setComparison(PILOT, atLatest, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
 
-    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review"), {
+    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW), {
       outcome: "changes",
       base: atLatest,
       files: [{ path: "a.tsx" }],
@@ -167,7 +169,7 @@ describe("gatherUiChanges", () => {
       cutOff: false,
     });
 
-    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "design-review"), {
+    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "design-review", NOW), {
       outcome: "changes",
       base: FIRST,
       files: [{ path: "a.tsx" }, { path: "huge.css" }],
@@ -219,7 +221,70 @@ describe("gatherUiChanges", () => {
     tracker.closeOutOfBand(closed, new Date("2026-11-03T00:00:00Z"));
     repoHost.setFirstCommit(PILOT, FIRST);
 
-    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review"), {
+    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW), {
+      outcome: "open-review",
+      review: { ...open, uxReview: true },
+    });
+  });
+
+  it("reports a kind whose newest ticket was filed 6 days ago as a recent review, comparing nothing", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const closed = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Closed" });
+    const filedAt = new Date(NOW.getTime() - 6 * DAY);
+    tracker.createdOutOfBand(closed, filedAt);
+    tracker.closeOutOfBand(closed, new Date(NOW.getTime() - 5 * DAY));
+    repoHost.setFirstCommit(PILOT, FIRST);
+    let compared = 0;
+    repoHost.compareFilesSince = async () => {
+      compared += 1;
+      return { files: [], cutOff: false };
+    };
+
+    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW), {
+      outcome: "recent-review",
+      review: { ...closed, uxReview: true },
+      filedAt,
+    });
+    assert.equal(compared, 0);
+  });
+
+  it("returns the changes when the newest ticket was filed exactly 7 days ago", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const closed = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Closed" });
+    tracker.createdOutOfBand(closed, new Date(NOW.getTime() - 7 * DAY));
+    tracker.closeOutOfBand(closed, new Date(NOW.getTime() - 6.5 * DAY));
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.addDefaultBranchCommit(PILOT, new Date(NOW.getTime() - 6.5 * DAY), FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [], cutOff: false });
+
+    assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW)).outcome, "changes");
+  });
+
+  it("returns the changes once the newest ticket was filed 8 days ago", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const closed = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Closed" });
+    tracker.createdOutOfBand(closed, new Date(NOW.getTime() - 8 * DAY));
+    tracker.closeOutOfBand(closed, new Date(NOW.getTime() - 7.5 * DAY));
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.addDefaultBranchCommit(PILOT, new Date(NOW.getTime() - 7.5 * DAY), FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [], cutOff: false });
+
+    assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW)).outcome, "changes");
+  });
+
+  it("reports an open review whatever its age", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const open = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Old open" });
+    tracker.createdOutOfBand(open, new Date(NOW.getTime() - 30 * DAY));
+    const fresh = tracker.addUxReviewTicket(PILOT, { number: issueNumber(2), title: "Fresh closed" });
+    tracker.createdOutOfBand(fresh, new Date(NOW.getTime() - DAY));
+    tracker.closeOutOfBand(fresh, NOW);
+
+    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW), {
       outcome: "open-review",
       review: { ...open, uxReview: true },
     });
@@ -231,6 +296,6 @@ describe("gatherUiChanges", () => {
     tracker.addDesignReviewTicket(PILOT, { number: issueNumber(1), title: "Open design" });
     repoHost.setFirstCommit(PILOT, FIRST);
 
-    assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review")).outcome, "changes");
+    assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW)).outcome, "changes");
   });
 });

@@ -11,7 +11,7 @@ import { gatherStandup } from "../standup.ts";
  */
 async function main(): Promise<void> {
   const projects = await documentStore().loadRegistry();
-  const standup = await gatherStandup({ tracker: ghIssueTracker(), repoHost: githubRepoHost() }, projects);
+  const standup = await gatherStandup({ tracker: ghIssueTracker(), repoHost: githubRepoHost() }, projects, new Date());
   console.log(JSON.stringify(standup, null, 2));
 }
 

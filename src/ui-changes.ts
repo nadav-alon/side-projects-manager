@@ -7,6 +7,7 @@ import type {
   Ticket,
   UiReviewKind,
 } from "./ports/index.ts";
+import { milliseconds } from "./ports/index.ts";
 
 /** The verbs a gather calls, narrowed to what it needs. */
 export interface UiChangesPorts {
@@ -56,9 +57,27 @@ export interface OpenReview {
 }
 
 /**
+ * A review of the kind was filed less than {@link REVIEW_INTERVAL_MS} ago, so
+ * the project is not offered another yet: a kind is offered at most once a
+ * week. `review` is the newest ticket of the kind, `filedAt` its creation.
+ */
+export interface RecentReview {
+  outcome: "recent-review";
+  review: Ticket;
+  filedAt: Date;
+}
+
+/** How long after a review of a kind is filed the project is offered no other of it. */
+const REVIEW_INTERVAL_MS = milliseconds(7 * 24 * 60 * 60 * 1000);
+
+/**
  * Gathers the UI changes in `repo` since its last review of `kind`: the
  * default branch's commit at the instant the closed review with the largest
  * `closedAt` closed, or the repo's first commit where none closed.
+ *
+ * An open review wins; then a review of the kind filed less than
+ * {@link REVIEW_INTERVAL_MS} before `now`, open or closed, comes back as `recent-review` with no compare
+ * made.
  *
  * The caller supplies a project that declares `ui: true`; this reads no
  * registry.
@@ -67,11 +86,19 @@ export async function gatherUiChanges(
   ports: UiChangesPorts,
   repo: RepoSlug,
   kind: UiReviewKind,
-): Promise<UiChanges | OpenReview> {
+  now: Date,
+): Promise<UiChanges | OpenReview | RecentReview> {
   const reviews = await ports.tracker.listUiReviewTickets(repo, kind);
   const open = reviews.find(({ closedAt }) => closedAt === undefined);
   if (open !== undefined) {
     return { outcome: "open-review", review: open.ticket };
+  }
+  const newest = reviews.reduce<(typeof reviews)[number] | undefined>(
+    (latest, review) => (latest === undefined || review.createdAt > latest.createdAt ? review : latest),
+    undefined,
+  );
+  if (newest !== undefined && now.getTime() - newest.createdAt.getTime() < REVIEW_INTERVAL_MS) {
+    return { outcome: "recent-review", review: newest.ticket, filedAt: newest.createdAt };
   }
   const lastClosedAt = reviews
     .flatMap(({ closedAt }) => (closedAt === undefined ? [] : [closedAt]))

@@ -1201,11 +1201,15 @@ describe("FakeIssueTracker.listUiReviewTickets", () => {
     const closed = tracker.addUxReviewTicket(PILOT, { number: issueNumber(2), title: "Closed" });
     tracker.addDesignReviewTicket(PILOT, { number: issueNumber(3), title: "Other kind" });
     const at = new Date("2026-11-01T10:00:00Z");
+    const openedAt = new Date("2026-10-01T10:00:00Z");
+    const closedFiledAt = new Date("2026-10-02T10:00:00Z");
+    tracker.createdOutOfBand(open, openedAt);
+    tracker.createdOutOfBand(closed, closedFiledAt);
     tracker.closeOutOfBand(closed, at);
 
     assert.deepEqual(await tracker.listUiReviewTickets(PILOT, "ux-review"), [
-      { ticket: { ...open, uxReview: true } },
-      { ticket: { ...closed, uxReview: true }, closedAt: at },
+      { ticket: { ...open, uxReview: true }, createdAt: openedAt },
+      { ticket: { ...closed, uxReview: true }, createdAt: closedFiledAt, closedAt: at },
     ]);
   });
 });

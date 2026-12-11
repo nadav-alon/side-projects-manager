@@ -3424,17 +3424,21 @@ describe("ghIssueTracker.listUiReviewTickets", () => {
     const gh = await recordingGh(
       t,
       listing([
-        { number: 5, title: "Review", body: "", labels: [{ name: "ux-review" }], state: "OPEN", closedAt: "0001-01-01T00:00:00Z" },
-        { number: 3, title: "Earlier", body: "", labels: [{ name: "ux-review" }], state: "CLOSED", closedAt: "2026-11-01T10:00:00Z" },
+        { number: 5, title: "Review", body: "", labels: [{ name: "ux-review" }], state: "OPEN", createdAt: "2026-10-30T09:00:00Z", closedAt: "0001-01-01T00:00:00Z" },
+        { number: 3, title: "Earlier", body: "", labels: [{ name: "ux-review" }], state: "CLOSED", createdAt: "2026-10-01T08:00:00Z", closedAt: "2026-11-01T10:00:00Z" },
       ]),
     );
 
     const reviews = await ghIssueTracker().listUiReviewTickets(PILOT, "ux-review");
 
     assert.deepEqual(reviews, [
-      { ticket: { repo: PILOT, number: 5, title: "Review", uxReview: true } },
+      {
+        ticket: { repo: PILOT, number: 5, title: "Review", uxReview: true },
+        createdAt: new Date("2026-10-30T09:00:00Z"),
+      },
       {
         ticket: { repo: PILOT, number: 3, title: "Earlier", uxReview: true },
+        createdAt: new Date("2026-10-01T08:00:00Z"),
         closedAt: new Date("2026-11-01T10:00:00Z"),
       },
     ]);
@@ -3446,10 +3450,19 @@ describe("ghIssueTracker.listUiReviewTickets", () => {
   it("refuses a closed review that reports no date", async (t) => {
     await recordingGh(
       t,
-      listing([{ number: 3, title: "x", body: "", labels: [], state: "CLOSED", closedAt: "nope" }]),
+      listing([{ number: 3, title: "x", body: "", labels: [], state: "CLOSED", createdAt: "2026-10-01T08:00:00Z", closedAt: "nope" }]),
     );
 
     await assert.rejects(ghIssueTracker().listUiReviewTickets(PILOT, "design-review"), /closedAt/);
+  });
+
+  it("refuses a review that reports no creation date", async (t) => {
+    await recordingGh(
+      t,
+      listing([{ number: 3, title: "x", body: "", labels: [], state: "OPEN", createdAt: "nope", closedAt: "0001-01-01T00:00:00Z" }]),
+    );
+
+    await assert.rejects(ghIssueTracker().listUiReviewTickets(PILOT, "design-review"), /createdAt/);
   });
 });
 

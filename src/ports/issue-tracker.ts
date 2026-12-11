@@ -692,11 +692,13 @@ export interface SubIssue {
 export type UiReviewKind = typeof UX_REVIEW_LABEL | typeof DESIGN_REVIEW_LABEL;
 
 /**
- * One review ticket of a {@link UiReviewKind}, open or closed. `closedAt` is
- * the instant it closed, absent while it is open.
+ * One review ticket of a {@link UiReviewKind}, open or closed. `createdAt` is
+ * the instant it was filed; `closedAt` the instant it closed, absent while it
+ * is open.
  */
 export interface UiReviewTicketRecord {
   ticket: Ticket;
+  createdAt: Date;
   closedAt?: Date;
 }
 
