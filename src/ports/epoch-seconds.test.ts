@@ -14,6 +14,10 @@ describe("isEpochSeconds", () => {
     assert.equal(isEpochSeconds(Number.NaN), false);
     assert.equal(isEpochSeconds(Number.POSITIVE_INFINITY), false);
   });
+
+  it("accepts a fractional instant", () => {
+    assert.equal(isEpochSeconds(1.5), true);
+  });
 });
 
 describe("epochSeconds", () => {

@@ -61,7 +61,9 @@ describe("a persisted snapshot out of range", () => {
 });
 
 describe("the usage snapshot's instants", () => {
-  it("does not take epoch seconds for epoch milliseconds, or the reverse", () => {
+  // The check is the two `@ts-expect-error` lines, which `npm run typecheck` enforces; the runtime
+  // assertion only uses the constants.
+  it("does not take epoch seconds for epoch milliseconds, or the reverse (checked by typecheck)", () => {
     const observation = at(1);
     // @ts-expect-error an instant in milliseconds is not one in seconds
     const resetsAt: typeof observation.resetsAt = observation.observedAt;
