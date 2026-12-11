@@ -166,8 +166,17 @@ describe("boardServer", () => {
   it("serves a page that reloads onto a new version, keeping its tab and the projects switched off", () => {
     assert.match(BOARD_PAGE, /fetch\("\/api\/version"/);
     assert.match(BOARD_PAGE, /else if \(now !== version\) \{[\s\S]*?sessionStorage\.setItem\(KEPT[\s\S]*?location\.reload\(\);/);
-    assert.match(BOARD_PAGE, /if \(kept\.tab === "board"\) selectTab\("board"\);/);
+    assert.match(BOARD_PAGE, /if \(kept\.tab === "board" \|\| kept\.tab === "landed"\) selectTab\(kept\.tab\);/);
     assert.doesNotMatch(BOARD_PAGE, /setInterval\(load/);
+  });
+
+  it("serves a Landed tab beside Queue and Board, listing the announcements by day and saying so when there are none", () => {
+    assert.match(BOARD_PAGE, /<button role="tab" id="tab-landed" aria-selected="false">Landed<\/button>/);
+    assert.match(BOARD_PAGE, /<main id="landed" hidden><\/main>/);
+    assert.match(BOARD_PAGE, /landedDays\(snapshot\)/);
+    assert.match(BOARD_PAGE, /"win" \+ \(entry\.supertask \? " super" : ""\)/);
+    assert.match(BOARD_PAGE, /Nothing has landed in the last 30 days\./);
+    assert.match(BOARD_PAGE, /\.win\.super \{ font-size: 1\.2rem;/);
   });
 
   it("serves the page shell at /", async (t) => {
