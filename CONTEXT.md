@@ -55,6 +55,14 @@ greyed with the reason; a refresh button re-reads, and nothing polls. It serves 
 `node --watch`, so a pull that changes it restarts it, and an open page reloads onto the new version.
 _Avoid_: dashboard
 
+**Landed tab**:
+The **Board**'s tab listing the **Announcements** on tickets closed as completed in the last 30 days
+across every registered project, newest first and grouped by the local day the ticket closed, a
+supertask's entry shown larger. Each project's list is the `landed` field of its board entry, with
+`landedTruncated` saying its read was cut off; the tab says so, and the Queue and Board tabs'
+`truncated` is not touched by it. Not an invocation that landed something.
+_Avoid_: changelog, release notes
+
 **Dry queue**:
 No registered project had an eligible ticket. A normal quiet morning, reported explicitly rather
 than silently.

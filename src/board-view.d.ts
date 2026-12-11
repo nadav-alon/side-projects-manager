@@ -85,6 +85,25 @@ export function queueSections(snapshot: BoardSnapshot): QueueSection[];
 
 export function truncationNotices(snapshot: BoardSnapshot): string[];
 
+export function landedTruncationNotices(snapshot: BoardSnapshot): string[];
+
 export function queueNotice(snapshot: BoardSnapshot): string | undefined;
 
 export function readTime(iso: string, now?: Date): string;
+
+export interface LandedEntry {
+  repo: RepoSlug;
+  number: IssueNumber;
+  title: string;
+  url: string;
+  supertask: boolean;
+  announcement: string;
+}
+
+export interface LandedDay {
+  /** The local day the tickets closed, "2026-12-10". */
+  day: string;
+  entries: LandedEntry[];
+}
+
+export function landedDays(snapshot: BoardSnapshot): LandedDay[];

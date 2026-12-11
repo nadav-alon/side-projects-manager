@@ -3607,3 +3607,47 @@ describe("ghIssueTracker.hasAnnouncementComment", () => {
     await assert.rejects(ghIssueTracker().hasAnnouncementComment(TICKET), /rate limited/);
   });
 });
+
+describe("ghIssueTracker.listLandedAnnouncements", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+  const SINCE = new Date("2026-12-02T00:00:00.000Z");
+  const raw = (number: number, stateReason: string, comments: string[]) => ({
+    number,
+    title: `T${number}`,
+    body: "",
+    blockedBy: { nodes: [] },
+    parent: null,
+    labels: [],
+    closedAt: "2026-12-08T10:00:00Z",
+    stateReason,
+    comments: comments.map((body) => ({ body })),
+  });
+
+  it("lists the announcement of each issue closed as completed, the latest where there are several", async (t) => {
+    const gh = await recordingGh(
+      t,
+      `printf '%s' '${JSON.stringify([
+        raw(7, "COMPLETED", ["📣 Announcement\nFirst.", "Thanks.", "📣 Announcement\nSecond."]),
+        raw(6, "COMPLETED", ["No announcement here."]),
+        raw(5, "NOT_PLANNED", ["📣 Announcement\nNever built."]),
+      ])}'`,
+    );
+
+    const { announcements, truncated } = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
+
+    assert.equal(truncated, false);
+    assert.deepEqual(announcements, [
+      { ticket: { repo: PILOT, number: 7, title: "T7" }, announcement: "Second.", closedAt: new Date("2026-12-08T10:00:00Z") },
+    ]);
+    const call = (await gh.calls())[0] ?? [];
+    assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-12-02T00:00:00.000Z reason:completed sort:closed-desc");
+  });
+
+  it("reports truncation when a 201st closed issue comes back", async (t) => {
+    await recordingGh(t, `printf '%s' '${JSON.stringify(Array.from({ length: 201 }, (_, i) => raw(i + 1, "COMPLETED", [])))}'`);
+
+    const cut = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
+
+    assert.equal(cut.truncated, true);
+  });
+});

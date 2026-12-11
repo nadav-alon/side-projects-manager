@@ -6,7 +6,7 @@ import { boardSnapshot, type BoardPorts } from "./board.ts";
 import { errorMessage } from "./error-message.ts";
 
 /**
- * The page shell `GET /` serves: a Queue tab (the default) and a Board tab drawn from `/api/board` by
+ * The page shell `GET /` serves: a Queue tab (the default), a Board tab and a Landed tab drawn from `/api/board` by
  * `/board-view.js`. It holds no token of its own, since the server reads
  * through the manager's adapters. Text goes in by `textContent` alone, so an
  * issue title is never read as markup.
@@ -62,6 +62,11 @@ export const BOARD_PAGE = `<!doctype html>
   .badge.ok { background: var(--badge-ok); }
   .badge.chip { background: var(--badge-chip); }
   button.badge { color: var(--text); border: 0; font: inherit; font-size: .75em; cursor: pointer; }
+  #landed { padding: 0 1rem 1rem; max-width: 50rem; }
+  #landed h2 { font-size: 1rem; margin: 1rem 0 .5rem; }
+  .win { display: block; background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--project, var(--line)); border-radius: 6px; padding: .5rem; margin-bottom: .5rem; color: inherit; text-decoration: none; }
+  .win.super { font-size: 1.2rem; padding: 1rem; border-left-width: 8px; }
+  .win p { margin: .3rem 0 0; }
   #board { display: flex; gap: .75rem; align-items: start; padding: 0 1rem 1rem; }
   #supertasks { flex: 0 0 15rem; }
   #supertasks h2 { font-size: 1rem; margin: 0 0 .5rem; }
@@ -97,6 +102,7 @@ export const BOARD_PAGE = `<!doctype html>
   <nav role="tablist">
     <button role="tab" id="tab-queue" aria-selected="true">Queue</button>
     <button role="tab" id="tab-board" aria-selected="false">Board</button>
+    <button role="tab" id="tab-landed" aria-selected="false">Landed</button>
   </nav>
   <button id="parked-toggle" aria-pressed="false" hidden></button>
   <button id="refresh"><span class="spin" aria-hidden="true">↻</span> Refresh</button>
@@ -104,12 +110,13 @@ export const BOARD_PAGE = `<!doctype html>
 </header>
 <main id="queue"><p>Loading…</p><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></main>
 <div id="filters" hidden><span id="projects"></span><span id="chip"></span></div>
+<main id="landed" hidden></main>
 <div id="board">
   <aside id="supertasks" hidden></aside>
   <main id="columns" hidden></main>
 </div>
 <script type="module">
-import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
+import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, landedTruncationNotices, queueNotice, projectColour, queueSections, landedDays, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -258,6 +265,22 @@ function draw() {
   const failed = snapshot.projects.filter((project) => "error" in project);
   document.getElementById("status").textContent =
     "Read " + readTime(snapshot.generatedAt) + failed.map((project) => " · " + project.repo + " failed: " + project.error).join("");
+}
+
+function renderLanded() {
+  const days = landedDays(snapshot);
+  document.getElementById("landed").replaceChildren(
+    ...landedTruncationNotices(snapshot).map((text) => element("p", text, "notice")),
+    ...(days.length === 0 ? [element("p", "Nothing has landed in the last 30 days.", "notice")] : []),
+    ...days.flatMap(({ day, entries }) => [
+      element("h2", day),
+      ...entries.map((entry) => {
+        const node = linkNode("win" + (entry.supertask ? " super" : ""), entry);
+        node.append(element("div", entry.repo + "#" + entry.number + " · " + entry.title, "ref"), element("p", entry.announcement));
+        return node;
+      }),
+    ]),
+  );
 }
 
 function isHeld(ticket) {
@@ -468,15 +491,16 @@ function noteArrivals() {
 }
 
 function selectTab(name) {
-  for (const id of ["queue", "board"]) {
+  for (const id of ["queue", "board", "landed"]) {
     document.getElementById("tab-" + id).setAttribute("aria-selected", String(id === name));
   }
   document.getElementById("queue").hidden = name !== "queue";
+  document.getElementById("landed").hidden = name !== "landed";
   document.getElementById("filters").hidden = name !== "board";
   document.getElementById("supertasks").hidden = name !== "board";
   document.getElementById("columns").hidden = name !== "board";
   document.getElementById("parked-toggle").hidden = name !== "board";
-  rise(name === "board" ? [document.getElementById("filters"), document.getElementById("board")] : [document.getElementById("queue")]);
+  rise(name === "board" ? [document.getElementById("filters"), document.getElementById("board")] : [document.getElementById(name)]);
   if (name === "board") setTimeout(celebrate, 350);
 }
 document.getElementById("parked-toggle").addEventListener("click", () => {
@@ -487,6 +511,7 @@ document.getElementById("parked-toggle").addEventListener("click", () => {
 });
 document.getElementById("tab-queue").addEventListener("click", () => selectTab("queue"));
 document.getElementById("tab-board").addEventListener("click", () => selectTab("board"));
+document.getElementById("tab-landed").addEventListener("click", () => selectTab("landed"));
 
 async function load() {
   let fresh;
@@ -510,6 +535,7 @@ async function load() {
     if (!snapshot) {
       document.getElementById("queue").textContent = "Could not load the board: " + failure;
       document.getElementById("columns").textContent = "Could not load the board.";
+      document.getElementById("landed").textContent = "Could not load the board.";
     }
     return;
   }
@@ -522,6 +548,7 @@ async function load() {
   }
   noteArrivals();
   renderQueue();
+  renderLanded();
   renderProjects();
   render();
   arrivals.clear();
@@ -550,7 +577,7 @@ async function watchVersion() {
   if (now === undefined) return;
   if (version === undefined) version = now;
   else if (now !== version) {
-    const tab = document.getElementById("tab-board").getAttribute("aria-selected") === "true" ? "board" : "queue";
+    const tab = ["board", "landed"].find((id) => document.getElementById("tab-" + id).getAttribute("aria-selected") === "true") ?? "queue";
     sessionStorage.setItem(KEPT, JSON.stringify({ tab, off: [...repos].filter((repo) => !enabled.has(repo)) }));
     location.reload();
   }
@@ -560,7 +587,7 @@ const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null");
 sessionStorage.removeItem(KEPT);
 if (kept) {
   for (const repo of kept.off ?? []) repos.add(repo);
-  if (kept.tab === "board") selectTab("board");
+  if (kept.tab === "board" || kept.tab === "landed") selectTab(kept.tab);
 }
 watchVersion();
 setInterval(watchVersion, VERSION_MS);

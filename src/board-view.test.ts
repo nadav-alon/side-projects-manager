@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
+import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, landedTruncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf, landedDays } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -142,7 +142,7 @@ function snapshotOf(...issues: BoardIssue[]): BoardSnapshot {
     halted: false,
     resumeCommand: "npm run resume",
     projects: [
-      { repo: PILOT, paused: false, truncated: false, issues },
+      { repo: PILOT, paused: false, truncated: false, landedTruncated: false, issues, landed: [] },
     ],
   };
 }
@@ -290,6 +290,8 @@ describe("filterCards", () => {
         repo: PILOT,
         paused: false,
         truncated: false,
+        landedTruncated: false,
+        landed: [],
         issues: [
           issue({ labels: ["ready-for-agent"], parent: { number: issueNumber(3) } }),
           issue({ number: issueNumber(2), labels: ["ready-for-agent"] }),
@@ -299,6 +301,8 @@ describe("filterCards", () => {
         repo: OTHER,
         paused: false,
         truncated: false,
+        landedTruncated: false,
+        landed: [],
         issues: [issue({ labels: ["ready-for-agent"], parent: { number: issueNumber(3) } })],
       },
     ],
@@ -322,10 +326,24 @@ describe("filterCards", () => {
   });
 });
 
+describe("landedTruncationNotices", () => {
+  it("names each project whose landed read was cut off, and ignores the other reads' flag", () => {
+    const whole = { repo: repoSlug("a/whole"), paused: false, truncated: true, landedTruncated: false, issues: [], landed: [] };
+    const cut = { repo: repoSlug("a/cut"), paused: false, truncated: false, landedTruncated: true, issues: [], landed: [] };
+    const failed = { repo: repoSlug("a/failed"), paused: false, error: "boom" };
+
+    const notices = landedTruncationNotices({ ...snapshotOf(), projects: [whole, cut, failed] });
+
+    assert.equal(notices.length, 1);
+    assert.match(notices[0]!, /^a\/cut: .*cut off/);
+    assert.deepEqual(truncationNotices({ ...snapshotOf(), projects: [cut] }), []);
+  });
+});
+
 describe("truncationNotices", () => {
   it("names each project whose read was cut off, and none that was read whole", () => {
-    const whole = { repo: repoSlug("a/whole"), paused: false, truncated: false, issues: [] };
-    const cut = { repo: repoSlug("a/cut"), paused: false, truncated: true, issues: [] };
+    const whole = { repo: repoSlug("a/whole"), paused: false, truncated: false, landedTruncated: false, issues: [], landed: [] };
+    const cut = { repo: repoSlug("a/cut"), paused: false, truncated: true, landedTruncated: false, issues: [], landed: [] };
     const failed = { repo: repoSlug("a/failed"), paused: false, error: "boom" };
 
     const notices = truncationNotices({ ...snapshotOf(), projects: [whole, cut, failed] });
@@ -464,5 +482,56 @@ describe("the Parked toggle's stored state", () => {
     const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
     assert.equal(loadShowParked(broken), false);
     assert.doesNotThrow(() => saveShowParked(broken, true));
+  });
+});
+
+describe("landedDays", () => {
+  const OTHER = repoSlug("nadav-alon/other");
+  const landed = (number: number, closedAt: Date, supertask = false) => ({
+    number: issueNumber(number),
+    title: `T${number}`,
+    url: `https://github.com/nadav-alon/pilot/issues/${number}`,
+    supertask,
+    announcement: `About ${number}.`,
+    closedAt: closedAt.toISOString(),
+  });
+  const snapshot: BoardSnapshot = {
+    generatedAt: "x",
+    halted: false,
+    resumeCommand: "npm run resume",
+    projects: [
+      {
+        repo: PILOT,
+        paused: false,
+        truncated: false,
+        landedTruncated: false,
+        issues: [],
+        landed: [landed(3, new Date(2026, 11, 10, 9, 0), true), landed(1, new Date(2026, 11, 8, 23, 30))],
+      },
+      { repo: OTHER, paused: false, truncated: false, landedTruncated: false, issues: [], landed: [landed(2, new Date(2026, 11, 10, 14, 0))] },
+      { repo: repoSlug("nadav-alon/broken"), paused: false, error: "boom" },
+    ],
+  };
+
+  it("groups the announcements by local day, newest day and newest entry first, naming project and supertask", () => {
+    assert.deepEqual(
+      landedDays(snapshot).map(({ day, entries }) => [day, entries.map(({ repo, number, supertask }) => [repo, number, supertask])]),
+      [
+        ["2026-12-10", [[OTHER, 2, false], [PILOT, 3, true]]],
+        ["2026-12-08", [[PILOT, 1, false]]],
+      ],
+    );
+    assert.deepEqual(landedDays(snapshot)[1]?.entries[0], {
+      repo: PILOT,
+      number: 1,
+      title: "T1",
+      url: "https://github.com/nadav-alon/pilot/issues/1",
+      supertask: false,
+      announcement: "About 1.",
+    });
+  });
+
+  it("is empty where nothing landed", () => {
+    assert.deepEqual(landedDays({ ...snapshot, projects: [] }), []);
   });
 });

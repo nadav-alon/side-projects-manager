@@ -782,6 +782,26 @@ export interface RecentlyClosedIssues {
 }
 
 /**
+ * One ticket that closed as completed with an announcement on it: the
+ * ticket, the announcement's text (marker line left off) and when it closed.
+ */
+export interface LandedAnnouncement {
+  ticket: Ticket;
+  announcement: string;
+  closedAt: Date;
+}
+
+/**
+ * Every announcement landed within a window, newest first, and whether the
+ * read was cut off — more closed in the window than one read keeps, so
+ * `announcements` holds only those of the newest.
+ */
+export interface LandedAnnouncements {
+  announcements: LandedAnnouncement[];
+  truncated: boolean;
+}
+
+/**
  * One project's backlog as one morning reads it: its eligible tickets, and
  * whether it is a truncated backlog, so `tickets` holds only the eligible
  * among the newest open issues.
@@ -1107,6 +1127,15 @@ export interface IssueTracker {
    * from. None is a normal answer.
    */
   listRecentlyClosedIssues(repo: RepoSlug, since: Date): Promise<RecentlyClosedIssues>;
+  /**
+   * The announcements on the issues of `repo` that closed as completed at or
+   * after `since`, newest first and no more than the adapter's own limit, and
+   * whether more than that closed. An issue closed as not planned, or with no
+   * announcement comment (see `announcementIn`), is left out; where it has
+   * several, the latest counts. What the board's Landed tab reads; none is a
+   * normal answer.
+   */
+  listLandedAnnouncements(repo: RepoSlug, since: Date): Promise<LandedAnnouncements>;
   /**
    * Every sub-issue of `ticket`, open or closed alike — see {@link SubIssue}.
    *

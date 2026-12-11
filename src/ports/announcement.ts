@@ -41,3 +41,26 @@ export function announcement(value: string): Announcement {
   }
   return value;
 }
+
+/** The text of the last announcement among `comments`, which is the one that counts; `undefined` where none carries one. */
+export function latestAnnouncementIn(comments: readonly string[]): string | undefined {
+  return comments.map(announcementIn).filter((found) => found !== undefined).at(-1);
+}
+
+/**
+ * The announcement a comment carries, or `undefined` where it is not one: a
+ * comment is an announcement when its first line is the marker, and its text
+ * is what follows, trimmed. A marker with no text after it is not one.
+ *
+ * Returns a bare `string`, not an {@link Announcement}: this reads what a
+ * ticket already holds, which anyone may have posted by hand under the marker
+ * and so may run past two lines, where an `Announcement` is only what the
+ * loop writes. Dropping such a comment as unreadable would hide it from the
+ * Landed tab.
+ */
+export function announcementIn(comment: string): string | undefined {
+  const [first, ...rest] = comment.replace(/\r\n/g, "\n").split("\n");
+  if (first?.trim() !== ANNOUNCEMENT_MARKER) return undefined;
+  const text = rest.join("\n").trim();
+  return text === "" ? undefined : text;
+}
