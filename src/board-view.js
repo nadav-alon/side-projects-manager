@@ -297,8 +297,8 @@ export function truncationNotices(snapshot) {
  * tickets closed as completed in the window than one read keeps. The read is newest first, so
  * only the oldest are missing. `undefined` when every project was read whole.
  */
-export function landedTail(snapshot) {
-  return snapshot.projects.some((project) => project.landedTruncated)
+export function landedTail(snapshot, repos) {
+  return snapshot.projects.some((project) => project.landedTruncated && (repos === undefined || repos.has(project.repo)))
     ? "Older announcements are not shown: more tickets closed in the last 30 days than one read keeps."
     : undefined;
 }
@@ -347,10 +347,10 @@ export function supertaskProgress(entry) {
  * its `repo`, `number`, `title`, `url`, `announcement` and whether it is a `supertask`. Empty where
  * nothing landed.
  */
-export function landedDays(snapshot) {
+export function landedDays(snapshot, { repos } = {}) {
   const entries = [];
   for (const project of snapshot.projects) {
-    if (!("landed" in project)) {
+    if (!("landed" in project) || (repos !== undefined && !repos.has(project.repo))) {
       continue;
     }
     for (const landed of project.landed) {

@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
 import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, landedTail, columnHeading, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf, landedDays } from "./board-view.js";
-import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
+import { issueNumber, pullRequestUrl, repoSlug, type RepoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
   return {
@@ -337,6 +337,14 @@ describe("landedTail", () => {
     assert.equal(landedTail({ ...snapshotOf(), projects: [whole, failed] }), undefined);
     assert.deepEqual(truncationNotices({ ...snapshotOf(), projects: [cut] }), []);
   });
+
+  it("says nothing of a cut project the filter hides", () => {
+    const whole = { repo: repoSlug("a/whole"), paused: false, truncated: false, doneTruncated: false, landedTruncated: false, issues: [], landed: [] };
+    const cut = { ...whole, repo: repoSlug("a/cut"), landedTruncated: true };
+    const snapshot = { ...snapshotOf(), projects: [whole, cut] };
+    assert.equal(landedTail(snapshot, new Set([whole.repo])), undefined);
+    assert.match(landedTail(snapshot, new Set([cut.repo])) ?? "", /^Older announcements/);
+  });
 });
 
 describe("columnHeading", () => {
@@ -554,5 +562,12 @@ describe("landedDays", () => {
 
   it("is empty where nothing landed", () => {
     assert.deepEqual(landedDays({ ...snapshot, projects: [] }), []);
+  });
+
+  it("keeps only the projects the filter shows, every project when it is absent", () => {
+    const numbers = (repos?: ReadonlySet<RepoSlug>) => landedDays(snapshot, { repos }).flatMap(({ entries }) => entries.map(({ number }) => number));
+    assert.deepEqual(numbers(new Set([OTHER])), [2]);
+    assert.deepEqual(numbers(new Set()), []);
+    assert.deepEqual(numbers(), [2, 3, 1]);
   });
 });
