@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { describe, it, type TestContext } from "node:test";
 
 import { projectColour, supertasksOf } from "./board-view.js";
-import { boardServer, BOARD_PAGE } from "./board-server.ts";
+import { boardServer, BOARD_PAGE, pageVersion } from "./board-server.ts";
 import type { BoardPorts, BoardSnapshot } from "./board.ts";
 import { issueNumber, repoSlug } from "./ports/index.ts";
 import { FakeClock, FakeIssueTracker, FakeRepoHost, FakeStore } from "./testing/index.ts";
@@ -138,6 +138,30 @@ describe("boardServer", () => {
     const animates = script.match(/\.animate\(/g)?.length ?? 0;
     const guarded = script.match(/calm\.matches/g)?.length ?? 0;
     assert.ok(animates > 0 && guarded >= 5, `${animates} animations, ${guarded} reduced-motion checks`);
+  });
+
+  it("answers the page's version, the same on each read, and never caches it", async (t) => {
+    const { base } = await serving(t);
+
+    const first = await fetch(`${base}/api/version`);
+    const second = (await (await fetch(`${base}/api/version`)).json()) as { version: string };
+
+    assert.equal(first.headers.get("cache-control"), "no-store");
+    const { version } = (await first.json()) as { version: string };
+    assert.match(version, /^[0-9a-f]{16}$/);
+    assert.equal(second.version, version);
+  });
+
+  it("gives the page a new version when its logic changes", () => {
+    assert.notEqual(pageVersion("export const a = 1;"), pageVersion("export const a = 2;"));
+    assert.equal(pageVersion("same"), pageVersion("same"));
+  });
+
+  it("serves a page that reloads onto a new version, keeping its tab and the projects switched off", () => {
+    assert.match(BOARD_PAGE, /fetch\("\/api\/version"/);
+    assert.match(BOARD_PAGE, /else if \(now !== version\) \{[\s\S]*?sessionStorage\.setItem\(KEPT[\s\S]*?location\.reload\(\);/);
+    assert.match(BOARD_PAGE, /if \(kept\.tab === "board"\) selectTab\("board"\);/);
+    assert.doesNotMatch(BOARD_PAGE, /setInterval\(load/);
   });
 
   it("serves the page shell at /", async (t) => {

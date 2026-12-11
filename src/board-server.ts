@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 
@@ -509,14 +510,59 @@ async function load() {
 }
 
 document.getElementById("refresh").addEventListener("click", load);
+
+// A pull that changes the board restarts its server with the new page; an open tab watches the page's version
+// and reloads onto it, keeping its tab and the projects switched off. Only the version is read, never GitHub.
+const VERSION_MS = 5000;
+const KEPT = "board-view-state";
+let version;
+
+async function currentVersion() {
+  try {
+    const response = await fetch("/api/version", { cache: "no-store" });
+    return response.ok ? (await response.json()).version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function watchVersion() {
+  if (document.hidden) return;
+  const now = await currentVersion();
+  if (now === undefined) return;
+  if (version === undefined) version = now;
+  else if (now !== version) {
+    const tab = document.getElementById("tab-board").getAttribute("aria-selected") === "true" ? "board" : "queue";
+    sessionStorage.setItem(KEPT, JSON.stringify({ tab, off: [...repos].filter((repo) => !enabled.has(repo)) }));
+    location.reload();
+  }
+}
+
+const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null");
+sessionStorage.removeItem(KEPT);
+if (kept) {
+  for (const repo of kept.off ?? []) repos.add(repo);
+  if (kept.tab === "board") selectTab("board");
+}
+watchVersion();
+setInterval(watchVersion, VERSION_MS);
+document.addEventListener("visibilitychange", watchVersion);
 load();
 </script>
 </body>
 </html>
 `;
 
-/** The page's logic, served at `/board-view.js` from the file the tests import too. */
-const BOARD_VIEW = readFileSync(new URL("./board-view.js", import.meta.url), "utf8");
+/** The page's logic, served at `/board-view.js` from the file the tests import too, read afresh on each request so a pull shows at once. */
+const boardView = (): string => readFileSync(new URL("./board-view.js", import.meta.url), "utf8");
+
+/**
+ * What the page and its logic `view` are, as `GET /api/version` answers it: an open page that sees it change
+ * reloads, so a pull that changes the board reaches a tab left open.
+ */
+export function pageVersion(view: string): string {
+  return createHash("sha256").update(BOARD_PAGE).update("\0").update(view).digest("hex").slice(0, 16);
+}
 
 /** Hosts a browser on this machine reaches the board by; any other `Host` is refused, so a page elsewhere cannot rebind its own name to this server. */
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
@@ -544,7 +590,13 @@ export function boardServer(ports: BoardPorts): Server {
       return;
     }
     if (path === "/board-view.js") {
-      response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }).end(BOARD_VIEW);
+      response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }).end(boardView());
+      return;
+    }
+    if (path === "/api/version") {
+      response
+        .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+        .end(JSON.stringify({ version: pageVersion(boardView()) }));
       return;
     }
     if (path === "/api/board") {
