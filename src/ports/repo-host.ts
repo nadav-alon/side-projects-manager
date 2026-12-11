@@ -508,6 +508,19 @@ export const APPLY_REVIEW_RETRIED_LABEL = "apply-review-retried";
 export const APPLY_REVIEW_RETRIED = pullRequestLabel(APPLY_REVIEW_RETRIED_LABEL);
 
 /**
+ * The name of {@link CHECKS_HANDED_BACK}, the label the loop adds to a pull
+ * request when it leaves it for the developer because its checks are still
+ * red after its one automatic retry. Unlike {@link APPLY_REVIEW_RETRIED}, which
+ * is set as soon as a retry is queued, it means the one retry is spent and the
+ * checks were read red again, so it alone says the pull request was left for red
+ * checks. A pull request handed back before this label existed lacks it.
+ */
+export const CHECKS_HANDED_BACK_LABEL = "checks-handed-back";
+
+/** {@link CHECKS_HANDED_BACK_LABEL}, branded once as {@link NEEDS_REBASE} is. */
+export const CHECKS_HANDED_BACK = pullRequestLabel(CHECKS_HANDED_BACK_LABEL);
+
+/**
  * Whether a pull request needs a rebase, read repeatedly through `read` until
  * it settles.
  *

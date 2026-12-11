@@ -11,6 +11,7 @@ import type { InvocationReport } from "./summary.ts";
 import {
   APPLIED_REVIEW_LABEL,
   APPLY_REVIEW_RETRIED,
+  CHECKS_HANDED_BACK,
   APPLY_REVIEW_COMMENT,
   applyReviewTitle,
   checkRunUrl,
@@ -3371,6 +3372,7 @@ describe("morningLoop", () => {
             assert.equal(retry?.parent.number, IMPLEMENTATION);
             assert.equal(retry?.pullRequest, PULL_REQUEST);
             assert.ok(ports.repoHost.labelled.some((entry) => entry.label === APPLY_REVIEW_RETRIED));
+            assert.ok(!ports.repoHost.labelled.some((entry) => entry.label === CHECKS_HANDED_BACK));
             assert.deepEqual(ports.repoHost.readyMarked, []);
             assert.match(
               ports.tracker.summaries[0]?.body ?? "",
@@ -3449,6 +3451,7 @@ describe("morningLoop", () => {
             await morningLoop(ports);
 
             assert.deepEqual(ports.tracker.applyReviewTickets, []);
+            assert.ok(ports.repoHost.labelled.some((entry) => entry.label === CHECKS_HANDED_BACK));
             assert.deepEqual(ports.repoHost.reviewThreads, []);
             assert.deepEqual(ports.repoHost.readyMarked, []);
             assert.match(
@@ -5943,6 +5946,25 @@ describe("morningLoop", () => {
           await morningLoop(ports);
 
           assert.deepEqual(ports.tracker.applyReviewTickets, []);
+          assert.ok(ports.repoHost.labelled.some((entry) => entry.label === CHECKS_HANDED_BACK));
+          assert.match(
+            ports.tracker.summaries[0]?.body ?? "",
+            /left for you: checks still failing after one fix attempt/,
+          );
+        });
+
+        it("still leaves it for the developer when labelling it handed back fails", async (t) => {
+          const ports = fakePorts();
+          queuedPendingReady(ports);
+          ports.repoHost.checksStatus = () => "red";
+          ports.repoHost.labelled.push({ pullRequest: PULL_REQUEST, label: APPLY_REVIEW_RETRIED });
+          t.mock.method(ports.repoHost, "labelPullRequest", async () => {
+            throw new Error("label write refused");
+          });
+
+          await morningLoop(ports);
+
+          assert.deepEqual(ports.store.pendingReadies(), []);
           assert.match(
             ports.tracker.summaries[0]?.body ?? "",
             /left for you: checks still failing after one fix attempt/,
@@ -7999,10 +8021,10 @@ describe("morningLoop", () => {
       const RUN_ENDED = new Date(FROZEN_NOW.getTime() - 1_800_000);
       const GRANTED_IN_TIME = new Date(RUN_STARTED.getTime() - 60_000);
 
-      /** A rebase ticket under a handed-back implementation ticket; its draft carries the spent retry label. */
+      /** A rebase ticket under a handed-back implementation ticket; its draft carries the `apply-review-retried` and `checks-handed-back` labels, each turned off by its own option. */
       function handedBack(
         ports: FakePorts,
-        { turbo = true, grantedAt = GRANTED_IN_TIME, retried = true, draft = true } = {},
+        { turbo = true, grantedAt = GRANTED_IN_TIME, retried = true, carriesHandedBackLabel = true, draft = true } = {},
       ): void {
         ports.store.register(PILOT, { turbo });
         ports.repoHost.mergeStatus = () => "conflicting";
@@ -8021,6 +8043,9 @@ describe("morningLoop", () => {
         ports.repoHost.setPullRequestDraft(PULL_REQUEST, draft);
         if (retried) {
           ports.repoHost.labelled.push({ pullRequest: PULL_REQUEST, label: APPLY_REVIEW_RETRIED });
+        }
+        if (carriesHandedBackLabel) {
+          ports.repoHost.labelled.push({ pullRequest: PULL_REQUEST, label: CHECKS_HANDED_BACK });
         }
         ports.repoHost.checksStatus = () => "green";
         rebasing(ports, "clean");
@@ -8100,7 +8125,17 @@ describe("morningLoop", () => {
 
       it("leaves a draft that was not handed back for red checks alone", async () => {
         const ports = fakePorts();
-        handedBack(ports, { retried: false });
+        handedBack(ports, { retried: false, carriesHandedBackLabel: false });
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, []);
+        assert.deepEqual(ports.repoHost.merged, []);
+      });
+
+      it("leaves a draft whose retry was only queued alone", async () => {
+        const ports = fakePorts();
+        handedBack(ports, { carriesHandedBackLabel: false });
 
         await morningLoop(ports);
 

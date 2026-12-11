@@ -723,7 +723,7 @@ whether or not the pull request ever carried it. One whose own pull request is a
 closed closes the ticket the same way, without mergeability ever being asked, but leaves
 `needs-rebase` alone: that path only closes the ticket, never touching the label. One whose mergeability the repo host never settles is handed back, with
 no run, and the label left on.
-On a turbo project, a rebase that leaves green a draft pull request carrying `apply-review-retried`, with no
+On a turbo project, a rebase that leaves green a draft pull request carrying `checks-handed-back`, with no
 review or apply-review ticket for it still open under its implementation ticket, also marks it ready for
 review and fires the merge gate on it, once, under the Turboable check; any other pull request is left as it was.
 _Avoid_: rebase task, merge ticket, conflict ticket, sync ticket, update-branch ticket
@@ -781,7 +781,9 @@ nothing marked ready and no label. One whose pull request is red when it finishe
 automatic retry for the pull request's whole life: each failing check is posted as a review thread,
 the pull request is labelled `apply-review-retried`, and the manager opens one more apply-review
 ticket. A developer's `/apply-review` never counts toward that. Red again once the label is on, the
-ticket is handed back, not closed, and the pull request stays a draft.
+ticket is handed back, not closed, the pull request stays a draft, and it is labelled
+`checks-handed-back`, the marker a rebase reads to tell a draft left for red checks from one whose retry
+was merely queued (one handed back before the label existed lacks it, and a rebase never promotes it).
 _Avoid_: apply ticket, fix-review ticket, action ticket
 
 **Spec review ticket**:

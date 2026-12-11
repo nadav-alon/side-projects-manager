@@ -68,6 +68,7 @@ import {
   APPLIED_REVIEW_LABEL,
   APPLY_REVIEW_COMMENT,
   APPLY_REVIEW_RETRIED,
+  CHECKS_HANDED_BACK,
   applyReviewTitle,
   MergeabilityUnknown,
   READY_FOR_HUMAN_PULL_REQUEST_LABEL,
@@ -2055,6 +2056,9 @@ async function markCleanReviewReady(
     if (retry === undefined) {
       throw new Error(`the implementation ticket of ${ticketReference(reviewTicket)} was not found`);
     }
+    if (retry.kind === "exhausted") {
+      await markChecksHandedBack(ports, pullRequest);
+    }
     return { readyHeld: { ...held, retry } };
   } catch (error: unknown) {
     return { readyHeld: held, notRetried: { error: errorMessage(error) } };
@@ -2833,6 +2837,7 @@ async function finishApplyReview(
       const checksRetry = await retryRedChecks(ports, ticket, readyHeld.head);
       readyHeld = { ...readyHeld, retry: checksRetry };
       if (checksRetry.kind === "exhausted") {
+        await markChecksHandedBack(ports, pullRequest);
         await ports.tracker.handBack(ticket, CHECKS_STILL_FAILING_COMMENT(pullRequest));
         // The gate, given the red checks already read, labels the pull request
         // `ready-for-human` and uses up the grant, as it does for any red one.
@@ -2908,7 +2913,8 @@ const CHECKS_STILL_FAILING_COMMENT = (pullRequest: PullRequestUrl): string =>
 /**
  * What a red apply-review finish comes to. A pull request carrying
  * `APPLY_REVIEW_RETRIED` has spent its one automatic retry, so it is
- * `exhausted`. Any other has each failing check posted as a review thread
+ * `exhausted`, and the caller (`finishApplyReview`) labels it
+ * `CHECKS_HANDED_BACK` as it hands the ticket back. Any other has each failing check posted as a review thread
  * and a fresh apply-review ticket opened under the implementation ticket, and
  * is marked retried only once that ticket exists, so a failure part way never
  * spends a retry that was not queued. A `/apply-review` the developer
@@ -2934,8 +2940,23 @@ async function retryRedChecks(
 }
 
 /**
+ * Labels `pullRequest` `CHECKS_HANDED_BACK`: the loop's one automatic retry is
+ * spent and the checks read red again. Called by whoever acts on an
+ * `exhausted` retry, never by `queueChecksRetry`, which only reads. Best
+ * effort: a failed write is logged, never blocks the hand-back.
+ */
+async function markChecksHandedBack(ports: MorningLoopPorts, pullRequest: PullRequestUrl): Promise<void> {
+  try {
+    await ports.repoHost.labelPullRequest(pullRequest, CHECKS_HANDED_BACK);
+  } catch (error: unknown) {
+    console.warn(`Could not label ${pullRequest} ${CHECKS_HANDED_BACK}: ${errorMessage(error)}`);
+  }
+}
+
+/**
  * `retryRedChecks`'s body, for any red `pullRequest` whose verdict read `head`: `exhausted` once it
- * carries `APPLY_REVIEW_RETRIED`, else the retry queued under the ticket
+ * carries `APPLY_REVIEW_RETRIED` (a pure read: the caller labels the hand-back, see
+ * `markChecksHandedBack`), else the retry queued under the ticket
  * `implementation` finds, read only then. `undefined` where that finds none.
  * `current`, the apply-review ticket being finished if there is one, is never
  * taken for the queued retry.
@@ -3146,6 +3167,9 @@ export function pendingReadySweep(
         } else if (checks === "red") {
           held = "checks failing";
           retry = await queueChecksRetry(ports, pullRequest, head, () => implementationTicketClosedBy(ports, pullRequest));
+          if (retry?.kind === "exhausted") {
+            await markChecksHandedBack(ports, pullRequest);
+          }
         } else if (ports.clock.now().getTime() - deferredAt.getTime() >= PENDING_READY_LIMIT) {
           if (checks === "none") {
             noChecksOn = head;
@@ -3746,11 +3770,13 @@ async function rebasePromotionFor(
 
 /**
  * Once a rebase has left `ticket`'s pull request green: if it is a draft
- * one whose fix attempt was queued for red checks — it carries
- * `APPLY_REVIEW_RETRIED`, and no review or apply-review ticket, the retry
+ * one handed back for red checks — it carries
+ * `CHECKS_HANDED_BACK`, and no review or apply-review ticket, the retry
  * included, is still open — marks it ready for review and fires the merge
  * gate on it, with the Turboable check. Any other pull request, a ready one
- * included, is left as it was, and red checks leave it untouched. Never throws.
+ * included, is left as it was, and red checks leave it untouched. A draft handed back before
+ * `CHECKS_HANDED_BACK` existed lacks it and is never promoted (it fails safe), and nothing removes the label,
+ * so "left for still-red checks" holds only while nobody changes that draft. Never throws.
  */
 async function promoteHandedBack(
   ports: MorningLoopPorts,
@@ -3762,7 +3788,7 @@ async function promoteHandedBack(
     if (promotion.queued || !(await ports.repoHost.isPullRequestDraft(pullRequest))) {
       return {};
     }
-    if (!(await ports.repoHost.readPullRequestLabels(pullRequest)).includes(APPLY_REVIEW_RETRIED)) {
+    if (!(await ports.repoHost.readPullRequestLabels(pullRequest)).includes(CHECKS_HANDED_BACK)) {
       return {};
     }
     const readyHeld = await readyOnGreen(ports, promotion.context.invocation, pullRequest);
