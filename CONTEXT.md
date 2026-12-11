@@ -781,7 +781,9 @@ nothing marked ready and no label. One whose pull request is red when it finishe
 automatic retry for the pull request's whole life: each failing check is posted as a review thread,
 the pull request is labelled `apply-review-retried`, and the manager opens one more apply-review
 ticket. A developer's `/apply-review` never counts toward that. Red again once the label is on, the
-ticket is handed back, not closed, and the pull request stays a draft.
+ticket is handed back, not closed, the pull request stays a draft, and it is labelled
+`checks-handed-back`, the marker a rebase reads to tell a draft left for red checks from one whose retry
+was merely queued (one handed back before the label existed lacks it, and a rebase never promotes it).
 _Avoid_: apply ticket, fix-review ticket, action ticket
 
 **Spec review ticket**:
