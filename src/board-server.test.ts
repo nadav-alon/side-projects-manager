@@ -49,13 +49,14 @@ describe("boardServer", () => {
     assert.equal(page.match(/linkNode\("card"/g)?.length, 2);
   });
 
-  it("serves a truncated project from /api/board when its recently closed read was cut off", async (t) => {
+  it("serves a done-truncated project, not a truncated one, from /api/board when its recently closed read was cut off", async (t) => {
     const { base, tracker } = await serving(t);
     tracker.truncateClosedIssues(PILOT);
     const snapshot = (await (await fetch(`${base}/api/board`)).json()) as BoardSnapshot;
     const project = snapshot.projects.find((entry) => entry.repo === PILOT);
     assert.ok(project && "truncated" in project);
-    assert.equal(project.truncated, true);
+    assert.equal(project.doneTruncated, true);
+    assert.equal(project.truncated, false);
   });
 
   it("renders the loop's halt notice above the queue sections", async (t) => {

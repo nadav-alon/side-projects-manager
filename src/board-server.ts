@@ -116,7 +116,7 @@ export const BOARD_PAGE = `<!doctype html>
   <main id="columns" hidden></main>
 </div>
 <script type="module">
-import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, landedTruncationNotices, queueNotice, projectColour, queueSections, landedDays, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
+import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, landedTail, columnHeading, queueNotice, projectColour, queueSections, landedDays, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -258,7 +258,7 @@ function draw() {
     ...shown.map((column) => {
       const mine = cards.filter((card) => card.column === column.id);
       const node = element("section", undefined, "column");
-      node.append(element("h2", column.title + " (" + mine.length + ")"), ...mine.map(cardNode));
+      node.append(element("h2", columnHeading(column, mine.length, snapshot, enabled)), ...mine.map(cardNode));
       return node;
     }),
   );
@@ -270,7 +270,6 @@ function draw() {
 function renderLanded() {
   const days = landedDays(snapshot);
   document.getElementById("landed").replaceChildren(
-    ...landedTruncationNotices(snapshot).map((text) => element("p", text, "notice")),
     ...(days.length === 0 ? [element("p", "Nothing has landed in the last 30 days.", "notice")] : []),
     ...days.flatMap(({ day, entries }) => [
       element("h2", day),
@@ -280,6 +279,7 @@ function renderLanded() {
         return node;
       }),
     ]),
+    ...[landedTail(snapshot)].flatMap((text) => (text === undefined ? [] : [element("p", text, "ref")])),
   );
 }
 

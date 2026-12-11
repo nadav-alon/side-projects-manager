@@ -138,8 +138,13 @@ export interface BoardProject {
   verdict?: ProjectVerdict;
   /** Where the loop walks this project among the others, from 0; absent when it has no eligible ticket. */
   queueRank?: number;
-  /** More open issues, or more recently closed ones, than one read keeps: what the board and queue show for this project was cut off. */
+  /** More open issues than one read keeps: what the board and queue show for this project was cut off. */
   truncated: boolean;
+  /**
+   * More issues closed in the Done window than one read keeps. The read is newest first, so only
+   * the Done column's oldest cards are missing: the board marks its count open-ended rather than warning.
+   */
+  doneTruncated: boolean;
   /** More tickets closed as completed in the window than one read keeps: the Landed tab's list for this project was cut off. */
   landedTruncated: boolean;
   issues: BoardIssue[];
@@ -251,7 +256,8 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
         paused: read.project.paused,
         ...(entry !== undefined && { verdict: entry.outcome.verdict }),
         ...(eligible.length > 0 && { queueRank: rank }),
-        truncated: read.open.truncated || read.closed.truncated,
+        truncated: read.open.truncated,
+        doneTruncated: read.closed.truncated,
         landedTruncated: read.landed.truncated,
         issues: issuesOf(read, eligible),
         landed: read.landed.announcements

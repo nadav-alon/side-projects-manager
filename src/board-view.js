@@ -282,8 +282,9 @@ export function readTime(iso, now = new Date()) {
 
 /**
  * What the Board and Queue tabs say of each project whose read was cut off —
- * more open or recently closed issues than one read keeps — so some of what
- * they show for it may be missing. Empty when every project was read whole.
+ * more open issues than one read keeps — so some of what they show for it may
+ * be missing. Empty when every project was read whole. A cut closed read is
+ * not named here: `columnHeading` marks the Done count instead.
  */
 export function truncationNotices(snapshot) {
   return snapshot.projects
@@ -292,14 +293,26 @@ export function truncationNotices(snapshot) {
 }
 
 /**
- * What the Landed tab says of each project whose announcements read was cut off — more tickets
- * closed as completed in the window than one read keeps — so some announcements may be missing.
- * Empty when every project was read whole.
+ * The line the Landed tab ends with when any project's announcements read was cut off — more
+ * tickets closed as completed in the window than one read keeps. The read is newest first, so
+ * only the oldest are missing. `undefined` when every project was read whole.
  */
-export function landedTruncationNotices(snapshot) {
-  return snapshot.projects
-    .filter((project) => project.landedTruncated)
-    .map((project) => project.repo + ": its read was cut off, as more tickets closed in the last 30 days than one read keeps, so some announcements are missing here.");
+export function landedTail(snapshot) {
+  return snapshot.projects.some((project) => project.landedTruncated)
+    ? "Older announcements are not shown: more tickets closed in the last 30 days than one read keeps."
+    : undefined;
+}
+
+/**
+ * A Board column's heading with its card count, as "Done (3)". Done's count reads "200+" when the
+ * closed read of a project `repos` shows (every project, absent) was cut off: its oldest cards are
+ * missing by design, so the count says so rather than a warning.
+ */
+export function columnHeading(column, count, snapshot, repos) {
+  const cut =
+    column.id === "done" &&
+    snapshot.projects.some((project) => project.doneTruncated && (repos === undefined || repos.has(project.repo)));
+  return column.title + " (" + count + (cut ? "+" : "") + ")";
 }
 
 /**
