@@ -9,6 +9,7 @@ import {
   NEEDS_TRIAGE_LABEL,
   READY_DISCOVERY_LABEL,
   READY_FOR_AGENT_LABEL,
+  ANNOUNCEMENT_MARKER,
   READY_FOR_HUMAN_LABEL,
   SIZE_S_LABEL,
   TURBOABLE_LABEL,
@@ -3577,5 +3578,32 @@ describe("ghIssueTracker.createFindingTicket and closeFiledReviewTicket", () => 
     assert.equal(valueOf(close, "--comment"), "Filed #1.");
     assert.equal(valueOf(close, "--reason"), "completed");
     assert.equal(valueOf(callWith(calls, "issue", "edit") ?? [], "--remove-label"), READY_FOR_AGENT_LABEL);
+  });
+});
+
+describe("ghIssueTracker.hasAnnouncementComment", () => {
+  const TICKET = { repo: repoSlug("nadav-alon/pilot"), number: issueNumber(7) };
+
+  it("reads the ticket's comments and answers what gh computes from them", async (t) => {
+    const gh = await recordingGh(t, `case "$1 $2" in "issue view") echo true ;; esac`);
+
+    assert.equal(await ghIssueTracker().hasAnnouncementComment(TICKET), true);
+
+    const view = callWith(await gh.calls(), "issue", "view", "7");
+    assert.equal(valueOf(view, "--repo"), TICKET.repo);
+    assert.equal(valueOf(view, "--json"), "comments");
+    assert.ok((valueOf(view, "--jq") ?? "").includes(`startswith("${ANNOUNCEMENT_MARKER}")`));
+  });
+
+  it("answers false when gh says no comment opens with the marker", async (t) => {
+    await recordingGh(t, `case "$1 $2" in "issue view") echo false ;; esac`);
+
+    assert.equal(await ghIssueTracker().hasAnnouncementComment(TICKET), false);
+  });
+
+  it("raises a read failure, since it says nothing about the ticket", async (t) => {
+    await recordingGh(t, `case "$1 $2" in "issue view") echo "rate limited" >&2; exit 1 ;; esac`);
+
+    await assert.rejects(ghIssueTracker().hasAnnouncementComment(TICKET), /rate limited/);
   });
 });

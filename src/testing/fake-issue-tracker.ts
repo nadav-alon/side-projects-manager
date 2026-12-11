@@ -28,6 +28,7 @@ import type {
   GrantConsent,
 } from "../ports/index.ts";
 import {
+  ANNOUNCEMENT_MARKER,
   BUMP_TICKET_LABELS,
   READY_FOR_AGENT_LABEL,
   READY_FOR_HUMAN_LABEL,
@@ -241,6 +242,8 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
 
   /** Plain comments posted, in the order they were posted. */
   readonly comments: FakeComment[] = [];
+  /** Comments a ticket already carried before the run, which `comments` does not count as posted. */
+  readonly seededComments: FakeComment[] = [];
 
   /** Discovered tickets opened, in the order they were opened. */
   readonly discoveredTickets: FakeDiscoveredTicket[] = [];
@@ -888,6 +891,16 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   /** Records the comment. Touches no label, the way the real tracker's plain comment does. */
   async comment(ticket: Ticket, comment: string): Promise<void> {
     this.comments.push({ ticket, comment });
+  }
+
+  /** Whether a comment this fake was given, or was seeded with, on `ticket` opens with the marker. */
+  async hasAnnouncementComment(ticket: IssueReference): Promise<boolean> {
+    return [...this.comments, ...this.seededComments].some(
+      (posted) =>
+        posted.ticket.repo === ticket.repo &&
+        posted.ticket.number === ticket.number &&
+        posted.comment.startsWith(ANNOUNCEMENT_MARKER),
+    );
   }
 
   /** Puts `TURBOABLE_LABEL` on `ticket`, as the real tracker does once it has made sure the label exists. */
