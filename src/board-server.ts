@@ -52,6 +52,7 @@ export const BOARD_PAGE = `<!doctype html>
   .card:hover, .tile:hover { transform: translateY(-2px); box-shadow: 0 6px 14px -6px var(--shadow), -3px 0 12px -6px var(--project, var(--accent)); }
   .swatch { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; background: var(--project, var(--line)); }
   .card.blocked, .card.greyed { opacity: .55; }
+  .card.blocking { opacity: 1; outline: 2px solid var(--error); outline-offset: 2px; }
   .error { color: var(--error); }
   #columns > .notice { grid-column: 1 / -1; margin: 0; }
   .notice { background: var(--notice-bg); border: 1px solid var(--notice-line); border-radius: 6px; padding: .5rem .75rem; }
@@ -157,8 +158,18 @@ function pullRequestBadges(pullRequest) {
   ];
 }
 
+/**
+ * Tags a card with its ticket's \`repo#number\`, and a blocked one with its blockers' too, so hovering
+ * or focusing it can outline the cards that block it.
+ */
+function keyed(node, ticket, blockerKeys) {
+  node.dataset.ticket = ticket.repo + "#" + ticket.number;
+  if (blockerKeys.length > 0) node.dataset.blockers = blockerKeys.join(" ");
+  return node;
+}
+
 function cardNode(card) {
-  const node = linkNode("card" + (card.blocked ? " blocked" : ""), card);
+  const node = keyed(linkNode("card" + (card.blocked ? " blocked" : ""), card), card, card.blockerKeys ?? []);
   node.append(element("div", card.title), element("div", card.repo + "#" + card.number, "ref"));
   if (card.kind !== "implementation") node.append(badge(card.kind));
   if (card.parent) {
@@ -289,7 +300,7 @@ function isHeld(ticket) {
 }
 
 function queueTicketNode(ticket) {
-  const node = linkNode("card" + (isHeld(ticket) ? " greyed" : ""), ticket);
+  const node = keyed(linkNode("card" + (isHeld(ticket) ? " greyed" : ""), ticket), ticket, ticket.blockers);
   node.append(element("div", ticket.title), element("div", ticket.repo + "#" + ticket.number, "ref"));
   if (ticket.priority) node.append(badge("priority " + ticket.priority));
   if (ticket.size) node.append(badge("size " + ticket.size));
@@ -557,6 +568,20 @@ async function load() {
 }
 
 document.getElementById("refresh").addEventListener("click", load);
+
+/** Outlines, or stops outlining, every shown card that blocks the card \`event\` entered or left. */
+function showBlockers(event, on) {
+  const card = event.target.closest?.("[data-blockers]");
+  if (!card || card.contains(event.relatedTarget)) return;
+  const keys = new Set(card.dataset.blockers.split(" "));
+  for (const node of document.querySelectorAll("[data-ticket]")) {
+    if (keys.has(node.dataset.ticket)) node.classList.toggle("blocking", on);
+  }
+}
+document.addEventListener("mouseover", (event) => showBlockers(event, true));
+document.addEventListener("mouseout", (event) => showBlockers(event, false));
+document.addEventListener("focusin", (event) => showBlockers(event, true));
+document.addEventListener("focusout", (event) => showBlockers(event, false));
 
 // A pull that changes the board restarts its server with the new page; an open tab watches the page's version
 // and reloads onto it, keeping its tab and the projects switched off. Only the version is read, never GitHub.

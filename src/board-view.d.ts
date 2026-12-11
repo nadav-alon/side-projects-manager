@@ -32,6 +32,7 @@ export interface BoardCard {
   noTriageLabel: boolean;
   blocked: boolean;
   blockers: string[];
+  blockerKeys: string[];
   pullRequest?: BoardPullRequest;
   parent?: BoardParent;
   machineTickets: string[];
