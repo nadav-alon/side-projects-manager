@@ -17,6 +17,8 @@ import {
   DEFAULT_BUDGET,
   MergeabilityUnknown,
   NEEDS_REBASE,
+  ANNOUNCEMENT_MARKER,
+  announcement,
   READY_FOR_AGENT_LABEL,
   READY_FOR_HUMAN_LABEL,
   READY_FOR_HUMAN_PULL_REQUEST_LABEL,
@@ -54,6 +56,7 @@ import {
   type ChecksStatus,
   type CommitSha,
   type Discovery,
+  type Announcement,
   type Nits,
   type OpenInvocation,
   type RebaseTicket,
@@ -1875,6 +1878,7 @@ describe("morningLoop", () => {
         failure?: string;
         gist?: TicketGist;
         nits?: Nits;
+        announcement?: Announcement;
         discoveries?: Discovery[];
         discoveriesDropped?: number;
       } = {},
@@ -1894,6 +1898,7 @@ describe("morningLoop", () => {
               tokensUsed: tokenCount(42_000),
               ...(run.gist !== undefined && { gist: run.gist }),
               ...(run.nits !== undefined && { nits: run.nits }),
+              ...(run.announcement !== undefined && { announcement: run.announcement }),
               ...(run.discoveries !== undefined && { discoveries: run.discoveries }),
               ...(run.discoveriesDropped !== undefined && {
                 discoveriesDropped: run.discoveriesDropped,
@@ -2021,6 +2026,32 @@ describe("morningLoop", () => {
           nits,
         },
       ]);
+    });
+
+    it("posts the run's announcement on its ticket, under the marker, when the pull request opens", async () => {
+      const ports = fakePorts();
+      const given = announcement("The board now shows what landed.");
+      const ticket = ran(ports, { announcement: given });
+
+      await morningLoop(ports);
+
+      assert.deepEqual(
+        ports.tracker.comments.filter(({ comment }) => comment.startsWith(ANNOUNCEMENT_MARKER)),
+        [{ ticket, comment: `${ANNOUNCEMENT_MARKER}\n${given}` }],
+      );
+      assert.equal(ports.repoHost.pullRequests[0]?.announcement, given);
+    });
+
+    it("posts no announcement comment for a run that gave none", async () => {
+      const ports = fakePorts();
+      ran(ports);
+
+      await morningLoop(ports);
+
+      assert.deepEqual(
+        ports.tracker.comments.filter(({ comment }) => comment.startsWith(ANNOUNCEMENT_MARKER)),
+        [],
+      );
     });
 
     it("is not opened for a run that committed nothing, gist or not", async () => {
