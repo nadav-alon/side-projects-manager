@@ -89,7 +89,8 @@ const valueOf = (issue, prefix) =>
  * model, turboable — plus `kind`, the ticket's kind, `parent`, the chip of the
  * supertask it belongs to, and `machineTickets`, the kinds of open machine
  * tickets that serve it. A blocked card has `blocked` set and its `blockers`
- * listed, repo included.
+ * listed, repo included, with `blockerKeys` naming each as `repo#number`
+ * whatever its repo, so the page can find the blocking card.
  */
 export function boardCards(snapshot) {
   const cards = [];
@@ -105,7 +106,8 @@ export function boardCards(snapshot) {
       if (column === undefined) {
         continue;
       }
-      const blockers = (issue.openBlockers ?? []).map(
+      const openBlockers = issue.openBlockers ?? [];
+      const blockers = openBlockers.map(
         ({ repo, number }) => (repo === project.repo ? `#${number}` : `${repo}#${number}`),
       );
       cards.push({
@@ -123,6 +125,7 @@ export function boardCards(snapshot) {
         noTriageLabel: column === "triage" && !TRIAGE_LABELS.some((name) => hasLabel(issue, name)),
         blocked: blockers.length > 0,
         blockers,
+        blockerKeys: openBlockers.map(({ repo, number }) => `${repo}#${number}`),
         ...(issue.pullRequest !== undefined && { pullRequest: issue.pullRequest }),
         ...(issue.parent !== undefined && { parent: issue.parent }),
         machineTickets: machine

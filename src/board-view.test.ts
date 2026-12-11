@@ -179,6 +179,7 @@ describe("boardCards", () => {
 
     assert.equal(card?.blocked, true);
     assert.deepEqual(card?.blockers, ["#5", "nadav-alon/other#7"]);
+    assert.deepEqual(card?.blockerKeys, [`${PILOT}#5`, "nadav-alon/other#7"]);
   });
 
   it("shows an open machine ticket as a badge on the ticket it serves, not as a card", () => {
