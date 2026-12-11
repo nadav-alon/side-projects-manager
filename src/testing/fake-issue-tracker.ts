@@ -42,7 +42,6 @@ import {
   TURBOABLE_LABEL,
   GRANT_LABELS,
   carriesReadyDiscoveryLabel,
-  ANNOUNCEMENT_MARKER,
   isAnnounceable,
   carriesReadyForAgent,
   carriesSpecReviewLabel,

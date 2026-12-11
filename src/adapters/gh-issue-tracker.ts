@@ -47,7 +47,6 @@ import {
   GRANT_LABELS,
   type GrantLabel,
   carriesReadyDiscoveryLabel,
-  ANNOUNCEMENT_MARKER,
   isAnnounceable,
   carriesReadyForAgent,
   carriesSpecReviewLabel,
