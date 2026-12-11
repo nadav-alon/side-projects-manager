@@ -3455,6 +3455,15 @@ describe("ghIssueTracker.listUiReviewTickets", () => {
 
     await assert.rejects(ghIssueTracker().listUiReviewTickets(PILOT, "design-review"), /closedAt/);
   });
+
+  it("refuses a review that reports no creation date", async (t) => {
+    await recordingGh(
+      t,
+      listing([{ number: 3, title: "x", body: "", labels: [], state: "OPEN", createdAt: "nope", closedAt: "0001-01-01T00:00:00Z" }]),
+    );
+
+    await assert.rejects(ghIssueTracker().listUiReviewTickets(PILOT, "design-review"), /createdAt/);
+  });
 });
 
 describe("ghIssueTracker.listRecentlyClosedIssues", () => {

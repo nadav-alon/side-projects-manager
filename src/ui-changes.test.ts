@@ -249,6 +249,19 @@ describe("gatherUiChanges", () => {
     assert.equal(compared, 0);
   });
 
+  it("returns the changes when the newest ticket was filed exactly 7 days ago", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const closed = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Closed" });
+    tracker.createdOutOfBand(closed, new Date(NOW.getTime() - 7 * DAY));
+    tracker.closeOutOfBand(closed, new Date(NOW.getTime() - 6.5 * DAY));
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.addDefaultBranchCommit(PILOT, new Date(NOW.getTime() - 6.5 * DAY), FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [], cutOff: false });
+
+    assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW)).outcome, "changes");
+  });
+
   it("returns the changes once the newest ticket was filed 8 days ago", async () => {
     const tracker = new FakeIssueTracker();
     const repoHost = new FakeRepoHost();

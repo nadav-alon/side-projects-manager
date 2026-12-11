@@ -7,6 +7,7 @@ import type {
   Ticket,
   UiReviewKind,
 } from "./ports/index.ts";
+import { milliseconds } from "./ports/index.ts";
 
 /** The verbs a gather calls, narrowed to what it needs. */
 export interface UiChangesPorts {
@@ -67,15 +68,15 @@ export interface RecentReview {
 }
 
 /** How long after a review of a kind is filed the project is offered no other of it. */
-const REVIEW_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+const REVIEW_INTERVAL_MS = milliseconds(7 * 24 * 60 * 60 * 1000);
 
 /**
  * Gathers the UI changes in `repo` since its last review of `kind`: the
  * default branch's commit at the instant the closed review with the largest
  * `closedAt` closed, or the repo's first commit where none closed.
  *
- * An open review wins; then a review of the kind filed less than 7 days
- * before `now`, open or closed, comes back as `recent-review` with no compare
+ * An open review wins; then a review of the kind filed less than
+ * {@link REVIEW_INTERVAL_MS} before `now`, open or closed, comes back as `recent-review` with no compare
  * made.
  *
  * The caller supplies a project that declares `ui: true`; this reads no
