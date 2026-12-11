@@ -531,8 +531,7 @@ describe("landedDays", () => {
     });
   });
 
-  it("leaves out the projects switched off, and is empty where nothing landed", () => {
-    assert.deepEqual(landedDays(snapshot, { repos: new Set([OTHER]) }).map(({ day }) => day), ["2026-12-10"]);
-    assert.deepEqual(landedDays(snapshot, { repos: new Set() }), []);
+  it("is empty where nothing landed", () => {
+    assert.deepEqual(landedDays({ ...snapshot, projects: [] }), []);
   });
 });

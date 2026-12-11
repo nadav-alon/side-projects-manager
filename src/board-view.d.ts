@@ -106,4 +106,4 @@ export interface LandedDay {
   entries: LandedEntry[];
 }
 
-export function landedDays(snapshot: BoardSnapshot, filter?: { repos?: ReadonlySet<RepoSlug> }): LandedDay[];
+export function landedDays(snapshot: BoardSnapshot): LandedDay[];

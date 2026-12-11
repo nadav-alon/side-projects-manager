@@ -265,16 +265,19 @@ export function queueSections(snapshot) {
     });
 }
 
+const two = (value) => String(value).padStart(2, "0");
+
+/** The local calendar day of `date`, "2026-12-09". */
+const localDay = (date) => date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate());
+
 /**
  * The snapshot's read time in the browser's local time, to the minute ("13:36"),
  * with the local date ahead of it ("2026-12-09 13:36") when it is not `now`'s day.
  */
 export function readTime(iso, now = new Date()) {
   const read = new Date(iso);
-  const two = (value) => String(value).padStart(2, "0");
-  const day = (date) => date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate());
   const time = two(read.getHours()) + ":" + two(read.getMinutes());
-  return day(read) === day(now) ? time : day(read) + " " + time;
+  return localDay(read) === localDay(now) ? time : localDay(read) + " " + time;
 }
 
 /**
@@ -326,17 +329,15 @@ export function supertaskProgress(entry) {
 }
 
 /**
- * The Landed tab: the announcements of the projects in `repos` (all, when absent), grouped by the
+ * The Landed tab: the announcements of every project, grouped by the
  * local day the ticket closed, newest day first and, within a day, newest first. Each entry carries
  * its `repo`, `number`, `title`, `url`, `announcement` and whether it is a `supertask`. Empty where
  * nothing landed.
  */
-export function landedDays(snapshot, { repos } = {}) {
-  const two = (value) => String(value).padStart(2, "0");
-  const dayOf = (date) => date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate());
+export function landedDays(snapshot) {
   const entries = [];
   for (const project of snapshot.projects) {
-    if (!("landed" in project) || (repos !== undefined && !repos.has(project.repo))) {
+    if (!("landed" in project)) {
       continue;
     }
     for (const landed of project.landed) {
@@ -346,7 +347,7 @@ export function landedDays(snapshot, { repos } = {}) {
   entries.sort((a, b) => b.closedAt - a.closedAt);
   const days = [];
   for (const { repo, closedAt, landed } of entries) {
-    const day = dayOf(closedAt);
+    const day = localDay(closedAt);
     if (days.at(-1)?.day !== day) {
       days.push({ day, entries: [] });
     }
