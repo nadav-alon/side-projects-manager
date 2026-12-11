@@ -20,12 +20,11 @@ Deliberately set aside. Not one of the five canonical triage roles above — a l
 to hold a ticket back from the loop.
 
 | Label    | Meaning                                                                      |
-| -------- | ----------------------------------------------------------------------------- |
+| -------- | ---------------------------------------------------------------------------- |
 | `parked` | Deliberately set aside; never picked by the loop until a person relabels it. |
 
 - A label may not exist yet in a given repo: create it on first use (`gh label create parked`)
   before `gh issue edit --add-label`.
-- The loop never removes it; a person relabels the ticket to bring it back.
 
 ## Ticket priority labels
 
