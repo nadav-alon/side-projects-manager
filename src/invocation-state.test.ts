@@ -151,6 +151,21 @@ describe("invocationState", () => {
     });
   });
 
+  describe("recordAnnouncementWatermark", () => {
+    it("saves the watermark and keeps it through a later run's cost", async () => {
+      const store = new FakeStore();
+      const invocation = invocationState({ store }, EMPTY_STATE, TODAY, noForeignFields);
+      const watermark = new Date("2026-01-01T08:00:00.000Z");
+      const at = new Date("2026-01-01T09:00:00.000Z");
+
+      await invocation.recordAnnouncementWatermark(PILOT, watermark);
+      invocation.recordRunCost(PILOT, { at, tokensUsed: tokenCount(1_000) });
+
+      assert.deepEqual((await store.loadState()).projects.get(PILOT)?.announcementWatermark, watermark);
+      assert.deepEqual(invocation.projectStates().get(PILOT)?.announcementWatermark, watermark);
+    });
+  });
+
   describe("recordRunStarted and recordRunEnded", () => {
     const RUN = {
       kind: "review" as const,

@@ -358,6 +358,7 @@ export {
   isGrantLabel,
   grantMatches,
   hasAnnouncedOn,
+  withAnnouncementWatermark,
   recordInfrastructureFailureSalvage,
   recordRunSpanEnded,
   recordGrant,
