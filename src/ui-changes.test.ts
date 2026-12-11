@@ -38,53 +38,76 @@ describe("gatherUiChanges", () => {
     ]);
   });
 
-  it("lists a changed package.json with its patch, and counts a change to it alone", async () => {
+  const pinPatch = (from: string | null, to: string | null): string =>
+    [
+      "@@ -5,3 +5,3 @@",
+      '   "dependencies": {',
+      ...(from === null ? [] : [`-    "household-ui": "github:nadav-alon/household-ui#${from}",`]),
+      ...(to === null ? [] : [`+    "household-ui": "github:nadav-alon/household-ui#${to}",`]),
+      "   }",
+    ].join("\n");
+
+  /** The gather where the only change is a root package.json carrying `patch`. */
+  async function gatheredWithManifest(patch: string | undefined, cutOff = false): Promise<UiChanges> {
     const tracker = new FakeIssueTracker();
     const repoHost = new FakeRepoHost();
     repoHost.setFirstCommit(PILOT, FIRST);
     repoHost.setComparison(PILOT, FIRST, {
-      files: [{ path: "package.json", status: "modified", changes: 2, additions: 1, deletions: 1, patch: "@@ pin @@" }],
-      cutOff: false,
+      files: [{ path: "package.json", status: "modified", ...(patch !== undefined && { patch }) }],
+      cutOff,
     });
+    repoHost.setFileAt(PILOT, "package.json", FIRST, JSON.stringify({ dependencies: { "household-ui": "github:nadav-alon/household-ui#v1.2.0" } }));
+    repoHost.setFile(PILOT, "package.json", JSON.stringify({ dependencies: { "household-ui": "github:nadav-alon/household-ui#v1.3.0" } }));
+    return changes(tracker, repoHost, "ux-review");
+  }
 
-    assert.deepEqual(await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW), {
-      outcome: "changes",
-      base: FIRST,
-      files: [{ path: "package.json", status: "modified", additions: 1, deletions: 1, patch: "@@ pin @@" }],
-      tooBig: false,
-    });
-  });
+  it("reports a pin the manifest's patch moves as {from, to}, listing no package.json", async () => {
+    const gathered = await gatheredWithManifest(pinPatch("v1.2.0", "v1.3.0"));
 
-  it("strips a UI file's patch beside a package.json that keeps its own", async () => {
-    const tracker = new FakeIssueTracker();
-    const repoHost = new FakeRepoHost();
-    repoHost.setFirstCommit(PILOT, FIRST);
-    repoHost.setComparison(PILOT, FIRST, {
-      files: [
-        { path: "a.tsx", status: "modified", patch: "@@ ui @@" },
-        { path: "package.json", status: "modified", patch: "@@ pin @@" },
-      ],
-      cutOff: false,
-    });
-
-    assert.deepEqual((await changes(tracker, repoHost, "ux-review")).files, [
-      { path: "a.tsx", status: "modified" },
-      { path: "package.json", status: "modified", patch: "@@ pin @@" },
-    ]);
-  });
-
-  it("does not set tooBig for a package.json without a patch", async () => {
-    const tracker = new FakeIssueTracker();
-    const repoHost = new FakeRepoHost();
-    repoHost.setFirstCommit(PILOT, FIRST);
-    repoHost.setComparison(PILOT, FIRST, {
-      files: [{ path: "package.json", status: "modified" }],
-      cutOff: false,
-    });
-
-    const gathered = await changes(tracker, repoHost, "ux-review");
+    assert.deepEqual(gathered.pin, { from: "v1.2.0", to: "v1.3.0" });
+    assert.deepEqual(gathered.files, []);
     assert.equal(gathered.tooBig, false);
-    assert.deepEqual(gathered.files, [{ path: "package.json", status: "modified" }]);
+  });
+
+  it("reports no pin for a dependency bump elsewhere in package.json", async () => {
+    const gathered = await gatheredWithManifest('@@ -1 +1 @@\n-    "left-pad": "1.0.0",\n+    "left-pad": "1.1.0",');
+
+    assert.equal("pin" in gathered, false);
+  });
+
+  it("reports a pin added with from null, and a pin removed with to null", async () => {
+    assert.deepEqual((await gatheredWithManifest(pinPatch(null, "v1.0.0"))).pin, { from: null, to: "v1.0.0" });
+    assert.deepEqual((await gatheredWithManifest(pinPatch("v1.0.0", null))).pin, { from: "v1.0.0", to: null });
+  });
+
+  it("reads the pin at both commits where the manifest has no patch", async () => {
+    assert.deepEqual((await gatheredWithManifest(undefined)).pin, { from: "v1.2.0", to: "v1.3.0" });
+  });
+
+  it("reads the pin at both commits where the comparison was cut off, even with a patch", async () => {
+    assert.deepEqual((await gatheredWithManifest("@@ not the pin @@", true)).pin, { from: "v1.2.0", to: "v1.3.0" });
+  });
+
+  it("reads a cut-off comparison's pin though package.json is not listed, and reports an unchanged one as none", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [], cutOff: true });
+    const manifest = JSON.stringify({ dependencies: { "household-ui": "github:nadav-alon/household-ui#v1.2.0" } });
+    repoHost.setFileAt(PILOT, "package.json", FIRST, manifest);
+    repoHost.setFile(PILOT, "package.json", manifest);
+
+    assert.equal("pin" in (await changes(tracker, repoHost, "ux-review")), false);
+  });
+
+  it("reads a pin missing at the base as added", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [{ path: "package.json" }], cutOff: false });
+    repoHost.setFile(PILOT, "package.json", JSON.stringify({ dependencies: { "household-ui": "github:nadav-alon/household-ui#v1.0.0" } }));
+
+    assert.deepEqual((await changes(tracker, repoHost, "ux-review")).pin, { from: null, to: "v1.0.0" });
   });
 
   it("leaves out a nested package.json", async () => {
@@ -92,11 +115,13 @@ describe("gatherUiChanges", () => {
     const repoHost = new FakeRepoHost();
     repoHost.setFirstCommit(PILOT, FIRST);
     repoHost.setComparison(PILOT, FIRST, {
-      files: [{ path: "apps/x/package.json", status: "modified", patch: "@@ pin @@" }],
+      files: [{ path: "apps/x/package.json", status: "modified", patch: pinPatch("v1.2.0", "v1.3.0") }],
       cutOff: false,
     });
 
-    assert.deepEqual((await changes(tracker, repoHost, "ux-review")).files, []);
+    const gathered = await changes(tracker, repoHost, "ux-review");
+    assert.deepEqual(gathered.files, []);
+    assert.equal("pin" in gathered, false);
   });
 
   it("counts from the repo's first commit when no review of the kind closed", async () => {

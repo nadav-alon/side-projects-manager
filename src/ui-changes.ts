@@ -2,33 +2,50 @@ import type {
   CommitSha,
   ComparedFile,
   IssueTracker,
+  ReleaseTag,
   RepoHost,
   RepoSlug,
   Ticket,
   UiReviewKind,
 } from "./ports/index.ts";
-import { milliseconds } from "./ports/index.ts";
+import { isReleaseTag, milliseconds, repoOwner, repoSlug } from "./ports/index.ts";
+import { packagePins } from "./package-pins.ts";
 
 /** The verbs a gather calls, narrowed to what it needs. */
 export interface UiChangesPorts {
   tracker: Pick<IssueTracker, "listUiReviewTickets">;
-  repoHost: Pick<RepoHost, "readFirstCommit" | "readDefaultBranchCommitAt" | "compareFilesSince">;
+  repoHost: Pick<RepoHost, "readFirstCommit" | "readDefaultBranchCommitAt" | "compareFilesSince" | "readFile" | "readFileAt">;
 }
 
 /** The file extensions that make a file part of a project's UI. */
 const UI_EXTENSIONS = [".tsx", ".css", ".html"] as const;
 
-/** The manifest whose diff carries the household-ui pin, listed with its patch. */
+/** The manifest whose diff or text carries the household-ui pin. */
 const MANIFEST = "package.json";
+
+/** The household-ui kit's repo name, the `<package>` of its pin, and its owner. */
+const KIT = "household-ui";
+const KIT_OWNER = repoOwner(repoSlug("nadav-alon/household-ui"));
+
+/** The household-ui pin as a patch line carries it. */
+const PIN_IN_PATCH = /github:nadav-alon\/household-ui#([^"'\s,]+)/;
 
 /**
  * One file changed since the base that bears on the UI: its path and line
- * counts, never the patch of a UI file. A UI file's patch is read for a review
- * kind only once that kind is offered, so a standup stays small however much
- * the UI changed. The root `package.json` alone keeps its patch, for the
- * household-ui pin; it is small.
+ * counts, never its patch. A UI file's patch is read for a review kind only
+ * once that kind is offered, so a standup stays small however much the UI
+ * changed.
  */
-export type UiFile = Omit<ComparedFile, "patch" | "changes"> & { patch?: string };
+export type UiFile = Omit<ComparedFile, "patch" | "changes">;
+
+/**
+ * The household-ui pin where it changed: the tag it had at the base and the
+ * tag it has at the compared head, either `null` where the pin was absent.
+ */
+export interface PinChange {
+  from: ReleaseTag | null;
+  to: ReleaseTag | null;
+}
 
 /**
  * The UI changes since a project's last review of a kind: the commit they are
@@ -39,6 +56,8 @@ export interface UiChanges {
   outcome: "changes";
   base: CommitSha;
   files: UiFile[];
+  /** The household-ui pin change since `base`; absent where the pin is unchanged. */
+  pin?: PinChange;
   /**
    * Whether the change is too big to hand over whole: the host cut its
    * comparison off, or a UI file came without a patch. Never dropped — the
@@ -112,15 +131,60 @@ export async function gatherUiChanges(
   const listed: UiFile[] = [];
   let tooBig = cutOff;
   for (const file of files) {
-    const { patch, changes: _changes, ...listing } = file;
+    const { patch: _patch, changes: _changes, ...listing } = file;
     if (isUi(file.path) || (file.previous !== undefined && isUi(file.previous))) {
       listed.push(listing);
       tooBig ||= lacksPatchForSize(file);
-    } else if (file.path === MANIFEST) {
-      listed.push(patch === undefined ? listing : { ...listing, patch });
     }
   }
-  return { outcome: "changes", base, files: listed, tooBig };
+  const pin = await pinChange(ports.repoHost, repo, base, files, cutOff);
+  return { outcome: "changes", base, files: listed, ...(pin && { pin }), tooBig };
+}
+
+/**
+ * How the household-ui pin moved since `base`, or `undefined` where it did
+ * not. Read from the root manifest's patch; where the manifest came without
+ * one, or the comparison was cut off so it may be missing from the listing,
+ * from the manifest itself at `base` and on the default branch.
+ */
+async function pinChange(
+  repoHost: UiChangesPorts["repoHost"],
+  repo: RepoSlug,
+  base: CommitSha,
+  files: ComparedFile[],
+  cutOff: boolean,
+): Promise<PinChange | undefined> {
+  const manifest = files.find(({ path }) => path === MANIFEST);
+  if (manifest === undefined && !cutOff) {
+    return undefined;
+  }
+  const change =
+    manifest?.patch !== undefined && !cutOff
+      ? pinInPatch(manifest.patch)
+      : {
+          from: pinIn(await repoHost.readFileAt(repo, MANIFEST, base)),
+          to: pinIn(await repoHost.readFile(repo, MANIFEST)),
+        };
+  return change.from === change.to ? undefined : change;
+}
+
+/** The household-ui tag a manifest's text pins, or `null` where it pins none. */
+function pinIn(manifest: string | undefined): ReleaseTag | null {
+  return (manifest !== undefined && packagePins(manifest, KIT_OWNER).find(({ package: name }) => name === KIT)?.tag) || null;
+}
+
+/** The household-ui tags a manifest's patch removes and adds, `null` where it does neither. */
+function pinInPatch(patch: string): PinChange {
+  const tagOn = (marker: "-" | "+"): ReleaseTag | null => {
+    for (const line of patch.split("\n")) {
+      const tag = line.startsWith(marker) ? PIN_IN_PATCH.exec(line)?.[1] : undefined;
+      if (tag !== undefined && isReleaseTag(tag)) {
+        return tag;
+      }
+    }
+    return null;
+  };
+  return { from: tagOn("-"), to: tagOn("+") };
 }
 
 /**
