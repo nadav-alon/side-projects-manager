@@ -727,7 +727,8 @@ export interface RepoHost {
    *
    * On an announceable ticket the body records the run's verdict under
    * `ANNOUNCEMENT_MARKER`: `announcement`, or "none" when the run gave
-   * none, so the announcement sweep can tell a ticket a run already judged.
+   * none. The body records that the run judged this ticket; the text, or
+   * "none", is the verdict.
    */
   openDraftPullRequest(
     directory: Checkout,

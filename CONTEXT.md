@@ -491,7 +491,8 @@ their terms, with no ticket narration. An implementation run on an `enhancement`
 parent is asked for one, and leaves it out when a user of the project would not notice the change
 (refactors, harness work, tests). The loop posts it as a comment on the ticket, opening with the
 fixed marker line `📣 Announcement`, when it opens the pull request; the pull request body records
-the run's verdict under the same marker — the text, or "none".
+the run's verdict under the same marker — the text, or "none". A ticket that is asked for one is
+**announceable** (`Ticket.announceable`, `isAnnounceable`): an `enhancement` ticket with no parent.
 _Avoid_: release note, changelog entry
 
 **Ready discovery**:

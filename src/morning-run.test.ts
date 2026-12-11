@@ -18,6 +18,7 @@ import {
   MergeabilityUnknown,
   NEEDS_REBASE,
   ANNOUNCEMENT_MARKER,
+  ENHANCEMENT_LABEL,
   announcement,
   READY_FOR_AGENT_LABEL,
   READY_FOR_HUMAN_LABEL,
@@ -1879,6 +1880,7 @@ describe("morningLoop", () => {
         gist?: TicketGist;
         nits?: Nits;
         announcement?: Announcement;
+        enhancement?: boolean;
         discoveries?: Discovery[];
         discoveriesDropped?: number;
       } = {},
@@ -1888,6 +1890,9 @@ describe("morningLoop", () => {
         number: issueNumber(7),
         title: "Add the thing",
       });
+      if (run.enhancement === true) {
+        ports.tracker.addLabel(ticket, ENHANCEMENT_LABEL);
+      }
       ports.sandbox.result = () =>
         run.failure === undefined
           ? {
@@ -1916,7 +1921,7 @@ describe("morningLoop", () => {
                 discoveriesDropped: run.discoveriesDropped,
               }),
             };
-      return ticket;
+      return run.enhancement === true ? { ...ticket, announceable: true } : ticket;
     }
 
     it("is opened for the branch a run left commits on", async () => {
@@ -2031,7 +2036,7 @@ describe("morningLoop", () => {
     it("posts the run's announcement on its ticket, under the marker, when the pull request opens", async () => {
       const ports = fakePorts();
       const given = announcement("The board now shows what landed.");
-      const ticket = ran(ports, { announcement: given });
+      const ticket = ran(ports, { announcement: given, enhancement: true });
 
       await morningLoop(ports);
 
@@ -2042,9 +2047,21 @@ describe("morningLoop", () => {
       assert.equal(ports.repoHost.pullRequests[0]?.announcement, given);
     });
 
+    it("posts no announcement comment for a non-announceable ticket whose run gave one", async () => {
+      const ports = fakePorts();
+      ran(ports, { announcement: announcement("The board now shows what landed.") });
+
+      await morningLoop(ports);
+
+      assert.deepEqual(
+        ports.tracker.comments.filter(({ comment }) => comment.startsWith(ANNOUNCEMENT_MARKER)),
+        [],
+      );
+    });
+
     it("posts no announcement comment for a run that gave none", async () => {
       const ports = fakePorts();
-      ran(ports);
+      ran(ports, { enhancement: true });
 
       await morningLoop(ports);
 

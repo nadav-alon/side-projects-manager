@@ -22,6 +22,8 @@ import {
   carriesSpecReviewLabel,
   carriesUxReviewLabel,
   carriesDesignReviewLabel,
+  ENHANCEMENT_LABEL,
+  isAnnounceable,
   isDesignReviewTicket,
   carriesSupertaskLabel,
   declaredSize,
@@ -930,5 +932,17 @@ describe("bump ticket titles", () => {
     assert.equal(isBumpTicketFor({ title: "Bump data-platform to v0.2.0" }, "household-ui"), false);
     assert.equal(isBumpTicketFor({ title: "Bump household-ui to main" }, "household-ui"), false);
     assert.equal(isBumpTicketFor({ title: "Fix household-ui" }, "household-ui"), false);
+  });
+});
+
+describe("isAnnounceable", () => {
+  it("holds for an enhancement with no parent, whatever the label's case", () => {
+    assert.equal(isAnnounceable([ENHANCEMENT_LABEL], false), true);
+    assert.equal(isAnnounceable(["bug", "Enhancement"], false), true);
+  });
+
+  it("fails for an enhancement with a parent, and for a ticket that is no enhancement", () => {
+    assert.equal(isAnnounceable([ENHANCEMENT_LABEL], true), false);
+    assert.equal(isAnnounceable(["bug"], false), false);
   });
 });

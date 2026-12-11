@@ -1306,6 +1306,28 @@ describe("ghIssueTracker.listOpenIssues — parent", () => {
   });
 });
 
+describe("ghIssueTracker.listOpenIssues — announceable", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+
+  it("marks an enhancement with no parent, and no other ticket", async (t) => {
+    await recordingGh(
+      t,
+      listing([
+        issue(1, ["enhancement"]),
+        issue(2, ["bug"]),
+        { ...issue(3, ["enhancement"]), parent: linkedIssue("nadav-alon/pilot", 1) },
+      ]),
+    );
+
+    const { issues: listed } = await ghIssueTracker().listOpenIssues(PILOT);
+
+    assert.deepEqual(
+      listed.map((entry) => entry.ticket.announceable),
+      [true, undefined, undefined],
+    );
+  });
+});
+
 /**
  * Telling a review ticket from an implementation ticket on a fresh process,
  * where `createReviewTicket`'s own answer is long gone: the only thing that

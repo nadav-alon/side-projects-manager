@@ -640,7 +640,7 @@ export function carriesDesignReviewLabel(labels: Iterable<string>): boolean {
 
 /**
  * Whether a ticket with `labels`, and a parent or not, is one whose run is
- * asked for an announcement: an enhancement that is no one's sub-issue.
+ * asked for an announcement: an `enhancement` ticket with no parent.
  */
 export function isAnnounceable(labels: Iterable<string>, hasParent: boolean): boolean {
   return !hasParent && carriesLabel(labels, ENHANCEMENT_LABEL);

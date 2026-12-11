@@ -2,11 +2,15 @@ declare const announcementBrand: unique symbol;
 
 /**
  * The marker line an announcement comment opens with, and the pull request
- * body's verdict sits under. Defined once: every reader of an announcement —
- * the spec review, the announcement sweep, the board's Landed tab — finds it
- * by this line.
+ * body's verdict sits under. Defined once; readers find an announcement by
+ * this line.
  */
 export const ANNOUNCEMENT_MARKER = "📣 Announcement";
+
+/** The comment that posts `announcement` on its ticket: the marker line, then the text. */
+export function announcementComment(announcement: Announcement): string {
+  return [ANNOUNCEMENT_MARKER, announcement].join("\n");
+}
 
 /**
  * What a landed change is worth to the project's user, in one or two lines:

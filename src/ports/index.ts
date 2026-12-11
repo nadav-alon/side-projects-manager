@@ -177,7 +177,7 @@ export { EFFORT_LEVELS, effortLevel, isEffortLevel } from "./effort-level.ts";
 export type { EffortLevel } from "./effort-level.ts";
 export { MODEL_NAME_SHAPE, isModelName, modelName } from "./model-name.ts";
 export type { ModelName } from "./model-name.ts";
-export { ANNOUNCEMENT_MARKER, announcement, isAnnouncement } from "./announcement.ts";
+export { ANNOUNCEMENT_MARKER, announcement, announcementComment, isAnnouncement } from "./announcement.ts";
 export type { Announcement } from "./announcement.ts";
 export { isNits, nits } from "./nits.ts";
 export type { Nits } from "./nits.ts";

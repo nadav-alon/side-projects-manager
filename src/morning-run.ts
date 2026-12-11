@@ -58,7 +58,7 @@ import type {
 } from "./ports/index.ts";
 import { fileReviewFindings } from "./review-filing.ts";
 import {
-  ANNOUNCEMENT_MARKER,
+  announcementComment,
   LIVE_WRITE_LABEL,
   PENDING_MERGE_LIMIT,
   PENDING_READY_LIMIT,
@@ -1280,14 +1280,13 @@ async function handOver(
 
   // Best effort: the pull request is open and carries the same text in its
   // body, so a comment that cannot be posted must not fail the handover.
-  if (run.announcement !== undefined) {
+  // Only an announceable ticket's run is asked for one, so one volunteered
+  // on any other is ignored, as the pull request body ignores it.
+  if (ticket.announceable === true && run.announcement !== undefined) {
     try {
-      await ports.tracker.comment(
-        ticket,
-        [ANNOUNCEMENT_MARKER, run.announcement].join("\n"),
-      );
+      await ports.tracker.comment(ticket, announcementComment(run.announcement));
     } catch {
-      // The announcement sweep reads the body's verdict and posts it later.
+      // Best effort: the pull request body carries the same text.
     }
   }
 
