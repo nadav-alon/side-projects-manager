@@ -8,7 +8,8 @@ import {
   type Selection,
 } from "./selection.ts";
 import type { InvocationState } from "./invocation-state.ts";
-import { conflictSweepReport } from "./summary.ts";
+import { SWEEPS } from "./sweeps.ts";
+import { conflictSweepReport, type SweepReport } from "./summary.ts";
 import {
   issueNumber,
   localDay,
@@ -93,10 +94,22 @@ async function drain(
   }
 }
 
-/** How many `/rebase` posts the conflict sweep's report in `selection` counts. */
-function postsIn(selection: InvocationSelection): number {
-  const section = selection.sweepReports()[0]?.section ?? "";
-  return section.split("\n").filter((line) => line.includes(`posted ${REBASE_COMMENT}`)).length;
+/** The report of the scan sweep called `name`, looked up by name so a reordered list does not move it. */
+function reportOf(selection: InvocationSelection, name: string): SweepReport {
+  const scanNames = SWEEPS.filter((sweep) => sweep.runs === "each selection scan").map((sweep) => sweep.name);
+  return selection.sweepReports()[scanNames.indexOf(name)] ?? {};
+}
+
+/** What the conflict sweep reports for `posts` `/rebase` comments, one per scan, on `pullRequest` in `repo`. */
+function postedReport(repo: RepoSlug, pullRequest: PullRequestUrl, posts: number): SweepReport {
+  return conflictSweepReport(
+    Array.from({ length: posts }, () => ({
+      repo,
+      changes: [{ pullRequest, action: "commented" as const }],
+      settled: [],
+      refusals: [],
+    })),
+  );
 }
 
 describe("invocationSelection", () => {
@@ -1702,7 +1715,7 @@ describe("invocationSelection", () => {
       assert.deepEqual(repoHost.labelled, [
         { pullRequest: PULL_REQUEST, label: NEEDS_REBASE },
       ]);
-      assert.deepEqual(selection.sweepReports()[0], conflictSweepReport([
+      assert.deepEqual(reportOf(selection, "conflict sweep"), conflictSweepReport([
         { repo: PILOT, changes: [{ pullRequest: PULL_REQUEST, action: "labelled" }], settled: [PULL_REQUEST], refusals: [] },
       ]));
     });
@@ -1718,7 +1731,7 @@ describe("invocationSelection", () => {
       await selection.next(NO_PULL_REQUESTS);
 
       assert.equal(listOpenPullRequests.mock.callCount(), 0);
-      assert.deepEqual(selection.sweepReports(), [{}, {}]);
+      assert.deepEqual(reportOf(selection, "conflict sweep"), {});
     });
 
     it("sweeps whether or not anything in the project is eligible", async () => {
@@ -1784,7 +1797,7 @@ describe("invocationSelection", () => {
       assert.deepEqual(repoHost.comments, [
         { pullRequest: PULL_REQUEST, body: REBASE_COMMENT },
       ]);
-      assert.equal(postsIn(selection), 1);
+      assert.equal(reportOf(selection, "conflict sweep").aside, postedReport(PILOT, PULL_REQUEST, 1).aside);
     });
 
     it("posts /rebase again once a scan's listing has shown its rebase ticket and that ticket has since closed, in the same invocation", async () => {
@@ -1819,7 +1832,7 @@ describe("invocationSelection", () => {
         { pullRequest: PULL_REQUEST, body: REBASE_COMMENT },
         { pullRequest: PULL_REQUEST, body: REBASE_COMMENT },
       ]);
-      assert.equal(postsIn(selection), 2);
+      assert.equal(reportOf(selection, "conflict sweep").aside, postedReport(PILOT, PULL_REQUEST, 2).aside);
     });
 
     it("reuses the open issues read selection already makes, rather than listing again", async (t) => {
@@ -1843,17 +1856,29 @@ describe("invocationSelection", () => {
       ]);
     });
 
-    it("accumulates every sweep across several calls to next", async () => {
+    it("accumulates every project's sweep across several calls to next into the one report", async () => {
       const store = new FakeStore();
       const tracker = new FakeIssueTracker();
       const repoHost = new FakeRepoHost();
+      const OTHER_PULL_REQUEST = pullRequestUrl("https://github.com/nadav-alon/side-projects-manager/pull/9");
       store.register(PILOT);
+      store.register(MANAGER);
+      repoHost.setOpenPullRequests(PILOT, [
+        { url: PULL_REQUEST, labels: [], closes: issueNumber(1) },
+      ]);
+      repoHost.setOpenPullRequests(MANAGER, [
+        { url: OTHER_PULL_REQUEST, labels: [], closes: issueNumber(1) },
+      ]);
+      repoHost.mergeStatus = () => "conflicting";
       const { selection } = await open(store, tracker, { repoHost });
 
       await selection.next(NO_PULL_REQUESTS);
       await selection.next(NO_PULL_REQUESTS);
 
-      assert.deepEqual(selection.sweepReports(), [{}, {}]);
+      assert.deepEqual(reportOf(selection, "conflict sweep"), conflictSweepReport([
+        { repo: PILOT, changes: [{ pullRequest: PULL_REQUEST, action: "labelled" }], settled: [PULL_REQUEST], refusals: [] },
+        { repo: MANAGER, changes: [{ pullRequest: OTHER_PULL_REQUEST, action: "labelled" }], settled: [OTHER_PULL_REQUEST], refusals: [] },
+      ]));
     });
 
     it("a sweep's refusal does not stop selection", async () => {
@@ -1870,7 +1895,7 @@ describe("invocationSelection", () => {
       const chosen = await selection.next(NO_PULL_REQUESTS);
 
       assert.equal(chosen?.ticket.number, 7);
-      assert.deepEqual(selection.sweepReports()[0], conflictSweepReport([
+      assert.deepEqual(reportOf(selection, "conflict sweep"), conflictSweepReport([
         { repo: PILOT, changes: [], settled: [], refusals: [{ action: "list", error: "host unreachable" }] },
       ]));
     });
@@ -1897,7 +1922,7 @@ describe("invocationSelection", () => {
 
       assert.equal(tracker.specReviewTickets.length, 1);
       assert.equal(tracker.specReviewTickets[0]?.parent.number, 40);
-      assert.match(selection.sweepReports()[1]?.section ?? "", /^## Spec review sweep\n- nadav-alon\/pilot: opened nadav-alon\/pilot#\d+ /);
+      assert.match(reportOf(selection, "spec review sweep").section ?? "", /^## Spec review sweep\n- nadav-alon\/pilot: opened nadav-alon\/pilot#\d+ /);
     });
 
     it("never sweeps a paused project", async (t) => {
@@ -1910,7 +1935,7 @@ describe("invocationSelection", () => {
       await selection.next(NO_PULL_REQUESTS);
 
       assert.equal(listSubIssues.mock.callCount(), 0);
-      assert.deepEqual(selection.sweepReports(), [{}, {}]);
+      assert.deepEqual(reportOf(selection, "spec review sweep"), {});
     });
 
     it("lets the newly opened spec review be selected the same scan it is opened in", async () => {
@@ -1979,7 +2004,7 @@ describe("invocationSelection", () => {
       await selection.next(NO_PULL_REQUESTS);
       await selection.next(NO_PULL_REQUESTS);
 
-      assert.deepEqual(selection.sweepReports(), [{}, {}]);
+      assert.deepEqual(reportOf(selection, "spec review sweep"), {});
     });
 
     it("a sweep's refusal does not stop selection", async () => {
@@ -2005,7 +2030,7 @@ describe("invocationSelection", () => {
       const chosen = await selection.next(NO_PULL_REQUESTS);
 
       assert.equal(chosen?.ticket.number, 7);
-      const section = selection.sweepReports()[1]?.section ?? "";
+      const section = reportOf(selection, "spec review sweep").section ?? "";
       assert.match(section, /^## Spec review sweep\n/);
       assert.match(section, /nadav-alon\/pilot#40/);
       assert.match(section, /tracker unreachable/);
