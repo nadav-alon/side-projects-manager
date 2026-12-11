@@ -126,6 +126,12 @@ describe("boardServer", () => {
 
     assert.deepEqual(badges("ux-review"), ["ux-review"]);
     assert.deepEqual(badges("implementation"), []);
+    const labelled = (noTriageLabel: boolean) =>
+      cardNode({ ...card, kind: "implementation", noTriageLabel })
+        .children.filter((child) => child.className?.startsWith("badge"))
+        .map((child) => child.textContent);
+    assert.deepEqual(labelled(true), ["no triage label"]);
+    assert.deepEqual(labelled(false), []);
     assert.equal(cardNode({ ...card, kind: "implementation" }).properties["--project"], projectColour(repoSlug("o/r")));
     assert.equal(queueTicketNode({ url: card.url, title: "T", repo: "o/r", number: 1, blockers: [] }).properties["--project"], projectColour(repoSlug("o/r")));
   });
