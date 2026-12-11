@@ -2952,6 +2952,42 @@ describe("reading the checks of a head", () => {
     assert.ok(reruns[0]?.includes("11") && reruns[0]?.includes("--failed"));
   });
 
+  it("re-runs a timed-out run, and leaves a cancelled one alone", async (t) => {
+    const gh = await answering(
+      t,
+      [
+        { databaseId: 21, attempt: 1, conclusion: "timed_out" },
+        { databaseId: 22, attempt: 1, conclusion: "cancelled" },
+      ] as unknown as object,
+    );
+
+    assert.equal(await githubRepoHost().rerunFailedRuns(PULL_REQUEST, HEAD), true);
+
+    const reruns = (await gh.calls()).filter((call) => call[0] === "run" && call[1] === "rerun");
+    assert.equal(reruns.length, 1);
+    assert.ok(reruns[0]?.includes("21"));
+  });
+
+  it("re-runs nothing, answering false, on a head with no failed runs", async (t) => {
+    const gh = await answering(t, [{ databaseId: 11, attempt: 1, conclusion: "success" }] as unknown as object);
+
+    assert.equal(await githubRepoHost().rerunFailedRuns(PULL_REQUEST, HEAD), false);
+
+    assert.ok(!(await gh.calls()).some((call) => call[1] === "rerun"));
+  });
+
+  it("answers false, as for red checks, when gh fails to list or re-run", async (t) => {
+    await recordingGh(t, "echo boom >&2; exit 1");
+
+    assert.equal(await githubRepoHost().rerunFailedRuns(PULL_REQUEST, HEAD), false);
+  });
+
+  it("throws naming the malformed run when gh answers outside the declared shape", async (t) => {
+    await answering(t, [{ attempt: 1, conclusion: "failure" }] as unknown as object);
+
+    await assert.rejects(githubRepoHost().rerunFailedRuns(PULL_REQUEST, HEAD), /"databaseId" must be a number/);
+  });
+
   it("re-runs nothing on a head that already had its one re-run", async (t) => {
     const gh = await answering(t, [{ databaseId: 11, attempt: 2, conclusion: "failure" }] as unknown as object);
 

@@ -3033,6 +3033,24 @@ async function checksUnlessConflicting(
 }
 
 /**
+ * `checks` as the ready paths act on them: red checks get their failed runs
+ * re-run once on `head` (`RepoHost.rerunFailedRuns`) and read pending
+ * meanwhile, `rerun` true; anything else, or red after that re-run, comes back
+ * as read.
+ */
+async function rerunIfRed(
+  ports: MorningLoopPorts,
+  pullRequest: PullRequestUrl,
+  head: CommitSha,
+  checks: ChecksStatus,
+): Promise<{ checks: ChecksStatus; rerun: boolean }> {
+  if (checks === "red" && (await ports.repoHost.rerunFailedRuns(pullRequest, head))) {
+    return { checks: "pending", rerun: true };
+  }
+  return { checks, rerun: false };
+}
+
+/**
  * Marks `pullRequest` ready for review only on green checks, read through
  * `settledChecks` — no checks at all reads pending, as the merge gate does
  * (ADR 0016, ADR 0017). Red checks first get their failed runs re-run once
@@ -3051,13 +3069,14 @@ async function readyOnGreen(
   pullRequest: PullRequestUrl,
 ): Promise<ReadyHold | undefined> {
   const head = await ports.repoHost.readPullRequestHead(pullRequest);
-  const checks = await checksUnlessConflicting(ports, pullRequest, () =>
+  const read = await checksUnlessConflicting(ports, pullRequest, () =>
     settledChecks(ports.repoHost, ports.clock, pullRequest, head),
   );
-  if (checks === "red" && !(await ports.repoHost.rerunFailedRuns(pullRequest, head))) {
+  const { checks, rerun } = await rerunIfRed(ports, pullRequest, head, read);
+  if (checks === "red") {
     return { kind: "checks-failing", head };
   }
-  if (checks === "red" || checks === "pending" || checks === "none") {
+  if (rerun || checks === "pending" || checks === "none") {
     await invocation.deferReady(pullRequest, ports.clock.now()).catch((error: unknown) => {
       console.warn(`Could not record the pending ready of ${pullRequest}: ${errorMessage(error)}`);
     });
@@ -3096,7 +3115,7 @@ function heldChecks(held: ReadyHold | undefined): ChecksReading | undefined {
  */
 export function pendingReadySweep(
   ports: MorningLoopPorts,
-  state: Pick<InvocationState, "pendingReadies" | "settleReady" | "pendingMerges" | "settleMerge">,
+  state: Pick<InvocationState, "pendingReadies" | "deferReady" | "settleReady" | "pendingMerges" | "settleMerge">,
   settled: SettledReady[],
   settledMerges: SettledMerge[],
 ): () => Promise<void> {
@@ -3116,11 +3135,17 @@ export function pendingReadySweep(
           continue;
         }
         const head = await ports.repoHost.readPullRequestHead(pullRequest);
-        let checks = await checksUnlessConflicting(ports, pullRequest, () =>
-          ports.repoHost.readChecksStatus(pullRequest, head),
+        const { checks, rerun } = await rerunIfRed(
+          ports,
+          pullRequest,
+          head,
+          await checksUnlessConflicting(ports, pullRequest, () => ports.repoHost.readChecksStatus(pullRequest, head)),
         );
-        if (checks === "red" && (await ports.repoHost.rerunFailedRuns(pullRequest, head))) {
-          checks = "pending";
+        if (rerun) {
+          // The re-run restarts the wait: the day's limit counts from now,
+          // not from the deferral the red checks came of.
+          await state.deferReady(pullRequest, ports.clock.now());
+          continue;
         }
         let held: string | undefined;
         let noChecksOn: string | undefined;

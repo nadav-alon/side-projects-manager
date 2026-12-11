@@ -669,27 +669,53 @@ export function githubRepoHost(
 
     async rerunFailedRuns(pullRequest: PullRequestUrl, head: CommitSha): Promise<boolean> {
       const { owner, repo } = pullRequestParts(pullRequest);
-      const { stdout } = await run("gh", [
-        "run",
-        "list",
-        "--repo",
-        `${owner}/${repo}`,
-        "--commit",
-        head,
-        "--limit",
-        "100",
-        "--json",
-        "databaseId,attempt,conclusion",
-      ]);
-      const runs = JSON.parse(stdout) as { databaseId: number; attempt: number; conclusion: string }[];
+      let stdout: string;
+      try {
+        ({ stdout } = await run("gh", [
+          "run",
+          "list",
+          "--repo",
+          `${owner}/${repo}`,
+          "--commit",
+          head,
+          "--limit",
+          "100",
+          "--json",
+          "databaseId,attempt,conclusion",
+        ]));
+      } catch (error) {
+        console.warn(`Could not list the workflow runs of ${head}: ${errorMessage(error)}`);
+        return false;
+      }
+      const where = `workflow runs of ${head} in ${owner}/${repo}`;
+      const listed = jsonIn(stdout, where);
+      if (!Array.isArray(listed)) {
+        throw new Error(`${where}: expected an array.`);
+      }
+      const runs = listed.map((entry) => {
+        const candidate = objectAt(entry, where);
+        return {
+          databaseId: expectField(candidate.databaseId, "number", "databaseId", where),
+          attempt: expectField(candidate.attempt, "number", "attempt", where),
+          conclusion: expectField(candidate.conclusion, "string", "conclusion", where),
+        };
+      });
+      // Any run past its first attempt means a re-run was made on this head,
+      // so none is made again. The one case this misses: a read taken before
+      // GitHub swaps in the new attempt still shows the run red at attempt 1.
       if (runs.some((candidate) => candidate.attempt > 1)) {
         return false;
       }
-      const failed = runs.filter((candidate) => candidate.conclusion === "failure" || candidate.conclusion === "timed_out");
-      for (const failure of failed) {
-        await run("gh", ["run", "rerun", String(failure.databaseId), "--failed", "--repo", `${owner}/${repo}`]);
+      let rerun = 0;
+      for (const failure of runs.filter((candidate) => RERUNNABLE_CONCLUSIONS.has(candidate.conclusion))) {
+        try {
+          await run("gh", ["run", "rerun", String(failure.databaseId), "--failed", "--repo", `${owner}/${repo}`]);
+          rerun += 1;
+        } catch (error) {
+          console.warn(`Could not re-run run ${failure.databaseId} of ${head}: ${errorMessage(error)}`);
+        }
       }
-      return failed.length > 0;
+      return rerun > 0;
     },
 
     async postReviewThread(pullRequest: PullRequestUrl, body: string): Promise<void> {
@@ -1101,6 +1127,13 @@ interface RawCheck {
 
 /** {@link RawCheck} conclusions and states that read a check as {@link ChecksStatus}'s `"red"`. */
 const RED_CONCLUSIONS = new Set(["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"]);
+/**
+ * Workflow-run conclusions `rerunFailedRuns` re-runs: failures that can come
+ * of something outside the code. CANCELLED and ACTION_REQUIRED read red above
+ * but are left out on purpose: someone cancelled the run, or it waits on an
+ * approval, and a re-run answers neither.
+ */
+const RERUNNABLE_CONCLUSIONS = new Set(["failure", "timed_out"]);
 const RED_STATES = new Set(["ERROR", "FAILURE"]);
 
 /** The query behind {@link readRawChecksAt}: a commit's own rollup, which no later push changes. */

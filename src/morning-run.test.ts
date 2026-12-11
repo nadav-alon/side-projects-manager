@@ -5785,6 +5785,33 @@ describe("morningLoop", () => {
         assert.equal(checks.reads(), 1);
       });
 
+      it("re-runs red checks of a day-old record once, restarting its wait instead of settling it", async () => {
+        const ports = fakePorts();
+        queuedPendingReady(ports, new Date(FROZEN_NOW.getTime() - 24 * 60 * 60 * 1000));
+        ports.repoHost.checksStatus = () => "red";
+        ports.repoHost.rerunnable = () => true;
+
+        await morningLoop(ports);
+
+        assert.equal(ports.repoHost.rerunRequests.length > 0, true);
+        assert.deepEqual(ports.repoHost.readyMarked, []);
+        assert.equal(ports.store.pendingReadies().length, 1);
+        assert.doesNotMatch(ports.tracker.summaries[0]?.body ?? "", /left for you/);
+      });
+
+      it("treats red checks nothing was re-run for as red, as before", async () => {
+        const ports = fakePorts();
+        queuedPendingReady(ports);
+        ports.repoHost.checksStatus = () => "red";
+        ports.repoHost.rerunnable = () => false;
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, []);
+        assert.deepEqual(ports.store.pendingReadies(), []);
+        assert.match(ports.tracker.summaries[0]?.body ?? "", /checks failing/);
+      });
+
       it("is left for the developer once still running after a day", async () => {
         const ports = fakePorts();
         queuedPendingReady(ports, new Date(FROZEN_NOW.getTime() - 24 * 60 * 60 * 1000));
