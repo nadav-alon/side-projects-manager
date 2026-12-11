@@ -41,3 +41,15 @@ export function announcement(value: string): Announcement {
   }
   return value;
 }
+
+/**
+ * The announcement a comment carries, or `undefined` where it is not one: a
+ * comment is an announcement when its first line is the marker, and its text
+ * is what follows, trimmed. A marker with no text after it is not one.
+ */
+export function announcementIn(comment: string): string | undefined {
+  const [first, ...rest] = comment.replace(/\r\n/g, "\n").split("\n");
+  if (first?.trim() !== ANNOUNCEMENT_MARKER) return undefined;
+  const text = rest.join("\n").trim();
+  return text === "" ? undefined : text;
+}

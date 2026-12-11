@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { announcement, isAnnouncement } from "./announcement.ts";
+import { announcement, announcementComment, announcementIn, isAnnouncement } from "./announcement.ts";
 
 describe("isAnnouncement", () => {
   it("accepts one line, or two", () => {
@@ -21,5 +21,18 @@ describe("announcement", () => {
   it("narrows a valid text and throws on an invalid one", () => {
     assert.equal(announcement("A thing changed."), "A thing changed.");
     assert.throws(() => announcement(""), TypeError);
+  });
+});
+
+describe("announcementIn", () => {
+  it("reads back the text an announcement comment carries", () => {
+    const text = announcement("The board now shows what landed.");
+    assert.equal(announcementIn(announcementComment(text)), text);
+  });
+
+  it("reads none from a comment that does not open with the marker, or has no text after it", () => {
+    assert.equal(announcementIn("Thanks, looks good.\n📣 Announcement\nText"), undefined);
+    assert.equal(announcementIn("📣 Announcement"), undefined);
+    assert.equal(announcementIn("📣 Announcement\n  \n"), undefined);
   });
 });
