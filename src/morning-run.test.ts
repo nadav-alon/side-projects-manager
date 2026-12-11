@@ -8006,7 +8006,7 @@ describe("morningLoop", () => {
       /** A rebase ticket under a handed-back implementation ticket; its draft carries the spent retry label. */
       function handedBack(
         ports: FakePorts,
-        { turbo = true, grantedAt = GRANTED_IN_TIME, retried = true, draft = true } = {},
+        { turbo = true, grantedAt = GRANTED_IN_TIME, retried = true, handedBack: markedHandedBack = true, draft = true } = {},
       ): void {
         ports.store.register(PILOT, { turbo });
         ports.repoHost.mergeStatus = () => "conflicting";
@@ -8025,6 +8025,9 @@ describe("morningLoop", () => {
         ports.repoHost.setPullRequestDraft(PULL_REQUEST, draft);
         if (retried) {
           ports.repoHost.labelled.push({ pullRequest: PULL_REQUEST, label: APPLY_REVIEW_RETRIED });
+        }
+        if (markedHandedBack) {
+          ports.repoHost.labelled.push({ pullRequest: PULL_REQUEST, label: CHECKS_HANDED_BACK });
         }
         ports.repoHost.checksStatus = () => "green";
         rebasing(ports, "clean");
@@ -8104,7 +8107,17 @@ describe("morningLoop", () => {
 
       it("leaves a draft that was not handed back for red checks alone", async () => {
         const ports = fakePorts();
-        handedBack(ports, { retried: false });
+        handedBack(ports, { retried: false, handedBack: false });
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, []);
+        assert.deepEqual(ports.repoHost.merged, []);
+      });
+
+      it("leaves a draft whose retry was only queued alone", async () => {
+        const ports = fakePorts();
+        handedBack(ports, { handedBack: false });
 
         await morningLoop(ports);
 

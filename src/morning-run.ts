@@ -3751,8 +3751,8 @@ async function rebasePromotionFor(
 
 /**
  * Once a rebase has left `ticket`'s pull request green: if it is a draft
- * one whose fix attempt was queued for red checks — it carries
- * `APPLY_REVIEW_RETRIED`, and no review or apply-review ticket, the retry
+ * one handed back for red checks — it carries
+ * `CHECKS_HANDED_BACK`, and no review or apply-review ticket, the retry
  * included, is still open — marks it ready for review and fires the merge
  * gate on it, with the Turboable check. Any other pull request, a ready one
  * included, is left as it was, and red checks leave it untouched. Never throws.
@@ -3767,7 +3767,7 @@ async function promoteHandedBack(
     if (promotion.queued || !(await ports.repoHost.isPullRequestDraft(pullRequest))) {
       return {};
     }
-    if (!(await ports.repoHost.readPullRequestLabels(pullRequest)).includes(APPLY_REVIEW_RETRIED)) {
+    if (!(await ports.repoHost.readPullRequestLabels(pullRequest)).includes(CHECKS_HANDED_BACK)) {
       return {};
     }
     const readyHeld = await readyOnGreen(ports, promotion.context.invocation, pullRequest);
