@@ -2405,7 +2405,9 @@ function rebasedSummary(iteration: RebasedIteration): string {
     rebase === undefined ? what : `${what}: it no longer conflicts with its base`;
   switch (notClosed?.kind) {
     case undefined:
-      return `${clean}.`;
+      return iteration.merge === undefined && iteration.readyHeld === undefined
+        ? `${clean}.`
+        : `${clean}; ${pullRequest} was handed back for red checks and is now ${cleanPhrase(iteration.merge, iteration.readyHeld)}.${mergeGateNote(pullRequest, iteration.merge)}`;
     case "check-failed":
       return `${what}, but ${pullRequest} could not be checked for conflicts: ${withoutTrailingStop(notClosed.error)}. Still ${READY_FOR_AGENT_LABEL}: check it and close the ticket yourself.`;
     case "label-failed":

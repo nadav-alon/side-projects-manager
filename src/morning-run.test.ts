@@ -7863,6 +7863,96 @@ describe("morningLoop", () => {
       assert.doesNotMatch(waitingOn(ports), /ready for review/);
     });
 
+    describe("a pull request handed back for red checks", () => {
+      const IMPLEMENTATION = issueNumber(7);
+      const RUN_STARTED = new Date(FROZEN_NOW.getTime() - 3_600_000);
+      const RUN_ENDED = new Date(FROZEN_NOW.getTime() - 1_800_000);
+      const GRANTED_IN_TIME = new Date(RUN_STARTED.getTime() - 60_000);
+
+      /** A rebase ticket under a handed-back implementation ticket; its draft carries the spent retry label. */
+      function handedBack(
+        ports: FakePorts,
+        { turbo = true, grantedAt = GRANTED_IN_TIME, retried = true, draft = true } = {},
+      ): void {
+        ports.store.register(PILOT, { turbo });
+        ports.repoHost.mergeStatus = () => "conflicting";
+        const implementation = ports.tracker.addIneligibleTicket(PILOT, {
+          number: IMPLEMENTATION,
+          title: "Add the thing",
+        });
+        ports.store.markRunSpan(implementation, RUN_STARTED, RUN_ENDED);
+        ports.tracker.recordTurboableEvent(implementation, "labeled", grantedAt);
+        ports.tracker.addEligibleTicket(PILOT, {
+          number: issueNumber(44),
+          title: "Rebase the draft pull request for #7",
+          pullRequest: { kind: "rebase", url: PULL_REQUEST },
+          parent: IMPLEMENTATION,
+        });
+        ports.repoHost.setPullRequestDraft(PULL_REQUEST, draft);
+        if (retried) {
+          ports.repoHost.labelled.push({ pullRequest: PULL_REQUEST, label: APPLY_REVIEW_RETRIED });
+        }
+        ports.repoHost.checksStatus = () => "green";
+        rebasing(ports, "clean");
+      }
+
+      it("marks it ready and fires the merge gate once when the rebase leaves it green", async () => {
+        const ports = fakePorts();
+        handedBack(ports);
+
+        const report = await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, [PULL_REQUEST]);
+        assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+        const outcome = report.iterations[0];
+        assert.equal(outcome?.kind, "rebased");
+        assert.equal(outcome?.kind === "rebased" ? outcome.merge?.kind : undefined, "merged");
+        assert.match(report.message, /handed back for red checks/);
+      });
+
+      it("leaves it ready but unmerged when its implementation ticket was turboable too late", async () => {
+        const ports = fakePorts();
+        handedBack(ports, { grantedAt: new Date(RUN_STARTED.getTime() + 60_000) });
+
+        const report = await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.merged, []);
+        const outcome = report.iterations[0];
+        assert.equal(outcome?.kind === "rebased" ? outcome.merge?.kind : undefined, "not-turboable");
+      });
+
+      it("leaves it alone when the rebase leaves its checks red", async () => {
+        const ports = fakePorts();
+        handedBack(ports);
+        ports.repoHost.checksStatus = () => "red";
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, []);
+        assert.deepEqual(ports.repoHost.merged, []);
+      });
+
+      it("leaves a draft that was not handed back for red checks alone", async () => {
+        const ports = fakePorts();
+        handedBack(ports, { retried: false });
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, []);
+        assert.deepEqual(ports.repoHost.merged, []);
+      });
+
+      it("leaves a pull request alone on a project that is not turbo", async () => {
+        const ports = fakePorts();
+        handedBack(ports, { turbo: false });
+
+        await morningLoop(ports);
+
+        assert.deepEqual(ports.repoHost.readyMarked, []);
+        assert.deepEqual(ports.repoHost.merged, []);
+      });
+    });
+
     it("names a handed-back rebase ticket under attempts, distinctly from an apply-review ticket", async () => {
       const ports = fakePorts();
       queued(ports);

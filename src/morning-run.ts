@@ -3538,7 +3538,7 @@ async function runRebase(
   | PullRequestResolved
   | DiscoveryBlocked
 > {
-  const { manager } = project;
+  const { manager, turbo } = project;
   const pullRequest = ticket.pullRequest.url;
 
   const resolved = await resolvedPullRequestOutcome(ports, ticket, (comment) =>
@@ -3547,6 +3547,10 @@ async function runRebase(
   if (resolved !== undefined) {
     return resolved;
   }
+
+  // Read before the ticket closes, as for an apply-review ticket: the
+  // implementation ticket is found through the rebase ticket's own parent link.
+  const promotion = turbo ? await rebasePromotionFor(ports, ticket, invocation) : undefined;
 
   let needsRebase: boolean;
   try {
@@ -3561,7 +3565,7 @@ async function runRebase(
     return infrastructureFailure(error);
   }
   if (!needsRebase) {
-    return finishRebase(ports, ticket, { kind: "rebased" });
+    return finishRebase(ports, ticket, { kind: "rebased" }, promotion);
   }
 
   const result = await runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
@@ -3644,12 +3648,85 @@ async function runRebase(
     );
   }
 
-  const finished = await finishRebase(ports, ticket, {
-    kind: "rebased",
-    rebase: run,
-    tokensUsed: run.tokensUsed,
-  });
+  const finished = await finishRebase(
+    ports,
+    ticket,
+    { kind: "rebased", rebase: run, tokensUsed: run.tokensUsed },
+    promotion,
+  );
   return withDiscoveries(finished, routed);
+}
+
+/**
+ * What a rebase finish needs to promote a handed-back pull request: the merge
+ * gate's own context, built before the ticket closes, and whether the pull
+ * request's implementation ticket still has a review or apply-review ticket
+ * queued, whose own finish would fire the gate instead.
+ */
+interface RebasePromotion {
+  context: MergeGateContext & { invocation: Pick<RunRecording, "deferReady"> };
+  queued: boolean;
+}
+
+/**
+ * Builds `RebasePromotion` for a rebase `ticket` of a turbo project. Caught,
+ * like `mergeGateContextFor`: it only feeds a promotion that happens after the
+ * run, so a transient tracker failure reads as nothing to promote.
+ */
+async function rebasePromotionFor(
+  ports: MorningLoopPorts,
+  ticket: RebaseTicket,
+  invocation: RunRecording,
+): Promise<RebasePromotion | undefined> {
+  try {
+    const open = await ports.tracker.listOpenIssues(ticket.repo);
+    const implementation = parentTicketIn(open, ticket);
+    if (implementation === undefined) {
+      return undefined;
+    }
+    const queued = open.issues.some(
+      (issue) =>
+        issue.eligible &&
+        issue.parent === implementation.number &&
+        (issue.ticket.pullRequest?.kind === "apply-review" || issue.ticket.pullRequest?.kind === "review"),
+    );
+    return { context: { implementation, invocation }, queued };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Once a rebase has left `ticket`'s pull request green: if it is a draft
+ * handed back for red checks — it carries `APPLY_REVIEW_RETRIED`, so its one
+ * automatic fix attempt is spent, and no review ticket is still queued to fire
+ * the gate itself — marks it ready for review and fires the merge gate on it,
+ * with the same consent check as ever. Any other pull request, a ready one
+ * included, is left as it was, and red checks leave it untouched. Never throws.
+ */
+async function promoteHandedBack(
+  ports: MorningLoopPorts,
+  ticket: RebaseTicket,
+  promotion: RebasePromotion,
+): Promise<Pick<Rebased, "readyHeld" | "merge">> {
+  const pullRequest = ticket.pullRequest.url;
+  try {
+    if (promotion.queued || !(await ports.repoHost.isPullRequestDraft(pullRequest))) {
+      return {};
+    }
+    if (!(await ports.repoHost.readPullRequestLabels(pullRequest)).includes(APPLY_REVIEW_RETRIED)) {
+      return {};
+    }
+    const readyHeld = await readyOnGreen(ports, promotion.context.invocation, pullRequest);
+    if (readyHeld?.kind === "checks-failing") {
+      return {};
+    }
+    const merge = await mergeGate(ports, ticket, promotion.context, heldChecks(readyHeld));
+    return { ...(readyHeld !== undefined && { readyHeld }), merge };
+  } catch (error: unknown) {
+    console.warn(`Could not promote ${pullRequest} after its rebase: ${errorMessage(error)}`);
+    return {};
+  }
 }
 
 /**
@@ -3665,6 +3742,7 @@ async function finishRebase(
   ports: MorningLoopPorts,
   ticket: RebaseTicket,
   rebased: Rebased,
+  promotion?: RebasePromotion,
 ): Promise<Rebased> {
   const pullRequest = ticket.pullRequest.url;
   try {
@@ -3686,7 +3764,7 @@ async function finishRebase(
       notClosed: { kind: "close-failed", error: errorMessage(error) },
     };
   }
-  return rebased;
+  return promotion === undefined ? rebased : { ...rebased, ...(await promoteHandedBack(ports, ticket, promotion)) };
 }
 
 /**
