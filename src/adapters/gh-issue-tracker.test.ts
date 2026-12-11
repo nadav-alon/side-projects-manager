@@ -3581,7 +3581,6 @@ describe("ghIssueTracker.createFindingTicket and closeFiledReviewTicket", () => 
   });
 });
 
-<<<<<<< HEAD
 describe("ghIssueTracker.hasAnnouncementComment", () => {
   const TICKET = { repo: repoSlug("nadav-alon/pilot"), number: issueNumber(7) };
 
@@ -3606,7 +3605,9 @@ describe("ghIssueTracker.hasAnnouncementComment", () => {
     await recordingGh(t, `case "$1 $2" in "issue view") echo "rate limited" >&2; exit 1 ;; esac`);
 
     await assert.rejects(ghIssueTracker().hasAnnouncementComment(TICKET), /rate limited/);
-=======
+  });
+});
+
 describe("ghIssueTracker.listLandedAnnouncements", () => {
   const PILOT = repoSlug("nadav-alon/pilot");
   const SINCE = new Date("2026-12-02T00:00:00.000Z");
@@ -3648,6 +3649,5 @@ describe("ghIssueTracker.listLandedAnnouncements", () => {
     const cut = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
 
     assert.equal(cut.truncated, true);
->>>>>>> b0703cab (Tracker port reads the announcements on recently completed tickets)
   });
 });
