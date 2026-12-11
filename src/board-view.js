@@ -289,6 +289,17 @@ export function truncationNotices(snapshot) {
 }
 
 /**
+ * What the Landed tab says of each project whose announcements read was cut off — more tickets
+ * closed as completed in the window than one read keeps — so some announcements may be missing.
+ * Empty when every project was read whole.
+ */
+export function landedTruncationNotices(snapshot) {
+  return snapshot.projects
+    .filter((project) => project.landedTruncated)
+    .map((project) => project.repo + ": its read was cut off, as more tickets closed in the last 30 days than one read keeps, so some announcements are missing here.");
+}
+
+/**
  * What the Queue tab says above its sections when the loop will not work the
  * queue it shows: the halt is engaged, so "selected next" below holds only
  * once the snapshot's `resumeCommand` (`RESUME_COMMAND`

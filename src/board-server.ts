@@ -116,7 +116,7 @@ export const BOARD_PAGE = `<!doctype html>
   <main id="columns" hidden></main>
 </div>
 <script type="module">
-import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, queueNotice, projectColour, queueSections, landedDays, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
+import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, landedTruncationNotices, queueNotice, projectColour, queueSections, landedDays, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -270,6 +270,7 @@ function draw() {
 function renderLanded() {
   const days = landedDays(snapshot);
   document.getElementById("landed").replaceChildren(
+    ...landedTruncationNotices(snapshot).map((text) => element("p", text, "notice")),
     ...(days.length === 0 ? [element("p", "Nothing has landed in the last 30 days.", "notice")] : []),
     ...days.flatMap(({ day, entries }) => [
       element("h2", day),

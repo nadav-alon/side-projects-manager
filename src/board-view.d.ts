@@ -85,6 +85,8 @@ export function queueSections(snapshot: BoardSnapshot): QueueSection[];
 
 export function truncationNotices(snapshot: BoardSnapshot): string[];
 
+export function landedTruncationNotices(snapshot: BoardSnapshot): string[];
+
 export function queueNotice(snapshot: BoardSnapshot): string | undefined;
 
 export function readTime(iso: string, now?: Date): string;

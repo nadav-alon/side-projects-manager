@@ -93,6 +93,17 @@ describe("boardSnapshot", () => {
     assert.equal((await projectOf(ports, closedCut)).truncated, true);
   });
 
+  it("flags a project whose landed read was cut off on its own, leaving truncated as it was", async () => {
+    const { tracker, store, ports } = world();
+    const [whole, landedCut] = [repoSlug("a/whole"), repoSlug("a/landed-cut")];
+    for (const repo of [whole, landedCut]) store.register(repo);
+    tracker.truncateLandedAnnouncements(landedCut);
+
+    assert.equal((await projectOf(ports, whole)).landedTruncated, false);
+    assert.equal((await projectOf(ports, landedCut)).landedTruncated, true);
+    assert.equal((await projectOf(ports, landedCut)).truncated, false);
+  });
+
   it("lists the announcements on tickets closed as completed in the last 30 days, newest first, supertasks marked", async () => {
     const { tracker, store, clock, ports } = world();
     store.register(PILOT);

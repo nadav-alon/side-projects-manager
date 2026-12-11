@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf, landedDays } from "./board-view.js";
+import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, landedTruncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf, landedDays } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -142,7 +142,7 @@ function snapshotOf(...issues: BoardIssue[]): BoardSnapshot {
     halted: false,
     resumeCommand: "npm run resume",
     projects: [
-      { repo: PILOT, paused: false, truncated: false, issues, landed: [] },
+      { repo: PILOT, paused: false, truncated: false, landedTruncated: false, issues, landed: [] },
     ],
   };
 }
@@ -290,6 +290,7 @@ describe("filterCards", () => {
         repo: PILOT,
         paused: false,
         truncated: false,
+        landedTruncated: false,
         landed: [],
         issues: [
           issue({ labels: ["ready-for-agent"], parent: { number: issueNumber(3) } }),
@@ -300,6 +301,7 @@ describe("filterCards", () => {
         repo: OTHER,
         paused: false,
         truncated: false,
+        landedTruncated: false,
         landed: [],
         issues: [issue({ labels: ["ready-for-agent"], parent: { number: issueNumber(3) } })],
       },
@@ -324,10 +326,24 @@ describe("filterCards", () => {
   });
 });
 
+describe("landedTruncationNotices", () => {
+  it("names each project whose landed read was cut off, and ignores the other reads' flag", () => {
+    const whole = { repo: repoSlug("a/whole"), paused: false, truncated: true, landedTruncated: false, issues: [], landed: [] };
+    const cut = { repo: repoSlug("a/cut"), paused: false, truncated: false, landedTruncated: true, issues: [], landed: [] };
+    const failed = { repo: repoSlug("a/failed"), paused: false, error: "boom" };
+
+    const notices = landedTruncationNotices({ ...snapshotOf(), projects: [whole, cut, failed] });
+
+    assert.equal(notices.length, 1);
+    assert.match(notices[0]!, /^a\/cut: .*cut off/);
+    assert.deepEqual(truncationNotices({ ...snapshotOf(), projects: [cut] }), []);
+  });
+});
+
 describe("truncationNotices", () => {
   it("names each project whose read was cut off, and none that was read whole", () => {
-    const whole = { repo: repoSlug("a/whole"), paused: false, truncated: false, issues: [], landed: [] };
-    const cut = { repo: repoSlug("a/cut"), paused: false, truncated: true, issues: [], landed: [] };
+    const whole = { repo: repoSlug("a/whole"), paused: false, truncated: false, landedTruncated: false, issues: [], landed: [] };
+    const cut = { repo: repoSlug("a/cut"), paused: false, truncated: true, landedTruncated: false, issues: [], landed: [] };
     const failed = { repo: repoSlug("a/failed"), paused: false, error: "boom" };
 
     const notices = truncationNotices({ ...snapshotOf(), projects: [whole, cut, failed] });
@@ -488,10 +504,11 @@ describe("landedDays", () => {
         repo: PILOT,
         paused: false,
         truncated: false,
+        landedTruncated: false,
         issues: [],
         landed: [landed(3, new Date(2026, 11, 10, 9, 0), true), landed(1, new Date(2026, 11, 8, 23, 30))],
       },
-      { repo: OTHER, paused: false, truncated: false, issues: [], landed: [landed(2, new Date(2026, 11, 10, 14, 0))] },
+      { repo: OTHER, paused: false, truncated: false, landedTruncated: false, issues: [], landed: [landed(2, new Date(2026, 11, 10, 14, 0))] },
       { repo: repoSlug("nadav-alon/broken"), paused: false, error: "boom" },
     ],
   };

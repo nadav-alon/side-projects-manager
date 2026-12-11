@@ -140,6 +140,8 @@ export interface BoardProject {
   queueRank?: number;
   /** More open issues, or more recently closed ones, than one read keeps: what the board and queue show for this project was cut off. */
   truncated: boolean;
+  /** More tickets closed as completed in the window than one read keeps: the Landed tab's list for this project was cut off. */
+  landedTruncated: boolean;
   issues: BoardIssue[];
   /** The announcements on tickets closed as completed in the last {@link LANDED_WINDOW_DAYS} days, newest first. */
   landed: BoardLanded[];
@@ -249,7 +251,8 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
         paused: read.project.paused,
         ...(entry !== undefined && { verdict: entry.outcome.verdict }),
         ...(eligible.length > 0 && { queueRank: rank }),
-        truncated: read.open.truncated || read.closed.truncated || read.landed.truncated,
+        truncated: read.open.truncated || read.closed.truncated,
+        landedTruncated: read.landed.truncated,
         issues: issuesOf(read, eligible),
         landed: read.landed.announcements
           .filter(({ ticket }) => !isSummary(ticket))

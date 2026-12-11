@@ -1246,6 +1246,18 @@ describe("FakeIssueTracker.truncateClosedIssues", () => {
   });
 });
 
+describe("FakeIssueTracker.truncateLandedAnnouncements", () => {
+  it("marks one repo's landed read as cut off, and neither another's nor the recently closed read", async () => {
+    const tracker = new FakeIssueTracker();
+    tracker.truncateLandedAnnouncements(PILOT);
+
+    const since = new Date("2026-12-02T00:00:00Z");
+    assert.equal((await tracker.listLandedAnnouncements(PILOT, since)).truncated, true);
+    assert.equal((await tracker.listLandedAnnouncements(repoSlug("a/other"), since)).truncated, false);
+    assert.equal((await tracker.listRecentlyClosedIssues(PILOT, since)).truncated, false);
+  });
+});
+
 describe("FakeIssueTracker.listLandedAnnouncements", () => {
   it("lists the announcements on tickets closed as completed since the instant, newest first", async () => {
     const tracker = new FakeIssueTracker();

@@ -199,6 +199,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   readonly #issues = new Map<RepoSlug, Stored[]>();
   readonly #truncated = new Set<RepoSlug>();
   readonly #truncatedClosed = new Set<RepoSlug>();
+  readonly #truncatedLanded = new Set<RepoSlug>();
   /**
    * The prerequisites `blockOnIfOpen` was asked to block a ticket on and
    * found open, by the blocked ticket's own key — never `discovery.blocking`'s
@@ -605,7 +606,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
           : [];
       })
       .sort((a, b) => b.closedAt.getTime() - a.closedAt.getTime());
-    return { announcements, truncated: this.#truncatedClosed.has(repo) };
+    return { announcements, truncated: this.#truncatedLanded.has(repo) };
   }
 
   /**
@@ -614,6 +615,15 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
    */
   truncateClosedIssues(repo: RepoSlug): void {
     this.#truncatedClosed.add(repo);
+  }
+
+  /**
+   * Marks `repo`'s landed announcements as cut off: more tickets closed as
+   * completed in the window than one read keeps. Leaves the recently closed
+   * read, which is a separate one, as it was.
+   */
+  truncateLandedAnnouncements(repo: RepoSlug): void {
+    this.#truncatedLanded.add(repo);
   }
 
   /**
