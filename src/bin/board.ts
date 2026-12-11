@@ -5,6 +5,8 @@ import { documentStore } from "../adapters/document-store.ts";
 import { fileHalt } from "../adapters/file-halt.ts";
 import { ghIssueTracker } from "../adapters/gh-issue-tracker.ts";
 import { githubRepoHost } from "../adapters/github-repo-host.ts";
+import { MANAGER_HOME } from "../adapters/manager-home.ts";
+import { readUsageSnapshot } from "../adapters/usage-snapshot.ts";
 import { systemClock } from "../adapters/system-clock.ts";
 import { boardServer } from "../board-server.ts";
 import { errorMessage } from "../error-message.ts";
@@ -41,6 +43,7 @@ function main(): void {
     repoHost: githubRepoHost(),
     halt: fileHalt(),
     now: () => systemClock.now(),
+    usage: () => readUsageSnapshot(MANAGER_HOME),
   });
   server.on("error", (error) => {
     console.error(`board failed: ${errorMessage(error)}`);

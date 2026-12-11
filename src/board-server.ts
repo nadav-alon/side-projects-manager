@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 
 import { boardSnapshot, type BoardPorts } from "./board.ts";
+import type { UsageSnapshot } from "./adapters/usage-snapshot.ts";
 import { errorMessage } from "./error-message.ts";
 
 /**
@@ -639,13 +640,19 @@ export function pageVersion(view: string): string {
 /** Hosts a browser on this machine reaches the board by; any other `Host` is refused, so a page elsewhere cannot rebind its own name to this server. */
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
+/** What the board server reads: the board's ports, and the usage snapshot `GET /api/usage` answers. */
+export interface BoardServerPorts extends BoardPorts {
+  /** The stored usage snapshot; empty when none has been recorded. */
+  usage(): UsageSnapshot;
+}
+
 /**
  * The board's HTTP server: `GET /` is the page shell, `GET /board-view.js` its logic and `GET /api/board` is
  * the JSON {@link boardSnapshot} assembles afresh on each request. Nothing
  * else is served, and nothing it serves writes. Not yet listening — callers
  * bind it to the loopback address.
  */
-export function boardServer(ports: BoardPorts): Server {
+export function boardServer(ports: BoardServerPorts): Server {
   return createServer((request, response) => {
     const host = (request.headers.host ?? "").replace(/:\d+$/, "");
     if (!LOCAL_HOSTS.has(host)) {
@@ -669,6 +676,12 @@ export function boardServer(ports: BoardPorts): Server {
       response
         .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
         .end(JSON.stringify({ version: pageVersion(boardView()) }));
+      return;
+    }
+    if (path === "/api/usage") {
+      response
+        .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+        .end(JSON.stringify(ports.usage()));
       return;
     }
     if (path === "/api/board") {

@@ -4,14 +4,14 @@ import type { AddressInfo } from "node:net";
 import { describe, it, type TestContext } from "node:test";
 
 import { loadShowParked, projectColour, supertasksOf } from "./board-view.js";
-import { boardServer, BOARD_PAGE, pageVersion } from "./board-server.ts";
-import type { BoardPorts, BoardSnapshot } from "./board.ts";
+import { boardServer, BOARD_PAGE, pageVersion, type BoardServerPorts } from "./board-server.ts";
+import type { BoardSnapshot } from "./board.ts";
 import { issueNumber, repoSlug } from "./ports/index.ts";
 import { FakeClock, FakeIssueTracker, FakeRepoHost, FakeStore } from "./testing/index.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
 
-async function serving(t: TestContext, ports?: Partial<BoardPorts>) {
+async function serving(t: TestContext, ports?: Partial<BoardServerPorts>) {
   const store = new FakeStore();
   store.register(PILOT);
   const tracker = new FakeIssueTracker();
@@ -23,6 +23,7 @@ async function serving(t: TestContext, ports?: Partial<BoardPorts>) {
     repoHost: new FakeRepoHost(),
     halt: { engaged: async () => false },
     now: () => clock.now(),
+    usage: () => ({}),
     ...ports,
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -169,6 +170,25 @@ describe("boardServer", () => {
     const { version } = (await first.json()) as { version: string };
     assert.match(version, /^[0-9a-f]{16}$/);
     assert.equal(second.version, version);
+  });
+
+  it("answers the usage snapshot from /api/usage, empty when none is recorded, and never caches it", async (t) => {
+    const observation = { usedPercentage: 42, resetsAt: 1_800_000_000, observedAt: 1_799_990_000_000 };
+    const { base } = await serving(t, { usage: () => ({ fiveHour: observation }) });
+    const response = await fetch(`${base}/api/usage`);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { fiveHour: observation });
+    const empty = await serving(t);
+    assert.deepEqual(await (await fetch(`${empty.base}/api/usage`)).json(), {});
+  });
+
+  it("refuses /api/usage to a non-local Host", async (t) => {
+    const { base } = await serving(t);
+    const status = await new Promise<number | undefined>((resolve) => {
+      const req = request(`${base}/api/usage`, { headers: { host: "evil.example" } }, (res) => resolve(res.statusCode));
+      req.end();
+    });
+    assert.equal(status, 403);
   });
 
   it("gives the page a new version when its logic changes", () => {
