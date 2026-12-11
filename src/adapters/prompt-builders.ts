@@ -89,6 +89,17 @@ function answerInstructionsFor(work: string): string {
 }
 
 /**
+ * What a spec review is additionally asked: the required `announcement` of its
+ * structured answer, the whole supertask's value. See "Announcement" in
+ * `CONTEXT.md`.
+ */
+const SPEC_REVIEW_ANNOUNCEMENT_INSTRUCTION = [
+  "Also give the required `announcement` field of your structured answer: one or two lines",
+  "saying what the whole supertask is worth to the project's user, in their terms, with no",
+  "ticket narration.",
+].join(" ");
+
+/**
  * What the spec-reviewing agent is asked to do.
  *
  * The ticket is named explicitly for the same reason `promptFor` names the
@@ -133,6 +144,7 @@ export function specReviewPromptFor(
     ...REPORT_IN_ANSWER_INSTRUCTIONS,
     "A discovery you file below is about that supertask, not about this ticket.",
     discoveryInstructionsFor(discovered),
+    SPEC_REVIEW_ANNOUNCEMENT_INSTRUCTION,
     answerInstructionsFor("reporting your review"),
   ].join(" ");
 }

@@ -1771,6 +1771,7 @@ function reviewOutcomeOf(
   agent: FinishedAgentRun,
   model: ModelName | undefined,
   findingsInReport: boolean,
+  announces = false,
 ): ReviewOutcome {
   const ending = endingOf(agent, model);
   return withTranscriptAndDiscoveryFields(
@@ -1783,6 +1784,7 @@ function reviewOutcomeOf(
               .join("\n"),
           }
         : ending),
+      ...(announces && ending.kind === "finished" && agent.announcement !== undefined && { announcement: agent.announcement }),
       tokensUsed: agent.tokensUsed,
     },
     agent,
@@ -1837,7 +1839,7 @@ async function reviewOnClone(
       onStarted,
     );
 
-    return reviewOutcomeOf(agent, model, kind !== "review");
+    return reviewOutcomeOf(agent, model, kind !== "review", kind === "spec-review");
   });
 }
 
@@ -3125,7 +3127,7 @@ export const RUN_ANSWER_SCHEMA = {
     announcement: {
       type: "string",
       description:
-        "Only for an enhancement ticket with no parent: one or two lines saying what changed for the project's user and why it matters. Omit when a user would not notice the change.",
+        "One or two lines saying what changed for the project's user and why it matters. Asked of an enhancement ticket with no parent, where it may be omitted when a user would not notice the change, and required of a spec review, where it is the whole supertask's value.",
     },
     nits: {
       type: "string",
