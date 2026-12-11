@@ -50,7 +50,9 @@ read adapters. It never writes to GitHub or to the manager's documents. Its verd
 tickets **Worked today**, but cannot see which pull requests a live run holds, so a ticket in one may
 still show as selectable. Its Queue tab, the default, lists each project in the loop's walk order
 with its verdict, its eligible tickets in selection order, then its blocked tickets and supertasks
-greyed with the reason; a refresh button re-reads, and nothing polls.
+greyed with the reason; a refresh button re-reads, and nothing polls. It serves on port 4646 unless
+`BOARD_PORT` says otherwise, the address the loop pane links to and starts it on. It runs under
+`node --watch`, so a pull that changes it restarts it, and an open page reloads onto the new version.
 _Avoid_: dashboard
 
 **Dry queue**:

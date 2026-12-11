@@ -16,6 +16,16 @@ const NO = 'No'
 const EMPTY: LoopSnapshot = { inFlight: null, usage: null, discoveries: [] }
 const snapshot = atom({ plugin: 'loop-pane', key: 'snapshot' } as const, EMPTY)
 
+/** Whether the board answers at `BOARD_URL`: `null` until the first probe. */
+const boardUp = atom({ plugin: 'loop-pane', key: 'board' } as const, null as boolean | null)
+
+/** Where `npm run board` serves by default: keep the port the same as `DEFAULT_PORT` in `src/bin/board.ts`. */
+export const BOARD_PORT = 4646
+export const BOARD_URL = `http://127.0.0.1:${BOARD_PORT}/`
+
+/** How long a probe of the board waits before calling it down. */
+const PROBE_MS = 1000
+
 /** What the last button press has to say — a failure, or word that nothing was done or that a start went out — or `null` when it has nothing (or none was pressed). */
 const notice = atom({ plugin: 'loop-pane', key: 'notice' } as const, null as { text: string; failure: boolean } | null)
 
@@ -45,6 +55,24 @@ const START_SCRIPT = [
   'command -v node >/dev/null || { echo "node is not on PATH" >&2; exit 1; }',
   '(setsid nohup bash -c \'git pull --ff-only -q; node src/bin/morning-run.ts\' >> "${SIDE_PROJECTS_MANAGER_HOME:-$1}/trigger.log" 2>&1 < /dev/null &)',
 ].join('\n')
+
+/**
+ * Starts the board as the start script starts an invocation — env file sourced, from the checkout `$1` — detached, on
+ * `BOARD_PORT` whatever the env file says, so the pane's link reaches it; its output goes to `board.log` in the manager home.
+ * Under `--watch`, so a pull that changes the board's code restarts it.
+ */
+const BOARD_SCRIPT = [
+  'set -a; . "$HOME/.side-projects-manager.env" || exit; set +a',
+  `export BOARD_PORT=${BOARD_PORT}`,
+  'cd "$1" || exit',
+  'command -v node >/dev/null || { echo "node is not on PATH" >&2; exit 1; }',
+  '(setsid nohup node --watch --watch-preserve-output src/bin/board.ts >> "${SIDE_PROJECTS_MANAGER_HOME:-$1}/board.log" 2>&1 < /dev/null &)',
+].join('\n')
+
+/** Whether the board answers: its logic file is the cheapest thing it serves. A refusal, a timeout or a failed fetch is down. */
+async function probeBoard(fetch: HookContext['http']['fetch']): Promise<boolean> {
+  return fetch(`${BOARD_URL}board-view.js`, { timeoutMs: PROBE_MS }).then(({ ok }) => ok, () => false)
+}
 
 /** What a pane element holds: elements, or the `false` a skipped condition leaves behind. */
 type Child = JSX.Element | false | null
@@ -86,6 +114,8 @@ async function poll($: HookContext, polling: Polling, home: string) {
       await logs,
     )
     await update($, snapshot, () => next)
+    const up = await probeBoard((url, init) => $.http.fetch(url, init))
+    await update($, boardUp, () => up)
   }
   await refresh()
   polling.tick?.cancel()
@@ -143,7 +173,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button } = $.ui.resolve(e)
+    const { Box, Text, Button, Link } = $.ui.resolve(e)
     const home = await (homeOf ??= resolveManagerHome(argv => $.process.run(argv), $.plugin.root))
     const sessionId = await $.session.id()
     // Only a fallback for a host that raises no `SessionStart` after a /clear: that hook has restarted it already.
@@ -155,6 +185,7 @@ export const register: Register = on => {
     }
     const { inFlight, usage, discoveries } = await read($, snapshot)
     const said = await read($, notice)
+    const board = await read($, boardUp)
     const now = await $.clock.now()
     const checkout = managerHomeOf('', $.plugin.root)
 
@@ -236,6 +267,31 @@ export const register: Register = on => {
               </Box>
             </Box>
           ))}
+        </Section>
+        <Section {...parts} title="Board">
+          <Box gap={1}>
+            <Link href={BOARD_URL}>{BOARD_URL}</Link>
+            {board === true && <Text color="green">running</Text>}
+            {board === false && <Text dimColor>not running</Text>}
+          </Box>
+          {board === false && (
+            <Box>
+              <Button
+                key="board"
+                onPress={async () => {
+                  if (await probeBoard((url, init) => $.http.fetch(url, init))) {
+                    await update($, boardUp, () => true)
+                    return
+                  }
+                  if (await runReporting('Start board', ['bash', '-c', BOARD_SCRIPT, 'board', checkout])) {
+                    await update($, notice, () => ({ text: `Started the board at ${BOARD_URL}`, failure: false }))
+                  }
+                }}
+              >
+                Start board
+              </Button>
+            </Box>
+          )}
         </Section>
         <Section {...parts} title="Controls">
           {said !== null && (said.failure ? <Text color="red">{said.text}</Text> : <Text>{said.text}</Text>)}
