@@ -197,8 +197,6 @@ import {
 } from "./summary.ts";
 import { postFailingCheckThreads } from "./failing-check-threads.ts";
 import { settledChecks } from "./settled-checks.ts";
-import type { ConflictSweepOutcome } from "./conflict-sweep.ts";
-import type { SpecReviewSweepOutcome } from "./spec-review-sweep.ts";
 import { SWEEPS, runSweeps, startLoopTurnSweeps, type LoopTurns } from "./sweeps.ts";
 import { SANDBOX_DIRECTORY } from "./sandbox-directory.ts";
 
@@ -353,11 +351,9 @@ export async function morningLoop(
   // stays empty if the invocation never gets that far, the same as an
   // invocation that got that far but found an empty registry.
   let outcomes: ProjectOutcome[] = [];
-  // Populated from `selecting.sweeps()` and `selecting.specReviewSweeps()`
-  // alongside `outcomes`: every conflict and spec review sweep the invocation
-  // ran, one per non-paused project per selection.
-  let conflictSweeps: ConflictSweepOutcome[] = [];
-  let specReviewSweeps: SpecReviewSweepOutcome[] = [];
+  // Populated from `selecting.sweepReports()` alongside `outcomes`: what the
+  // sweeps that run at each selection scan have to say.
+  let scanReports: SweepReport[] = [];
   // Filled by `runSweeps` below, once per invocation: whether a project's uniform
   // files are stale, pins an older release, or has a failing workflow says
   // nothing about ticket selection, and a clone is too heavy to repeat per scan.
@@ -626,11 +622,8 @@ export async function morningLoop(
       // same partial account `iterations` already carries for the runs made
       // before it.
       outcomes = selecting.verdicts();
-      // The scan sweeps' reports, read back the same way: every conflict and
-      // spec review sweep the invocation ran, one per non-paused project per
-      // selection.
-      conflictSweeps = selecting.sweeps();
-      specReviewSweeps = selecting.specReviewSweeps();
+      // The scan sweeps' reports, read back the same way.
+      scanReports = selecting.sweepReports();
       // State is written back at the end of every invocation, including one that
       // worked nothing and one whose run failed part way, so that a machine
       // which has run the loop always has a state document to read next morning.
@@ -663,9 +656,9 @@ export async function morningLoop(
     iterations,
     standDown,
     invocationFailure,
-    conflictSweeps,
-    specReviewSweeps,
-    sweepReports: [...sweepReports, ...(loopTurns?.reports() ?? [])],
+    // The scan sweeps' first, then the once-per-invocation sweeps', then the
+    // loop-turn sweeps': the order the summary has always read them in.
+    sweepReports: [...scanReports, ...sweepReports, ...(loopTurns?.reports() ?? [])],
     freedFromDeadInvocation: freedTickets,
     selfUpdateFailure,
   };

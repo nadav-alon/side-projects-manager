@@ -321,7 +321,7 @@ function conflictSweepAside(conflictSweeps: ConflictSweepOutcome[]): string {
     ];
     return bits.length > 0 ? [`${project.repo} (${bits.join("; ")})`] : [];
   });
-  return flagged.length > 0 ? ` Conflict sweep: ${flagged.join(", ")}.` : "";
+  return flagged.length > 0 ? `Conflict sweep: ${flagged.join(", ")}.` : "";
 }
 
 /**
@@ -471,8 +471,6 @@ export interface SummaryFacts {
   iterations: IterationOutcome[];
   standDown: InvocationStandDown | undefined;
   invocationFailure: string | undefined;
-  conflictSweeps: ConflictSweepOutcome[];
-  specReviewSweeps: SpecReviewSweepOutcome[];
   /** What each sweep reports for the summary, in the order the summary reads them. */
   sweepReports: SweepReport[];
   /** Every ticket freed because a dead in-flight invocation had recorded it. */
@@ -504,10 +502,8 @@ export function summaryLine(facts: SummaryFacts): string {
 
   const passedOver = passedOverAside(projects);
   const missingLabel = missingSupertaskLabelAside(projects);
-  const sweeps = conflictSweepAside(facts.conflictSweeps);
-  const specReviews = specReviewSweepAside(facts.specReviewSweeps);
   const sweepAsides = facts.sweepReports.map((report) => (report.aside === undefined ? "" : ` ${report.aside}`)).join("");
-  const aside = `${skipped.length > 0 ? ` Skipped ${skipped.join(", ")}.` : ""}${passedOver}${missingLabel}${sweeps}${specReviews}${sweepAsides}`;
+  const aside = `${skipped.length > 0 ? ` Skipped ${skipped.join(", ")}.` : ""}${passedOver}${missingLabel}${sweepAsides}`;
 
   if (iterations.length > 0) {
     // A stand-down after the morning had already done some good is said after
@@ -527,7 +523,7 @@ export function summaryLine(facts: SummaryFacts): string {
   if (skipped.length === 0) {
     return "Nothing to do: no projects registered. Add one to registry.json (see README).";
   }
-  return `Nothing to do: skipped ${skipped.join(", ")}.${passedOver}${missingLabel}${sweeps}${specReviews}${sweepAsides}`;
+  return `Nothing to do: skipped ${skipped.join(", ")}.${passedOver}${missingLabel}${sweepAsides}`;
 }
 
 /**
@@ -613,8 +609,6 @@ export function summaryBody(facts: SummaryFacts, line: string): string {
       facts.selfUpdateFailure,
     ),
     discoveriesSection(facts.iterations),
-    conflictSweepSection(facts.conflictSweeps),
-    specReviewSweepSection(facts.specReviewSweeps),
     ...facts.sweepReports.map((report) => report.section),
     freedFromDeadInvocationSection(facts.freedFromDeadInvocation),
   ]
@@ -1146,7 +1140,7 @@ function specReviewSweepAside(specReviewSweeps: SpecReviewSweepOutcome[]): strin
     ];
     return bits.length > 0 ? [`${project.repo} (${bits.join("; ")})`] : [];
   });
-  return flagged.length > 0 ? ` Spec review sweep: ${flagged.join(", ")}.` : "";
+  return flagged.length > 0 ? `Spec review sweep: ${flagged.join(", ")}.` : "";
 }
 
 /**
@@ -1285,6 +1279,23 @@ export function packageBumpSweepReport(outcomes: PackageBumpOutcome[]): SweepRep
 /** The report of the failing-workflow read: one waiting bullet per failing workflow. */
 export function failingWorkflowsReport(failing: ProjectFailingWorkflow[]): SweepReport {
   return failing.length === 0 ? {} : { waiting: failing.map(failingWorkflowLine) };
+}
+
+/**
+ * The report of the conflict sweeps one invocation ran, every scan's outcome
+ * together: deduplicated per project, as {@link conflictSweepProjects} says.
+ */
+export function conflictSweepReport(outcomes: ConflictSweepOutcome[]): SweepReport {
+  return asideAndSection(conflictSweepAside(outcomes), conflictSweepSection(outcomes));
+}
+
+/**
+ * The report of the spec review sweeps one invocation ran, every scan's
+ * outcome together: deduplicated per project, as {@link specReviewSweepProjects}
+ * says.
+ */
+export function specReviewSweepReport(outcomes: SpecReviewSweepOutcome[]): SweepReport {
+  return asideAndSection(specReviewSweepAside(outcomes), specReviewSweepSection(outcomes));
 }
 
 /** The report of the merges the loop-turn sweeps settled: a section, absent when none was. */

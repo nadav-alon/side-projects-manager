@@ -8,6 +8,7 @@ import {
   type Selection,
 } from "./selection.ts";
 import type { InvocationState } from "./invocation-state.ts";
+import { conflictSweepReport } from "./summary.ts";
 import {
   issueNumber,
   localDay,
@@ -90,6 +91,12 @@ async function drain(
     selections.push(chosen);
     recordWorked(chosen.ticket, today);
   }
+}
+
+/** How many `/rebase` posts the conflict sweep's report in `selection` counts. */
+function postsIn(selection: InvocationSelection): number {
+  const section = selection.sweepReports()[0]?.section ?? "";
+  return section.split("\n").filter((line) => line.includes(`posted ${REBASE_COMMENT}`)).length;
 }
 
 describe("invocationSelection", () => {
@@ -1695,9 +1702,9 @@ describe("invocationSelection", () => {
       assert.deepEqual(repoHost.labelled, [
         { pullRequest: PULL_REQUEST, label: NEEDS_REBASE },
       ]);
-      assert.deepEqual(selection.sweeps(), [
+      assert.deepEqual(selection.sweepReports()[0], conflictSweepReport([
         { repo: PILOT, changes: [{ pullRequest: PULL_REQUEST, action: "labelled" }], settled: [PULL_REQUEST], refusals: [] },
-      ]);
+      ]));
     });
 
     it("never sweeps a paused project", async (t) => {
@@ -1711,7 +1718,7 @@ describe("invocationSelection", () => {
       await selection.next(NO_PULL_REQUESTS);
 
       assert.equal(listOpenPullRequests.mock.callCount(), 0);
-      assert.deepEqual(selection.sweeps(), []);
+      assert.deepEqual(selection.sweepReports(), [{}, {}]);
     });
 
     it("sweeps whether or not anything in the project is eligible", async () => {
@@ -1777,12 +1784,7 @@ describe("invocationSelection", () => {
       assert.deepEqual(repoHost.comments, [
         { pullRequest: PULL_REQUEST, body: REBASE_COMMENT },
       ]);
-      const commented = selection
-        .sweeps()
-        .flatMap((swept) =>
-          swept.changes.filter((change) => change.action === "commented"),
-        );
-      assert.equal(commented.length, 1);
+      assert.equal(postsIn(selection), 1);
     });
 
     it("posts /rebase again once a scan's listing has shown its rebase ticket and that ticket has since closed, in the same invocation", async () => {
@@ -1817,12 +1819,7 @@ describe("invocationSelection", () => {
         { pullRequest: PULL_REQUEST, body: REBASE_COMMENT },
         { pullRequest: PULL_REQUEST, body: REBASE_COMMENT },
       ]);
-      const commented = selection
-        .sweeps()
-        .flatMap((swept) =>
-          swept.changes.filter((change) => change.action === "commented"),
-        );
-      assert.equal(commented.length, 2);
+      assert.equal(postsIn(selection), 2);
     });
 
     it("reuses the open issues read selection already makes, rather than listing again", async (t) => {
@@ -1856,10 +1853,7 @@ describe("invocationSelection", () => {
       await selection.next(NO_PULL_REQUESTS);
       await selection.next(NO_PULL_REQUESTS);
 
-      assert.deepEqual(selection.sweeps(), [
-        { repo: PILOT, changes: [], settled: [], refusals: [] },
-        { repo: PILOT, changes: [], settled: [], refusals: [] },
-      ]);
+      assert.deepEqual(selection.sweepReports(), [{}, {}]);
     });
 
     it("a sweep's refusal does not stop selection", async () => {
@@ -1876,9 +1870,9 @@ describe("invocationSelection", () => {
       const chosen = await selection.next(NO_PULL_REQUESTS);
 
       assert.equal(chosen?.ticket.number, 7);
-      assert.deepEqual(selection.sweeps(), [
+      assert.deepEqual(selection.sweepReports()[0], conflictSweepReport([
         { repo: PILOT, changes: [], settled: [], refusals: [{ action: "list", error: "host unreachable" }] },
-      ]);
+      ]));
     });
   });
 
@@ -1903,7 +1897,7 @@ describe("invocationSelection", () => {
 
       assert.equal(tracker.specReviewTickets.length, 1);
       assert.equal(tracker.specReviewTickets[0]?.parent.number, 40);
-      assert.equal(selection.specReviewSweeps()[0]?.opened.length, 1);
+      assert.match(selection.sweepReports()[1]?.section ?? "", /^## Spec review sweep\n- nadav-alon\/pilot: opened nadav-alon\/pilot#\d+ /);
     });
 
     it("never sweeps a paused project", async (t) => {
@@ -1916,7 +1910,7 @@ describe("invocationSelection", () => {
       await selection.next(NO_PULL_REQUESTS);
 
       assert.equal(listSubIssues.mock.callCount(), 0);
-      assert.deepEqual(selection.specReviewSweeps(), []);
+      assert.deepEqual(selection.sweepReports(), [{}, {}]);
     });
 
     it("lets the newly opened spec review be selected the same scan it is opened in", async () => {
@@ -1985,10 +1979,7 @@ describe("invocationSelection", () => {
       await selection.next(NO_PULL_REQUESTS);
       await selection.next(NO_PULL_REQUESTS);
 
-      assert.deepEqual(selection.specReviewSweeps(), [
-        { repo: PILOT, opened: [], linked: [], refusals: [] },
-        { repo: PILOT, opened: [], linked: [], refusals: [] },
-      ]);
+      assert.deepEqual(selection.sweepReports(), [{}, {}]);
     });
 
     it("a sweep's refusal does not stop selection", async () => {
@@ -2014,13 +2005,11 @@ describe("invocationSelection", () => {
       const chosen = await selection.next(NO_PULL_REQUESTS);
 
       assert.equal(chosen?.ticket.number, 7);
-      const [swept] = selection.specReviewSweeps();
-      assert.equal(swept?.opened.length, 0);
-      assert.deepEqual(
-        swept?.refusals.map((refusal) => refusal.supertask.number),
-        [supertask.number],
-      );
-      assert.equal(swept?.refusals[0]?.error, "tracker unreachable");
+      const section = selection.sweepReports()[1]?.section ?? "";
+      assert.match(section, /^## Spec review sweep\n/);
+      assert.match(section, /nadav-alon\/pilot#40/);
+      assert.match(section, /tracker unreachable/);
+      assert.doesNotMatch(section, /opened/);
     });
   });
 

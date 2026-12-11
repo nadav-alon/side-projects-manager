@@ -58,7 +58,10 @@ describe("runSweeps and selection-scan sweeps", () => {
         {
           name: "scan",
           runs: "each selection scan",
-          run: async () => Promise.reject(new Error("must not run")),
+          start: () => ({
+            run: async () => Promise.reject(new Error("must not run")),
+            report: () => ({}),
+          }),
         },
       ],
       context,

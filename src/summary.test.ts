@@ -46,8 +46,10 @@ import {
 } from "./ports/index.ts";
 import {
   composeInvocationReport,
+  conflictSweepReport,
   failingWorkflowsReport,
   packageBumpSweepReport,
+  specReviewSweepReport,
   summaryBody,
   summaryLine,
   type GateStandDown,
@@ -680,8 +682,6 @@ function facts(iterations: IterationOutcome[]): SummaryFacts {
     iterations,
     standDown: undefined,
     invocationFailure: undefined,
-    conflictSweeps: [],
-    specReviewSweeps: [],
     sweepReports: [],
     freedFromDeadInvocation: [],
   };
@@ -1990,8 +1990,6 @@ describe("summaryLine", () => {
         iterations: [],
         standDown,
         invocationFailure: undefined,
-        conflictSweeps: [],
-        specReviewSweeps: [],
         sweepReports: [],
         freedFromDeadInvocation: [],
       });
@@ -2136,8 +2134,6 @@ describe("summaryLine", () => {
       iterations: [],
       standDown: undefined,
       invocationFailure: "the process crashed.",
-      conflictSweeps: [],
-      specReviewSweeps: [],
       sweepReports: [],
       freedFromDeadInvocation: [],
     });
@@ -2199,8 +2195,6 @@ describe("summaryLine", () => {
       iterations: [],
       standDown: undefined,
       invocationFailure: undefined,
-      conflictSweeps: [],
-      specReviewSweeps: [],
       sweepReports: [],
       freedFromDeadInvocation: [],
     });
@@ -2441,7 +2435,7 @@ describe("conflict sweeps", () => {
     return {
       ...facts([]),
       projects: repos.map((repo) => ({ repo, verdict: "no-eligible-tickets" as const })),
-      conflictSweeps,
+      sweepReports: [conflictSweepReport(conflictSweeps)],
     };
   }
 
@@ -2461,7 +2455,7 @@ describe("conflict sweeps", () => {
     const withEmptySweeps: SummaryFacts = {
       ...facts([]),
       projects,
-      conflictSweeps: [{ repo: REPO, changes: [], settled: [], refusals: [] }],
+      sweepReports: [conflictSweepReport([{ repo: REPO, changes: [], settled: [], refusals: [] }])],
     };
 
     const line = summaryLine(withoutSweeps);
@@ -2834,7 +2828,7 @@ describe("spec review sweeps", () => {
     return {
       ...facts([]),
       projects: repos.map((repo) => ({ repo, verdict: "no-eligible-tickets" as const })),
-      specReviewSweeps,
+      sweepReports: [specReviewSweepReport(specReviewSweeps)],
     };
   }
 
@@ -2849,7 +2843,7 @@ describe("spec review sweeps", () => {
     const withEmptySweeps: SummaryFacts = {
       ...facts([]),
       projects,
-      specReviewSweeps: [{ repo: REPO, opened: [], linked: [], refusals: [] }],
+      sweepReports: [specReviewSweepReport([{ repo: REPO, opened: [], linked: [], refusals: [] }])],
     };
 
     const line = summaryLine(withoutSweeps);
@@ -3016,16 +3010,17 @@ describe("spec review sweeps", () => {
 
   it("keeps a project whose only spec review sweep activity is a link, rather than filtering it out as nothing to report", () => {
     const supertask = implementationTicket(40);
-    const linked = factsWithSpecReviewSweeps([
+    const sweeps: SpecReviewSweepOutcome[] = [
       {
         repo: REPO,
         opened: [],
         linked: [{ supertask, specReview: specReview(40, 68) }],
         refusals: [],
       },
-    ]);
+    ];
+    const linked = factsWithSpecReviewSweeps(sweeps);
 
-    const body = bodyOf(linked.specReviewSweeps);
+    const body = bodyOf(sweeps);
 
     assert.match(summaryLine(linked), /Spec review sweep:/);
     assert.match(body, /## Spec review sweep/);
