@@ -197,7 +197,7 @@ import {
 } from "./summary.ts";
 import { postFailingCheckThreads } from "./failing-check-threads.ts";
 import { settledChecks } from "./settled-checks.ts";
-import { SWEEPS, runSweeps, startLoopTurnSweeps, type LoopTurns } from "./sweeps.ts";
+import { SWEEPS, runSweeps, startLoopTurnSweeps, type LoopTurnHandOff, type LoopTurns } from "./sweeps.ts";
 import { SANDBOX_DIRECTORY } from "./sandbox-directory.ts";
 
 /**
@@ -657,7 +657,7 @@ export async function morningLoop(
     standDown,
     invocationFailure,
     // The scan sweeps' first, then the once-per-invocation sweeps', then the
-    // loop-turn sweeps': the order the summary has always read them in.
+    // loop-turn sweeps', each in `SWEEPS` order.
     sweepReports: [...scanReports, ...sweepReports, ...(loopTurns?.reports() ?? [])],
     freedFromDeadInvocation: freedTickets,
     selfUpdateFailure,
@@ -3107,7 +3107,7 @@ export function pendingReadySweep(
   ports: MorningLoopPorts,
   state: Pick<InvocationState, "pendingReadies" | "deferReady" | "settleReady" | "pendingMerges" | "settleMerge">,
   settled: SettledReady[],
-  settledMerges: SettledMerge[],
+  handOff: LoopTurnHandOff,
 ): () => Promise<void> {
   const seen = new Set(state.pendingReadies().map((pending) => pending.pullRequest));
   return async () => {
@@ -3177,7 +3177,7 @@ export function pendingReadySweep(
           } else {
             const verdict = await leftForHuman(ports, pullRequest, held);
             if (verdict.kind === "left-for-human") {
-              settledMerges.push({ pullRequest, merge: verdict });
+              handOff.settledMerges.push({ pullRequest, merge: verdict });
             }
             await state.settleMerge(merge);
           }

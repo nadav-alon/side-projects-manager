@@ -180,7 +180,7 @@ export const SWEEPS: readonly Sweep[] = [
     start: ({ ports, state }, handOff) => {
       const settledReadies: SettledReady[] = [];
       return {
-        turn: pendingReadySweep(ports, state, settledReadies, handOff.settledMerges),
+        turn: pendingReadySweep(ports, state, settledReadies, handOff),
         report: () => settledReadiesReport(settledReadies),
       };
     },
