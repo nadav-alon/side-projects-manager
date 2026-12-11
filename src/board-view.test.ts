@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf } from "./board-view.js";
+import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf, landedDays } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -466,5 +466,56 @@ describe("the Parked toggle's stored state", () => {
     const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
     assert.equal(loadShowParked(broken), false);
     assert.doesNotThrow(() => saveShowParked(broken, true));
+  });
+});
+
+describe("landedDays", () => {
+  const OTHER = repoSlug("nadav-alon/other");
+  const landed = (number: number, closedAt: Date, supertask = false) => ({
+    number: issueNumber(number),
+    title: `T${number}`,
+    url: `https://github.com/nadav-alon/pilot/issues/${number}`,
+    supertask,
+    announcement: `About ${number}.`,
+    closedAt: closedAt.toISOString(),
+  });
+  const snapshot: BoardSnapshot = {
+    generatedAt: "x",
+    halted: false,
+    resumeCommand: "npm run resume",
+    projects: [
+      {
+        repo: PILOT,
+        paused: false,
+        truncated: false,
+        issues: [],
+        landed: [landed(3, new Date(2026, 11, 10, 9, 0), true), landed(1, new Date(2026, 11, 8, 23, 30))],
+      },
+      { repo: OTHER, paused: false, truncated: false, issues: [], landed: [landed(2, new Date(2026, 11, 10, 14, 0))] },
+      { repo: repoSlug("nadav-alon/broken"), paused: false, error: "boom" },
+    ],
+  };
+
+  it("groups the announcements by local day, newest day and newest entry first, naming project and supertask", () => {
+    assert.deepEqual(
+      landedDays(snapshot).map(({ day, entries }) => [day, entries.map(({ repo, number, supertask }) => [repo, number, supertask])]),
+      [
+        ["2026-12-10", [[OTHER, 2, false], [PILOT, 3, true]]],
+        ["2026-12-08", [[PILOT, 1, false]]],
+      ],
+    );
+    assert.deepEqual(landedDays(snapshot)[1]?.entries[0], {
+      repo: PILOT,
+      number: 1,
+      title: "T1",
+      url: "https://github.com/nadav-alon/pilot/issues/1",
+      supertask: false,
+      announcement: "About 1.",
+    });
+  });
+
+  it("leaves out the projects switched off, and is empty where nothing landed", () => {
+    assert.deepEqual(landedDays(snapshot, { repos: new Set([OTHER]) }).map(({ day }) => day), ["2026-12-10"]);
+    assert.deepEqual(landedDays(snapshot, { repos: new Set() }), []);
   });
 });

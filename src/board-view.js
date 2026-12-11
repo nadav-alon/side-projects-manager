@@ -313,3 +313,34 @@ export function supertaskProgress(entry) {
   }
   return " " + entry.closed + "/" + entry.total + " closed";
 }
+
+/**
+ * The Landed tab: the announcements of the projects in `repos` (all, when absent), grouped by the
+ * local day the ticket closed, newest day first and, within a day, newest first. Each entry carries
+ * its `repo`, `number`, `title`, `url`, `announcement` and whether it is a `supertask`. Empty where
+ * nothing landed.
+ */
+export function landedDays(snapshot, { repos } = {}) {
+  const two = (value) => String(value).padStart(2, "0");
+  const dayOf = (date) => date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate());
+  const entries = [];
+  for (const project of snapshot.projects) {
+    if (!("landed" in project) || (repos !== undefined && !repos.has(project.repo))) {
+      continue;
+    }
+    for (const landed of project.landed) {
+      entries.push({ repo: project.repo, closedAt: new Date(landed.closedAt), landed });
+    }
+  }
+  entries.sort((a, b) => b.closedAt - a.closedAt);
+  const days = [];
+  for (const { repo, closedAt, landed } of entries) {
+    const day = dayOf(closedAt);
+    if (days.at(-1)?.day !== day) {
+      days.push({ day, entries: [] });
+    }
+    const { number, title, url, supertask, announcement } = landed;
+    days.at(-1).entries.push({ repo, number, title, url, supertask, announcement });
+  }
+  return days;
+}
