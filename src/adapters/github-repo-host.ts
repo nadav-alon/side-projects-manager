@@ -175,6 +175,18 @@ export function githubRepoHost(
       });
     },
 
+    async readFileAt(repo: RepoSlug, filePath: string, commit: CommitSha): Promise<string | undefined> {
+      return undefinedIfNotFound(async () => {
+        const { stdout } = await run("gh", [
+          "api",
+          "-H",
+          "Accept: application/vnd.github.raw+json",
+          `repos/${repo}/contents/${filePath}?ref=${commit}`,
+        ]);
+        return stdout;
+      });
+    },
+
     async clone(repo: RepoSlug): Promise<Checkout> {
       const directory = checkout(path.join(location, repo));
       await mkdir(path.dirname(directory), { recursive: true });
