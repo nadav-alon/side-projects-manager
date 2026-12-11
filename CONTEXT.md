@@ -485,6 +485,15 @@ caused is fixed in that same commit, as part of the change; any other is listed 
 request body for the review to turn into a finding, rather than filed as a ticket of its own.
 _Avoid_: suggestion, minor, cosmetic
 
+**Announcement**:
+One or two lines saying what a landed change means for the project's user and why it matters, in
+their terms, with no ticket narration. An implementation run on an `enhancement` ticket with no
+parent is asked for one, and leaves it out when a user of the project would not notice the change
+(refactors, harness work, tests). The loop posts it as a comment on the ticket, opening with the
+fixed marker line `📣 Announcement`, when it opens the pull request; the pull request body records
+the run's verdict under the same marker — the text, or "none".
+_Avoid_: release note, changelog entry
+
 **Ready discovery**:
 A discovery its filer declares leaves no decision to the developer, so it skips triage: a
 prerequisite or a suggestion, born `ready-for-agent` and `size:S` instead of `needs-triage`, the

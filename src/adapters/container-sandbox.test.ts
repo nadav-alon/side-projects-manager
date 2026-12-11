@@ -863,6 +863,38 @@ describe("containerSandbox", () => {
     assert.doesNotMatch(asked, /TICKET GIST/);
   });
 
+  it("asks for the optional announcement on an announceable ticket, and says when to leave it out", async () => {
+    const directory = await project();
+    let asked = "";
+    const sandbox = testSandbox(async ({ prompt }) => {
+      asked = prompt;
+      return { output: "", tokensUsed: tokenCount(0) };
+    });
+
+    await sandbox.run({
+      image: TEST_IMAGE,
+      ticket: { ...TICKET, announceable: true },
+      checkout: directory,
+      spendCeiling: CEILING,
+    });
+
+    assert.match(asked, /optional `announcement`/);
+    assert.match(asked, /Leave the field out when a user of the project would not notice/);
+  });
+
+  it("does not ask for an announcement on a ticket that is not announceable", async () => {
+    const directory = await project();
+    let asked = "";
+    const sandbox = testSandbox(async ({ prompt }) => {
+      asked = prompt;
+      return { output: "", tokensUsed: tokenCount(0) };
+    });
+
+    await sandbox.run({ image: TEST_IMAGE, ticket: TICKET, checkout: directory, spendCeiling: CEILING });
+
+    assert.doesNotMatch(asked, /announcement/);
+  });
+
   it("tells the agent the four discovery kinds, the path and shape to file one, and the one-suggestion limit", async () => {
     const directory = await project();
     let asked = "";

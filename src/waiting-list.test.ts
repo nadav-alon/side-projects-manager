@@ -69,7 +69,8 @@ describe("gatherWaitingList", () => {
       "ready-for-agent": [ready],
       "ready-for-human": [human],
     });
-    assert.deepEqual(waiting[0]?.unlabelled, [bare, plain]);
+    // `plain` is an enhancement with no parent, so it reads back announceable.
+    assert.deepEqual(waiting[0]?.unlabelled, [bare, { ...plain, announceable: true }]);
     assert.deepEqual(waiting[1]?.issuesByLabel["ready-for-agent"]?.map(({ title }) => title), ["Elsewhere"]);
   });
 

@@ -3113,6 +3113,11 @@ export const RUN_ANSWER_SCHEMA = {
       description:
         "One sentence saying what the ticket asked for, not what the diff did. A single line.",
     },
+    announcement: {
+      type: "string",
+      description:
+        "Only for an enhancement ticket: one or two lines saying what changed for the project's user and why it matters. Omit when a user would not notice the change.",
+    },
     nits: {
       type: "string",
       description:

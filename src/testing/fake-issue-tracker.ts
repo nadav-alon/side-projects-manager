@@ -38,6 +38,7 @@ import {
   TURBOABLE_LABEL,
   GRANT_LABELS,
   carriesReadyDiscoveryLabel,
+  isAnnounceable,
   carriesReadyForAgent,
   carriesSpecReviewLabel,
   carriesUxReviewLabel,
@@ -467,7 +468,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
    * fake's two readers of a stored issue as a ticket.
    */
   #ticketOf(entry: Stored): Ticket {
-    const { parent: _parent, openBlockerNumbers: _openBlockerNumbers, ...ticket } =
+    const { parent, openBlockerNumbers: _openBlockerNumbers, ...ticket } =
       entry.issue;
     const modelLabel = modelLabelOf(entry.labels);
     const sizeLabel = sizeLabelOf(entry.labels);
@@ -485,6 +486,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       ...(uxReview && { uxReview }),
       ...(designReview && { designReview }),
       ...(readyDiscovery && { readyDiscovery }),
+      ...(isAnnounceable(entry.labels, parent !== undefined) && { announceable: true as const }),
     };
   }
 
