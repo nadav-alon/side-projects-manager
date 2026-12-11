@@ -72,12 +72,32 @@ describe("columnOf", () => {
     assert.equal(columnOf(issue({ state: "closed", labels: ["ready-for-agent"] })), "done");
   });
 
-  it("shows no card for wontfix, a supertask, a machine ticket or an unlabelled issue", () => {
+  it("shows no card for wontfix, a supertask, or a machine ticket", () => {
     assert.equal(columnOf(issue({ labels: ["ready-for-agent", "wontfix"] })), undefined);
     assert.equal(columnOf(issue({ labels: ["ready-for-agent"], supertask: true })), undefined);
     assert.equal(columnOf(issue({ labels: ["ready-for-agent"], kind: "review" })), undefined);
     assert.equal(columnOf(issue({ state: "closed", kind: "rebase" })), undefined);
-    assert.equal(columnOf(issue()), undefined);
+    assert.equal(columnOf(issue({ labels: ["parked"] })), undefined);
+  });
+
+  it("puts an open ticket with no triage label in Triage, badged; a supertask stays out", () => {
+    assert.equal(columnOf(issue()), "triage");
+    assert.equal(columnOf(issue({ supertask: true })), undefined);
+    const snapshot = {
+      projects: [
+        {
+          repo: PILOT,
+          issues: [
+            issue({ number: issueNumber(1) }),
+            issue({ number: issueNumber(2), labels: ["needs-triage"] }),
+          ],
+        },
+      ],
+    } as unknown as BoardSnapshot;
+    assert.deepEqual(
+      boardCards(snapshot).map((card) => [card.number, card.noTriageLabel]),
+      [[1, true], [2, false]],
+    );
   });
 });
 

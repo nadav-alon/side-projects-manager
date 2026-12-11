@@ -12,13 +12,24 @@ export const COLUMNS = [
 /** The kinds that are cards: a ux, design or spec review serves a project or supertask, no single card. */
 const CARD_KINDS = ["implementation", "ux-review", "design-review", "spec-review"];
 
+const TRIAGE_LABELS = [
+  "needs-triage",
+  "needs-info",
+  "needs-grilling",
+  "ready-for-agent",
+  "ready-for-human",
+  "parked",
+  "wontfix",
+];
+
 const hasLabel = (issue, name) =>
   issue.labels.some((label) => label.toLowerCase() === name);
 
 /**
  * The column an issue sits in, or undefined where the Board shows no card for
  * it: a `wontfix`, a supertask, a machine ticket (a badge on the ticket it
- * serves), or an open issue in no triage state.
+ * serves), or a `parked` one. An open ticket with no triage label is untriaged:
+ * a Triage card.
  */
 export function columnOf(issue) {
   if (hasLabel(issue, "wontfix") || issue.supertask || !CARD_KINDS.includes(issue.kind)) {
@@ -30,20 +41,17 @@ export function columnOf(issue) {
   if (issue.pullRequest !== undefined) {
     return "in-pr";
   }
-  if (
-    hasLabel(issue, "needs-triage") ||
-    hasLabel(issue, "needs-info") ||
-    hasLabel(issue, "needs-grilling")
-  ) {
-    return "triage";
-  }
   if (hasLabel(issue, "ready-for-agent")) {
     return "ready-agent";
   }
   if (hasLabel(issue, "ready-for-human")) {
     return "ready-human";
   }
-  return undefined;
+  if (hasLabel(issue, "parked")) {
+    return undefined;
+  }
+  // needs-triage, needs-info, needs-grilling, or no triage label at all
+  return "triage";
 }
 
 const valueOf = (issue, prefix) =>
@@ -88,6 +96,7 @@ export function boardCards(snapshot) {
         model: valueOf(issue, "model:"),
         turboable: hasLabel(issue, "turboable"),
         needsGrilling: hasLabel(issue, "needs-grilling"),
+        noTriageLabel: !TRIAGE_LABELS.some((name) => hasLabel(issue, name)),
         blocked: blockers.length > 0,
         blockers,
         ...(issue.pullRequest !== undefined && { pullRequest: issue.pullRequest }),
