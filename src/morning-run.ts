@@ -3176,8 +3176,9 @@ export function pendingReadySweep(
  * "Turboable", ADR 0009 — and, only then, whether the pull request's own
  * checks read green — waiting out a pending read, up to `CHECKS_WAIT` —
  * attempting the merge itself to settle mergeable. Fires once, right after
- * the one apply-review run, or the one clean review, already in the loop: no
- * `/rebase`, whatever it finds. Checks still pending when that wait ends
+ * the one apply-review run, or the one clean review, already in the loop, or
+ * once when a rebase leaves a handed-back draft green (`promoteHandedBack`);
+ * never on a `/rebase` otherwise, whatever it finds. Checks still pending when that wait ends
  * leave the pull request unlabelled, its merge recorded pending for
  * `pendingMergeSweep`, which reads them again. `readChecks`, given where
  * the ready-mark already read those checks and left the draft, stands in for
@@ -3558,7 +3559,7 @@ async function runRebase(
   | PullRequestResolved
   | DiscoveryBlocked
 > {
-  const { manager } = project;
+  const { manager, turbo } = project;
   const pullRequest = ticket.pullRequest.url;
 
   const resolved = await resolvedPullRequestOutcome(ports, ticket, (comment) =>
@@ -3567,6 +3568,10 @@ async function runRebase(
   if (resolved !== undefined) {
     return resolved;
   }
+
+  // Read before the ticket closes, as for an apply-review ticket: the
+  // implementation ticket is found through the rebase ticket's own parent link.
+  const promotion = turbo ? await rebasePromotionFor(ports, ticket, invocation) : undefined;
 
   let needsRebase: boolean;
   try {
@@ -3581,7 +3586,7 @@ async function runRebase(
     return infrastructureFailure(error);
   }
   if (!needsRebase) {
-    return finishRebase(ports, ticket, { kind: "rebased" });
+    return finishRebase(ports, ticket, { kind: "rebased" }, promotion);
   }
 
   const result = await runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
@@ -3664,12 +3669,91 @@ async function runRebase(
     );
   }
 
-  const finished = await finishRebase(ports, ticket, {
-    kind: "rebased",
-    rebase: run,
-    tokensUsed: run.tokensUsed,
-  });
+  const finished = await finishRebase(
+    ports,
+    ticket,
+    { kind: "rebased", rebase: run, tokensUsed: run.tokensUsed },
+    promotion,
+  );
   return withDiscoveries(finished, routed);
+}
+
+/**
+ * What a rebase finish needs to promote a handed-back pull request: the merge
+ * gate's own context, built before the ticket closes, and whether a review or
+ * apply-review ticket for the pull request is still open — eligible or not,
+ * so one in progress, blocked or handed back counts — whose own finish
+ * would fire the gate instead.
+ */
+interface RebasePromotion {
+  context: MergeGateContext & { invocation: Pick<RunRecording, "deferReady"> };
+  queued: boolean;
+}
+
+/** Whether `ticket` is a review or apply-review ticket, whose own finish fires the merge gate. */
+function isReviewPassTicket(ticket: Ticket): boolean {
+  return ticket.pullRequest?.kind === "apply-review" || ticket.pullRequest?.kind === "review";
+}
+
+/**
+ * Builds `RebasePromotion` for a rebase `ticket` of a turbo project. Caught,
+ * like `mergeGateContextFor`: it only feeds a promotion that happens after the
+ * run, so a transient tracker failure reads as nothing to promote.
+ */
+async function rebasePromotionFor(
+  ports: MorningLoopPorts,
+  ticket: RebaseTicket,
+  invocation: RunRecording,
+): Promise<RebasePromotion | undefined> {
+  try {
+    const open = await ports.tracker.listOpenIssues(ticket.repo);
+    const implementation = parentTicketIn(open, ticket);
+    if (implementation === undefined) {
+      return undefined;
+    }
+    const retryTitle = applyReviewTitle(ticket.pullRequest.url);
+    const queued = open.issues.some(
+      (issue) =>
+        issue.ticket.title === retryTitle ||
+        (issue.parent === implementation.number && isReviewPassTicket(issue.ticket)),
+    );
+    return { context: { implementation, invocation }, queued };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Once a rebase has left `ticket`'s pull request green: if it is a draft
+ * one whose fix attempt was queued for red checks — it carries
+ * `APPLY_REVIEW_RETRIED`, and no review or apply-review ticket, the retry
+ * included, is still open — marks it ready for review and fires the merge
+ * gate on it, with the Turboable check. Any other pull request, a ready one
+ * included, is left as it was, and red checks leave it untouched. Never throws.
+ */
+async function promoteHandedBack(
+  ports: MorningLoopPorts,
+  ticket: RebaseTicket,
+  promotion: RebasePromotion,
+): Promise<Pick<Rebased, "readyHeld" | "merge">> {
+  const pullRequest = ticket.pullRequest.url;
+  try {
+    if (promotion.queued || !(await ports.repoHost.isPullRequestDraft(pullRequest))) {
+      return {};
+    }
+    if (!(await ports.repoHost.readPullRequestLabels(pullRequest)).includes(APPLY_REVIEW_RETRIED)) {
+      return {};
+    }
+    const readyHeld = await readyOnGreen(ports, promotion.context.invocation, pullRequest);
+    if (readyHeld?.kind === "checks-failing") {
+      return {};
+    }
+    const merge = await mergeGate(ports, ticket, promotion.context, heldChecks(readyHeld));
+    return { ...(readyHeld !== undefined && { readyHeld }), merge };
+  } catch (error: unknown) {
+    console.warn(`Could not promote ${pullRequest} after its rebase: ${errorMessage(error)}`);
+    return {};
+  }
 }
 
 /**
@@ -3685,6 +3769,7 @@ async function finishRebase(
   ports: MorningLoopPorts,
   ticket: RebaseTicket,
   rebased: Rebased,
+  promotion?: RebasePromotion,
 ): Promise<Rebased> {
   const pullRequest = ticket.pullRequest.url;
   try {
@@ -3706,7 +3791,7 @@ async function finishRebase(
       notClosed: { kind: "close-failed", error: errorMessage(error) },
     };
   }
-  return rebased;
+  return promotion === undefined ? rebased : { ...rebased, ...(await promoteHandedBack(ports, ticket, promotion)) };
 }
 
 /**

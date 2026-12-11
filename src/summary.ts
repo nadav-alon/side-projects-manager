@@ -1561,8 +1561,10 @@ function waitingSection(
             : []),
         ];
       }
-      case "rebased":
-        return [rebasedWaitingLine(iteration)];
+      case "rebased": {
+        const line = rebasedWaitingLine(iteration);
+        return line === undefined ? [] : [line];
+      }
       case "spec-reviewed":
       case "ux-reviewed":
       case "design-reviewed":
@@ -2405,7 +2407,7 @@ function rebasedSummary(iteration: RebasedIteration): string {
     rebase === undefined ? what : `${what}: it no longer conflicts with its base`;
   switch (notClosed?.kind) {
     case undefined:
-      return `${clean}.`;
+      return `${clean}${promotedClause(pullRequest, iteration)}`;
     case "check-failed":
       return `${what}, but ${pullRequest} could not be checked for conflicts: ${withoutTrailingStop(notClosed.error)}. Still ${READY_FOR_AGENT_LABEL}: check it and close the ticket yourself.`;
     case "label-failed":
@@ -2415,13 +2417,43 @@ function rebasedSummary(iteration: RebasedIteration): string {
   }
 }
 
-/** The Waiting-on-you line for a rebase iteration: its pull request to merge, or the ticket left open. */
-function rebasedWaitingLine(iteration: RebasedIteration): string {
-  const { repo, ticket, rebase, notClosed } = iteration;
+/**
+ * What a rebase finish says after its clean sentence when it also promoted the
+ * pull request: just the closing stop where it did not. A pull request still
+ * a draft (`readyHeld`) is said to have stayed one, with no merge note.
+ */
+function promotedClause(
+  pullRequest: PullRequestUrl,
+  { merge, readyHeld }: Pick<RebasedIteration, "merge" | "readyHeld">,
+): string {
+  if (readyHeld !== undefined) {
+    return `; ${pullRequest} stayed a draft: its checks are still running.`;
+  }
+  if (merge === undefined) {
+    return ".";
+  }
+  return `; ${pullRequest}, handed back earlier, is now ${readyPhrase(merge)}.${mergeGateNote(pullRequest, merge)}`;
+}
+
+/**
+ * The Waiting-on-you line for a rebase iteration: its pull request to merge,
+ * or the ticket left open. Absent once the merge gate merged the pull request.
+ */
+function rebasedWaitingLine(iteration: RebasedIteration): string | undefined {
+  const { repo, ticket, rebase, notClosed, merge } = iteration;
   const pullRequest = ticket.pullRequest.url;
   const still = `- ${repo}#${ticket.number}: still ${READY_FOR_AGENT_LABEL}`;
   switch (notClosed?.kind) {
     case undefined:
+      if (iteration.readyHeld !== undefined) {
+        return `- ${repo}: ${pullRequest} — rebased, but still a draft: its checks are still running`;
+      }
+      if (merge?.kind === "merged") {
+        return undefined;
+      }
+      if (merge !== undefined) {
+        return mergeGateWaitingLine(repo, pullRequest, merge) ?? `- ${repo}: ${pullRequest} — ready for review`;
+      }
       return rebase === undefined
         ? `- ${repo}: ${pullRequest} — already on its base`
         : `- ${repo}: ${pullRequest} — rebased onto its base`;
