@@ -3576,7 +3576,8 @@ describe("ghIssueTracker.listClosedForAnnouncement", () => {
       ])}'`,
     );
 
-    const candidates = await ghIssueTracker().listClosedForAnnouncement(PILOT, SINCE);
+    const { candidates, truncated } = await ghIssueTracker().listClosedForAnnouncement(PILOT, SINCE);
+    assert.equal(truncated, false);
 
     assert.deepEqual(
       candidates.map(({ ticket, announced }) => [ticket.number, announced, ticket.announceable, ticket.supertask]),
@@ -3591,7 +3592,7 @@ describe("ghIssueTracker.listClosedForAnnouncement", () => {
     assert.deepEqual(candidates[0]?.closedAt, new Date("2026-12-08T10:00:00Z"));
     const call = (await gh.calls())[0] ?? [];
     assert.equal(call[call.indexOf("--state") + 1], "closed");
-    assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-11-11T00:00:00.000Z sort:closed-desc");
+    assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-11-11T00:00:00.000Z reason:completed sort:closed-asc");
   });
 });
 

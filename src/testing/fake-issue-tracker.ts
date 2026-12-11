@@ -14,7 +14,7 @@ import type {
   ClosedIssue,
   RecentlyClosedIssues,
   LandedAnnouncements,
-  AnnouncementCandidate,
+  ClosedForAnnouncement,
   OpenIssues,
   PullRequestUrl,
   RebaseTicket,
@@ -202,6 +202,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   readonly #truncated = new Set<RepoSlug>();
   readonly #truncatedClosed = new Set<RepoSlug>();
   readonly #truncatedLanded = new Set<RepoSlug>();
+  readonly #announcementReadLimit = new Map<RepoSlug, number>();
   /**
    * The prerequisites `blockOnIfOpen` was asked to block a ticket on and
    * found open, by the blocked ticket's own key — never `discovery.blocking`'s
@@ -621,11 +622,12 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   }
 
   /**
-   * The issues closed as completed since `since`, newest first; announced
-   * where a comment posted on them opens with the marker.
+   * The issues closed as completed since `since`, oldest first and no more
+   * than the limit set with {@link limitAnnouncementReads}; announced where a
+   * comment posted on them opens with the marker.
    */
-  async listClosedForAnnouncement(repo: RepoSlug, since: Date): Promise<AnnouncementCandidate[]> {
-    return (this.#issues.get(repo) ?? [])
+  async listClosedForAnnouncement(repo: RepoSlug, since: Date): Promise<ClosedForAnnouncement> {
+    const all = (this.#issues.get(repo) ?? [])
       .flatMap((entry) => {
         const closedAt = entry.closedAt ?? new Date(0);
         if (entry.closed !== true || entry.notPlanned === true || closedAt < since) {
@@ -644,7 +646,14 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
           ),
         }];
       })
-      .sort((a, b) => b.closedAt.getTime() - a.closedAt.getTime());
+      .sort((a, b) => a.closedAt.getTime() - b.closedAt.getTime());
+    const limit = this.#announcementReadLimit.get(repo) ?? all.length;
+    return { candidates: all.slice(0, limit), truncated: all.length > limit };
+  }
+
+  /** Makes one announcement read of `repo` keep no more than `limit` tickets, as the adapter's own limit does. */
+  limitAnnouncementReads(repo: RepoSlug, limit: number): void {
+    this.#announcementReadLimit.set(repo, limit);
   }
 
   /**

@@ -134,6 +134,7 @@ export type {
   LandedAnnouncement,
   LandedAnnouncements,
   AnnouncementCandidate,
+  ClosedForAnnouncement,
   PullRequestBinding,
   PullRequestTicket,
   RebaseTicket,

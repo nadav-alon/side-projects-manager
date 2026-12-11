@@ -6,7 +6,7 @@ import type {
   BumpTicketText,
   RecentlyClosedIssues,
   LandedAnnouncements,
-  AnnouncementCandidate,
+  ClosedForAnnouncement,
   DiscoveredTicketRequest,
   DiscoveredTicketSummary,
   HandBackOutcome,
@@ -214,7 +214,7 @@ export function ghIssueTracker(
       return { announcements, truncated };
     },
 
-    async listClosedForAnnouncement(repo: RepoSlug, since: Date): Promise<AnnouncementCandidate[]> {
+    async listClosedForAnnouncement(repo: RepoSlug, since: Date): Promise<ClosedForAnnouncement> {
       const { stdout } = await execFileAsync("gh", [
         "issue",
         "list",
@@ -223,9 +223,10 @@ export function ghIssueTracker(
         "--state",
         "closed",
         "--search",
-        `closed:>=${since.toISOString()} sort:closed-desc`,
+        `closed:>=${since.toISOString()} reason:completed sort:closed-asc`,
         "--limit",
-        String(CLOSED_ISSUE_READ_LIMIT),
+        // One past what is read, so exactly that many is told apart from more.
+        String(CLOSED_ISSUE_READ_LIMIT + 1),
         "--json",
         "number,title,body,blockedBy,parent,labels,closedAt,stateReason,comments",
       ]);
@@ -237,8 +238,9 @@ export function ghIssueTracker(
           body.startsWith(ANNOUNCEMENT_MARKER),
         ),
       }));
-      return listed
+      const candidates = listed
         .filter(({ extra }) => extra.completed)
+        .slice(0, CLOSED_ISSUE_READ_LIMIT)
         .map(({ issue: { body, blockedBy: _blockedBy, parent, labels, ...issue }, extra }) => ({
           ticket: {
             repo,
@@ -250,6 +252,7 @@ export function ghIssueTracker(
           closedAt: extra.closedAt,
           announced: extra.announced,
         }));
+      return { candidates, truncated: listed.length > CLOSED_ISSUE_READ_LIMIT };
     },
 
     async closeReviewTicket(

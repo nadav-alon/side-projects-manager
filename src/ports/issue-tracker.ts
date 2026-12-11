@@ -785,6 +785,17 @@ export interface AnnouncementCandidate {
 }
 
 /**
+ * The issues closed as completed that the announcement sweep reads, oldest
+ * first, and whether the read was cut off — more closed since the window's
+ * start than one read keeps, so `candidates` holds only the oldest of them
+ * and the rest wait for a read that starts at the last one's `closedAt`.
+ */
+export interface ClosedForAnnouncement {
+  candidates: AnnouncementCandidate[];
+  truncated: boolean;
+}
+
+/**
  * Every issue closed within a window, newest first, and whether the read was
  * cut off — more closed in the window than one read keeps, so `issues` holds
  * only the newest of them.
@@ -1150,11 +1161,12 @@ export interface IssueTracker {
    */
   listLandedAnnouncements(repo: RepoSlug, since: Date): Promise<LandedAnnouncements>;
   /**
-   * The issues of `repo` that closed as completed at or after `since`, newest
-   * first, whatever their kind — one closed as not planned is never among
-   * them. What the announcement sweep (`announcement-sweep.ts`) judges from.
+   * The issues of `repo` that closed as completed at or after `since`, oldest
+   * first and no more than the adapter's own limit, whatever their kind — one
+   * closed as not planned is never among them, nor spends the limit. What the
+   * announcement sweep (`announcement-sweep.ts`) judges from.
    */
-  listClosedForAnnouncement(repo: RepoSlug, since: Date): Promise<AnnouncementCandidate[]>;
+  listClosedForAnnouncement(repo: RepoSlug, since: Date): Promise<ClosedForAnnouncement>;
   /**
    * Every sub-issue of `ticket`, open or closed alike — see {@link SubIssue}.
    *

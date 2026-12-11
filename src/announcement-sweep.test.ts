@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { announcementSweep, FIRST_SWEEP_DAYS } from "./announcement-sweep.ts";
+import { announcementSweep, FIRST_SWEEP_DAYS, RETRY_DAYS } from "./announcement-sweep.ts";
 import { invocationState } from "./invocation-state.ts";
 import {
   announcement,
@@ -150,8 +150,8 @@ describe("announcementSweep", () => {
 
   it("holds the watermark at a ticket the judge failed on, so the next sweep tries it again", async () => {
     const w = world();
-    w.enhancement(7, 3);
-    w.enhancement(8, 2);
+    w.enhancement(7, 1.5);
+    w.enhancement(8, 1);
     w.judge.failsOn(7);
 
     const outcome = await w.sweep();
@@ -159,5 +159,32 @@ describe("announcementSweep", () => {
 
     assert.match(outcome.error ?? "", /#7/);
     assert.deepEqual(w.judge.judged.map(({ ticket }) => ticket.number), [7, 8, 7, 8]);
+  });
+
+  it("gives up on a ticket that failed and closed more than RETRY_DAYS ago, so it cannot pin the watermark", async () => {
+    const w = world();
+    w.enhancement(7, RETRY_DAYS + 1);
+    w.enhancement(8, 1);
+    w.judge.failsOn(7);
+
+    await w.sweep();
+    await w.sweep();
+
+    assert.deepEqual(w.judge.judged.map(({ ticket }) => ticket.number), [7, 8]);
+  });
+
+  it("continues from the last ticket read when the read was cut off, so none are skipped", async () => {
+    const w = world();
+    w.enhancement(7, 5);
+    w.enhancement(8, 4);
+    w.enhancement(9, 3);
+    w.tracker.limitAnnouncementReads(PILOT, 2);
+
+    await w.sweep();
+    assert.deepEqual(w.judge.judged.map(({ ticket }) => ticket.number), [7, 8]);
+    w.tracker.limitAnnouncementReads(PILOT, 10);
+    await w.sweep();
+
+    assert.deepEqual(w.judge.judged.map(({ ticket }) => ticket.number), [7, 8, 8, 9]);
   });
 });
