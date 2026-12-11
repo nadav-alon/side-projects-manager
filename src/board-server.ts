@@ -116,7 +116,7 @@ export const BOARD_PAGE = `<!doctype html>
   <main id="columns" hidden></main>
 </div>
 <script type="module">
-import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, landedTruncationNotices, queueNotice, projectColour, queueSections, landedDays, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
+import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, landedTail, columnHeading, queueNotice, projectColour, queueSections, landedDays, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -195,6 +195,7 @@ function renderProjects() {
     box.addEventListener("change", () => {
       box.checked ? enabled.add(repo) : enabled.delete(repo);
       render();
+      renderLanded();
     });
     const swatch = element("span", undefined, "swatch");
     paint(swatch, repo);
@@ -258,7 +259,7 @@ function draw() {
     ...shown.map((column) => {
       const mine = cards.filter((card) => card.column === column.id);
       const node = element("section", undefined, "column");
-      node.append(element("h2", column.title + " (" + mine.length + ")"), ...mine.map(cardNode));
+      node.append(element("h2", columnHeading(column, mine.length, snapshot, enabled)), ...mine.map(cardNode));
       return node;
     }),
   );
@@ -268,9 +269,8 @@ function draw() {
 }
 
 function renderLanded() {
-  const days = landedDays(snapshot);
+  const days = landedDays(snapshot, { repos: enabled });
   document.getElementById("landed").replaceChildren(
-    ...landedTruncationNotices(snapshot).map((text) => element("p", text, "notice")),
     ...(days.length === 0 ? [element("p", "Nothing has landed in the last 30 days.", "notice")] : []),
     ...days.flatMap(({ day, entries }) => [
       element("h2", day),
@@ -280,6 +280,7 @@ function renderLanded() {
         return node;
       }),
     ]),
+    ...[landedTail(snapshot, enabled)].flatMap((text) => (text === undefined ? [] : [element("p", text, "ref")])),
   );
 }
 
@@ -496,11 +497,12 @@ function selectTab(name) {
   }
   document.getElementById("queue").hidden = name !== "queue";
   document.getElementById("landed").hidden = name !== "landed";
-  document.getElementById("filters").hidden = name !== "board";
+  document.getElementById("filters").hidden = name === "queue";
+  document.getElementById("chip").hidden = name !== "board";
   document.getElementById("supertasks").hidden = name !== "board";
   document.getElementById("columns").hidden = name !== "board";
   document.getElementById("parked-toggle").hidden = name !== "board";
-  rise(name === "board" ? [document.getElementById("filters"), document.getElementById("board")] : [document.getElementById(name)]);
+  rise(name === "queue" ? [document.getElementById("queue")] : [document.getElementById("filters"), document.getElementById(name)]);
   if (name === "board") setTimeout(celebrate, 350);
 }
 document.getElementById("parked-toggle").addEventListener("click", () => {

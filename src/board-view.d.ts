@@ -85,7 +85,14 @@ export function queueSections(snapshot: BoardSnapshot): QueueSection[];
 
 export function truncationNotices(snapshot: BoardSnapshot): string[];
 
-export function landedTruncationNotices(snapshot: BoardSnapshot): string[];
+export function landedTail(snapshot: BoardSnapshot, repos?: ReadonlySet<RepoSlug>): string | undefined;
+
+export function columnHeading(
+  column: { id: ColumnId; title: string },
+  count: number,
+  snapshot: BoardSnapshot,
+  repos?: ReadonlySet<RepoSlug>,
+): string;
 
 export function queueNotice(snapshot: BoardSnapshot): string | undefined;
 
@@ -106,4 +113,4 @@ export interface LandedDay {
   entries: LandedEntry[];
 }
 
-export function landedDays(snapshot: BoardSnapshot): LandedDay[];
+export function landedDays(snapshot: BoardSnapshot, filter?: { repos?: ReadonlySet<RepoSlug> | undefined }): LandedDay[];

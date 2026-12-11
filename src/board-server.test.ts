@@ -49,13 +49,14 @@ describe("boardServer", () => {
     assert.equal(page.match(/linkNode\("card"/g)?.length, 2);
   });
 
-  it("serves a truncated project from /api/board when its recently closed read was cut off", async (t) => {
+  it("serves a done-truncated project, not a truncated one, from /api/board when its recently closed read was cut off", async (t) => {
     const { base, tracker } = await serving(t);
     tracker.truncateClosedIssues(PILOT);
     const snapshot = (await (await fetch(`${base}/api/board`)).json()) as BoardSnapshot;
     const project = snapshot.projects.find((entry) => entry.repo === PILOT);
     assert.ok(project && "truncated" in project);
-    assert.equal(project.truncated, true);
+    assert.equal(project.doneTruncated, true);
+    assert.equal(project.truncated, false);
   });
 
   it("renders the loop's halt notice above the queue sections", async (t) => {
@@ -84,7 +85,8 @@ describe("boardServer", () => {
     const page = await (await fetch(`${base}/`)).text();
     assert.match(page, /\[hidden\]\s*\{\s*display:\s*none\s*!important/);
     assert.match(page, /getElementById\("queue"\)\.hidden = name !== "queue"/);
-    assert.match(page, /getElementById\("filters"\)\.hidden = name !== "board"/);
+    assert.match(page, /getElementById\("filters"\)\.hidden = name === "queue"/);
+    assert.match(page, /getElementById\("chip"\)\.hidden = name !== "board"/);
     assert.match(page, /getElementById\("columns"\)\.hidden = name !== "board"/);
   });
 
@@ -173,7 +175,9 @@ describe("boardServer", () => {
   it("serves a Landed tab beside Queue and Board, listing the announcements by day and saying so when there are none", () => {
     assert.match(BOARD_PAGE, /<button role="tab" id="tab-landed" aria-selected="false">Landed<\/button>/);
     assert.match(BOARD_PAGE, /<main id="landed" hidden><\/main>/);
-    assert.match(BOARD_PAGE, /landedDays\(snapshot\)/);
+    assert.match(BOARD_PAGE, /landedDays\(snapshot, \{ repos: enabled \}\)/);
+    assert.match(BOARD_PAGE, /landedTail\(snapshot, enabled\)/);
+    assert.match(BOARD_PAGE, /render\(\);\s*renderLanded\(\);\s*\}\);/);
     assert.match(BOARD_PAGE, /"win" \+ \(entry\.supertask \? " super" : ""\)/);
     assert.match(BOARD_PAGE, /Nothing has landed in the last 30 days\./);
     assert.match(BOARD_PAGE, /\.win\.super \{ font-size: 1\.2rem;/);

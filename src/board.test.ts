@@ -81,7 +81,7 @@ describe("boardSnapshot", () => {
     );
   });
 
-  it("flags a project whose open or closed read was cut off, and no other", async () => {
+  it("flags a project whose open read was cut off as truncated, and one whose closed read was cut off as done-truncated", async () => {
     const { tracker, store, ports } = world();
     const [whole, openCut, closedCut] = [repoSlug("a/whole"), repoSlug("a/open-cut"), repoSlug("a/closed-cut")];
     for (const repo of [whole, openCut, closedCut]) store.register(repo);
@@ -89,8 +89,11 @@ describe("boardSnapshot", () => {
     tracker.truncateClosedIssues(closedCut);
 
     assert.equal((await projectOf(ports, whole)).truncated, false);
+    assert.equal((await projectOf(ports, whole)).doneTruncated, false);
     assert.equal((await projectOf(ports, openCut)).truncated, true);
-    assert.equal((await projectOf(ports, closedCut)).truncated, true);
+    assert.equal((await projectOf(ports, openCut)).doneTruncated, false);
+    assert.equal((await projectOf(ports, closedCut)).truncated, false);
+    assert.equal((await projectOf(ports, closedCut)).doneTruncated, true);
   });
 
   it("flags a project whose landed read was cut off on its own, leaving truncated as it was", async () => {
