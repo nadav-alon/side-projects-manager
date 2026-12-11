@@ -3296,6 +3296,20 @@ describe("morningLoop", () => {
           assert.equal(report.iterations[0]?.kind, "reviewed");
         });
 
+        it("holds it pending, with no red-checks retry, while it conflicts, whatever its checks read", async () => {
+          const ports = fakePorts();
+          queued(ports);
+          postedACleanReview(ports);
+          ports.repoHost.mergeStatus = () => "conflicting";
+          ports.repoHost.checksStatus = () => "red";
+
+          await morningLoop(ports);
+
+          assert.deepEqual(ports.repoHost.readyMarked, []);
+          assert.equal(ports.store.pendingReadies().length, 1);
+          assert.doesNotMatch(ports.tracker.summaries[0]?.body ?? "", /checks failing/);
+        });
+
         it("leaves it a draft, unrecorded, when they are red", async () => {
           const ports = fakePorts();
           // No parent: the implementation ticket is not found, so the retry

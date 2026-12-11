@@ -3034,7 +3034,12 @@ async function readyOnGreen(
   pullRequest: PullRequestUrl,
 ): Promise<ReadyHold | undefined> {
   const head = await ports.repoHost.readPullRequestHead(pullRequest);
-  const checks = await settledChecks(ports.repoHost, ports.clock, pullRequest, head);
+  // GitHub runs no workflow on a conflicting pull request, so its checks
+  // cannot have run on the code that will merge: held as pending, unwaited.
+  const checks: ChecksStatus =
+    (await ports.repoHost.readMergeStatus(pullRequest)) === "conflicting"
+      ? "pending"
+      : await settledChecks(ports.repoHost, ports.clock, pullRequest, head);
   if (checks === "red") {
     return { kind: "checks-failing", head };
   }
