@@ -91,6 +91,13 @@ const OPEN_ISSUE_READ_LIMIT = 300;
 /** How many of a project's recently closed issues one read keeps, newest first. */
 const CLOSED_ISSUE_READ_LIMIT = 200;
 
+/**
+ * How many closed tickets the Landed read fetches before leaving out those that cannot carry an
+ * announcement, so they do not count toward {@link CLOSED_ISSUE_READ_LIMIT}. Where the window holds
+ * more than this, the read is reported truncated.
+ */
+const LANDED_FETCH_LIMIT = 1000;
+
 /** How many issues of one UI review kind, open and closed, a read lists at most. */
 const UI_REVIEW_TICKET_READ_LIMIT = 300;
 
@@ -199,6 +206,15 @@ export function ghIssueTracker(
           completed: fields.stateReason === "COMPLETED",
           comments: parseCommentBodies(fields.comments, at),
         }),
+        {
+          // A pull request ticket and a spec review ticket never carry an announcement. They are
+          // dropped by an exact read of body and labels before the 200 are counted, so they do not
+          // use up the read. A search clause cannot do this: GitHub matches phrases loosely and
+          // would also drop real tickets that quote one. The read fetches wide enough to reach past
+          // them: see LANDED_FETCH_LIMIT.
+          keep: ({ body, labels }) => pullRequestBoundIn(body) === undefined && !carriesSpecReviewLabel(labels),
+          fetchLimit: LANDED_FETCH_LIMIT,
+        },
       );
       const announcements = listed.flatMap(({ issue: { body, blockedBy: _blockedBy, parent: _parent, labels, ...issue }, extra }) => {
         const text = latestAnnouncementIn(extra.comments);
@@ -977,7 +993,7 @@ async function ensureLabel(
  * than a number: it is the one thing the reviewing run cannot work out for
  * itself, and the ticket is the only place it is written down.
  */
-function reviewBody(ticket: Ticket, pullRequest: PullRequestUrl): string {
+export function reviewBody(ticket: Ticket, pullRequest: PullRequestUrl): string {
   return `Review ${pullRequest}, the draft pull request opened for #${ticket.number}.`;
 }
 
@@ -1757,6 +1773,7 @@ async function readClosedIssues<Extra>(
   search: string,
   moreFields: string,
   extraOf: (fields: Record<string, unknown>, at: string) => Extra,
+  { keep, fetchLimit = CLOSED_ISSUE_READ_LIMIT }: { keep?: (issue: RawIssue) => boolean; fetchLimit?: number } = {},
 ): Promise<{ listed: { issue: RawIssue; extra: Extra }[]; truncated: boolean }> {
   const { stdout } = await execFileAsync("gh", [
     "issue",
@@ -1768,14 +1785,18 @@ async function readClosedIssues<Extra>(
     "--search",
     search,
     "--limit",
-    // One past what is read, so exactly that many is told apart from more.
-    String(CLOSED_ISSUE_READ_LIMIT + 1),
+    // One past what is fetched, so exactly that many is told apart from more.
+    String(fetchLimit + 1),
     "--json",
     `number,title,body,blockedBy,parent,labels,closedAt${moreFields}`,
   ]);
   const where = `gh issue list --repo ${repo}`;
-  const listed = parseIssueList(parseJson(stdout, where), where, extraOf);
-  return { listed: listed.slice(0, CLOSED_ISSUE_READ_LIMIT), truncated: listed.length > CLOSED_ISSUE_READ_LIMIT };
+  const fetched = parseIssueList(parseJson(stdout, where), where, extraOf);
+  const kept = keep === undefined ? fetched : fetched.filter(({ issue }) => keep(issue));
+  return {
+    listed: kept.slice(0, CLOSED_ISSUE_READ_LIMIT),
+    truncated: kept.length > CLOSED_ISSUE_READ_LIMIT || fetched.length > fetchLimit,
+  };
 }
 
 function parseClosedAt(value: unknown, at: string): Date {

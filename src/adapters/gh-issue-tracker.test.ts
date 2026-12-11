@@ -3,7 +3,7 @@ import { readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-import { ghIssueTracker } from "./gh-issue-tracker.ts";
+import { ghIssueTracker, reviewBody } from "./gh-issue-tracker.ts";
 import {
   ENHANCEMENT_LABEL,
   NEEDS_TRIAGE_LABEL,
@@ -3671,6 +3671,7 @@ describe("ghIssueTracker.hasAnnouncementComment", () => {
 
 describe("ghIssueTracker.listLandedAnnouncements", () => {
   const PILOT = repoSlug("nadav-alon/pilot");
+  const TICKET: Ticket = { repo: PILOT, number: issueNumber(2), title: "Parent" };
   const SINCE = new Date("2026-12-02T00:00:00.000Z");
   const raw = (number: number, stateReason: string, comments: string[]) => ({
     number,
@@ -3702,6 +3703,43 @@ describe("ghIssueTracker.listLandedAnnouncements", () => {
     ]);
     const call = (await gh.calls())[0] ?? [];
     assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-12-02T00:00:00.000Z reason:completed sort:closed-desc");
+  });
+
+  it("leaves out a pull request ticket and a spec review ticket", async (t) => {
+    await recordingGh(
+      t,
+      `printf '%s' '${JSON.stringify([
+        { ...raw(8, "COMPLETED", ["📣 Announcement\nOwn."]), body: reviewBody(TICKET, pullRequestUrl("https://github.com/a/b/pull/3")) },
+        { ...raw(9, "COMPLETED", ["📣 Announcement\nSpec."]), labels: [{ name: "spec-review" }] },
+        raw(7, "COMPLETED", ["📣 Announcement\nReal."]),
+      ])}'`,
+    );
+
+    const { announcements } = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
+
+    assert.deepEqual(announcements.map((a) => a.ticket.number), [7]);
+  });
+
+  it("lists every announcement and does not truncate where pull request tickets push the window past 200", async (t) => {
+    const own = (n: number) => ({ ...raw(n, "COMPLETED", []), body: reviewBody(TICKET, pullRequestUrl("https://github.com/a/b/pull/3")) });
+    const tickets = [
+      ...Array.from({ length: 250 }, (_, i) => own(i + 1)),
+      ...Array.from({ length: 150 }, (_, i) => raw(i + 1001, "COMPLETED", ["📣 Announcement\nReal."])),
+    ];
+    const gh = await recordingGh(t, `printf '%s' '${JSON.stringify(tickets)}'`);
+
+    const { announcements, truncated } = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
+
+    assert.equal(announcements.length, 150);
+    assert.equal(truncated, false);
+    const call = (await gh.calls())[0] ?? [];
+    assert.ok(Number(call[call.indexOf("--limit") + 1]) > 400);
+  });
+
+  it("reports truncation when more than 200 tickets that are not pull request tickets come back", async (t) => {
+    await recordingGh(t, `printf '%s' '${JSON.stringify(Array.from({ length: 201 }, (_, i) => raw(i + 1, "COMPLETED", [])))}'`);
+
+    assert.equal((await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE)).truncated, true);
   });
 
   it("reports truncation when a 201st closed issue comes back", async (t) => {
