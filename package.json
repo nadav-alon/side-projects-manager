@@ -26,7 +26,7 @@
     "test": "node --test \"src/**/*.test.ts\" \"mods/manager-home/*.test.ts\" \"mods/project-switcher/hooks/{switcher,locations}.test.ts\" \"mods/target-repo/*.test.ts\" \"mods/ready-guard/hooks/*.test.ts\" \"mods/size-reminder/hooks/*.test.ts\" \"mods/worktree-janitor/hooks/*.test.ts\" \"mods/avoided-terms/hooks/{copies,sources,terms,vocabulary,writes}.test.ts\" \"mods/review-threads/hooks/*.test.ts\" \"mods/ticket-context/hooks/ticket.test.ts\" \"mods/loop-failure-toast/hooks/failures.test.ts\"",
     "morning-run": "node src/bin/morning-run.ts",
     "new-project": "node src/bin/new-project.ts",
-    "board": "node --watch --watch-preserve-output src/bin/board.ts",
+    "board": "node src/bin/board-dev.ts",
     "status": "node src/bin/status.ts",
     "standup": "node src/bin/standup.ts",
     "grant": "node src/bin/grant.ts",
