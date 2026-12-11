@@ -605,14 +605,17 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   /**
    * Every entry in `repo` closed as completed at or after `since` that
    * carries an announcement comment, newest first; the latest announcement
-   * counts.
+   * counts. A pull request ticket and a spec review ticket are left out, as the
+   * real tracker leaves them out of what its read keeps.
    */
   async listLandedAnnouncements(repo: RepoSlug, since: Date): Promise<LandedAnnouncements> {
     const announcements = (this.#issues.get(repo) ?? [])
       .flatMap((entry) => {
         const closedAt = entry.closedAt ?? new Date(0);
         const text = latestAnnouncementIn(entry.comments ?? []);
-        return entry.closed === true && entry.notPlanned !== true && closedAt >= since && text !== undefined
+        return entry.closed === true && entry.notPlanned !== true && closedAt >= since && text !== undefined &&
+          entry.issue.pullRequest === undefined &&
+          !carriesSpecReviewLabel(entry.labels)
           ? [{ ticket: this.#ticketOf(entry), announcement: text, closedAt }]
           : [];
       })

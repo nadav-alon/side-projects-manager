@@ -1290,4 +1290,20 @@ describe("FakeIssueTracker.listLandedAnnouncements", () => {
       ],
     );
   });
+
+  it("leaves out a pull request ticket and a spec review ticket, as the real tracker does", async () => {
+    const tracker = new FakeIssueTracker();
+    const parent = tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "Parent" });
+    const review = await tracker.createReviewTicket(parent, pullRequestUrl("https://github.com/a/b/pull/3"));
+    const specReview = await tracker.createSpecReviewTicket(parent, "Reviews #1.");
+    const real = tracker.addEligibleTicket(PILOT, { number: issueNumber(50), title: "Real" });
+    for (const ticket of [review, specReview, real]) {
+      await tracker.comment(ticket, announcementComment(announcement("About it.")));
+      tracker.closeOutOfBand(ticket, new Date("2026-12-08T00:00:00Z"));
+    }
+
+    const { announcements } = await tracker.listLandedAnnouncements(PILOT, new Date("2026-12-02T00:00:00Z"));
+
+    assert.deepEqual(announcements.map(({ ticket }) => ticket.number), [50]);
+  });
 });
