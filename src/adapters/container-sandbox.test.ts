@@ -6851,6 +6851,24 @@ fi`;
       assert.doesNotMatch(finished?.output ?? "", /without structured output/);
     });
 
+    it("carries the announcement off structured_output, and drops one of three lines", async (t) => {
+      const given = await runWithDocker(
+        t,
+        dockerAnswering(structuredStdout("done", { announcement: "The board now shows what landed." })),
+        (sandbox, directory) =>
+          sandbox.run({ image: TEST_IMAGE, ticket: TICKET, checkout: directory, spendCeiling: CEILING }),
+      );
+      assert.equal(variant(given.result, "finished")?.announcement, "The board now shows what landed.");
+
+      const dropped = await runWithDocker(
+        t,
+        dockerAnswering(structuredStdout("done", { announcement: "One.\nTwo.\nThree." })),
+        (sandbox, directory) =>
+          sandbox.run({ image: TEST_IMAGE, ticket: TICKET, checkout: directory, spendCeiling: CEILING }),
+      );
+      assert.equal(variant(dropped.result, "finished")?.announcement, undefined);
+    });
+
     it("drops a gist that is empty or spans lines, and nits with stray padding", async (t) => {
       const { result } = await runWithDocker(
         t,

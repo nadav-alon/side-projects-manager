@@ -53,6 +53,7 @@ import {
   isBranch,
   isCommitSha,
   isDiscovery,
+  isAnnouncement,
   isNits,
   isRemoteUrl,
   isTicketGist,
@@ -66,6 +67,7 @@ import {
   transcriptPath,
   uniformFilesAmong,
   weightedTokenCount,
+  type Announcement,
   type Milliseconds,
   type Nits,
   type SubmodulePath,
@@ -327,6 +329,11 @@ export interface AgentRun {
    * when the agent listed none.
    */
   nits?: Nits;
+  /**
+   * The announcement off the envelope's `structured_output`, read with
+   * `gist`. Absent when the agent gave none.
+   */
+  announcement?: Announcement;
   /**
    * Present when the agent gave a structured answer, in which case the
    * envelope's `result` is that answer itself, not the review the agent
@@ -1738,11 +1745,13 @@ function runOutcomeOf(
   const gist =
     ending.kind === "finished" ? agent.gist : undefined;
   const nits = ending.kind === "finished" ? agent.nits : undefined;
+  const announcement = ending.kind === "finished" ? agent.announcement : undefined;
   return withTranscriptAndDiscoveryFields(
     {
       ...ending,
       ...(gist !== undefined && { gist }),
       ...(nits !== undefined && { nits }),
+      ...(announcement !== undefined && { announcement }),
       tokensUsed: agent.tokensUsed,
       branch,
       commits,
@@ -3149,6 +3158,7 @@ export const RUN_ANSWER_SCHEMA = {
 interface StructuredAnswer {
   gist?: TicketGist;
   nits?: Nits;
+  announcement?: Announcement;
   branchMoved?: BranchMoved;
   report?: string;
   /** Why the agent says it gave up, absent when it did not. */
@@ -3166,7 +3176,7 @@ function structuredAnswerFrom(envelope: object): StructuredAnswer | undefined {
   if (typeof structured !== "object" || structured === null) {
     return undefined;
   }
-  const { gist, nits, gaveUp, reason, branchMoved, report } = structured as Record<
+  const { gist, nits, announcement, gaveUp, reason, branchMoved, report } = structured as Record<
     string,
     unknown
   >;
@@ -3174,6 +3184,8 @@ function structuredAnswerFrom(envelope: object): StructuredAnswer | undefined {
   return {
     ...(typeof gist === "string" && isTicketGist(gist) && { gist }),
     ...(typeof nits === "string" && isNits(nits) && { nits }),
+    ...(typeof announcement === "string" &&
+      isAnnouncement(announcement) && { announcement }),
     ...(moved !== undefined && { branchMoved: moved }),
     ...(typeof report === "string" && report.trim() !== "" && { report: report.trim() }),
     ...(gaveUp === true && {
@@ -3249,6 +3261,7 @@ function readAgentRun(stdout: string, stderr = "", rules: readonly string[] = []
     ...(answer?.gaveUpReason !== undefined && { failure: answer.gaveUpReason }),
     ...(answer?.gist !== undefined && { gist: answer.gist }),
     ...(answer?.nits !== undefined && { nits: answer.nits }),
+    ...(answer?.announcement !== undefined && { announcement: answer.announcement }),
     ...(answer?.branchMoved !== undefined && { branchMoved: answer.branchMoved }),
     ...(answer !== undefined && {
       answered: {
