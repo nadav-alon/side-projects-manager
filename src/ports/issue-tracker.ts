@@ -382,6 +382,11 @@ export interface Ticket {
   priority?: TicketPriority;
   sizeLabel?: SizeLabel;
   readyDiscovery?: true;
+  /**
+   * Set when the ticket is an `enhancement` with no parent: the only kind
+   * whose implementation run is asked for an announcement.
+   */
+  announceable?: true;
 }
 
 /**
@@ -631,6 +636,14 @@ export const DESIGN_REVIEW_LABEL = "design-review";
  */
 export function carriesDesignReviewLabel(labels: Iterable<string>): boolean {
   return carriesLabel(labels, DESIGN_REVIEW_LABEL);
+}
+
+/**
+ * Whether a ticket with `labels`, and a parent or not, is one whose run is
+ * asked for an announcement: an `enhancement` ticket with no parent.
+ */
+export function isAnnounceable(labels: Iterable<string>, hasParent: boolean): boolean {
+  return !hasParent && carriesLabel(labels, ENHANCEMENT_LABEL);
 }
 
 /**

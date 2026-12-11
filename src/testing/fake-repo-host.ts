@@ -12,6 +12,7 @@ import type {
   ClosingPullRequest,
   DraftPullRequestOpening,
   MergeStatus,
+  Announcement,
   Nits,
   OpenPullRequest,
   PullRequestFile,
@@ -66,6 +67,8 @@ export interface FakePullRequest {
   gist?: TicketGist;
   /** The nits the run left, when it carried any. */
   nits?: Nits;
+  /** The announcement the run gave, when it gave one. */
+  announcement?: Announcement;
 }
 
 /** One branch thrown away, and the checkout it was thrown away from. */
@@ -374,6 +377,7 @@ export class FakeRepoHost implements RepoHost {
     ticket: Ticket,
     gist?: TicketGist,
     nits?: Nits,
+    announcement?: Announcement,
   ): Promise<DraftPullRequestOpening> {
     this.pullRequests.push({
       directory,
@@ -381,6 +385,7 @@ export class FakeRepoHost implements RepoHost {
       ticket,
       ...(gist !== undefined && { gist }),
       ...(nits !== undefined && { nits }),
+      ...(announcement !== undefined && { announcement }),
     });
     return this.draftPullRequest();
   }

@@ -7,6 +7,7 @@
 export interface StructuredAnswerFixture {
   gist?: string;
   nits?: string;
+  announcement?: string;
   gaveUp?: boolean;
   reason?: string;
   branchMoved?: string;
