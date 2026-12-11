@@ -9,6 +9,7 @@ import { FakeRepoHost } from "./testing/fake-repo-host.ts";
 const PILOT = repoSlug("nadav-alon/pilot");
 const ATLAS = repoSlug("nadav-alon/atlas");
 const FIRST = commitSha("1111111111111111111111111111111111111111");
+const NOW = new Date("2026-12-11T12:00:00Z");
 
 function project(repo: typeof PILOT, rest: Partial<RegisteredProject> = {}): RegisteredProject {
   return { repo, paused: false, turbo: false, ...rest };
@@ -22,7 +23,7 @@ describe("gatherStandup", () => {
     repoHost.setFirstCommit(PILOT, FIRST);
     repoHost.setComparison(PILOT, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
 
-    const standup = await gatherStandup({ tracker, repoHost }, [project(PILOT, { ui: true }), project(ATLAS)]);
+    const standup = await gatherStandup({ tracker, repoHost }, [project(PILOT, { ui: true }), project(ATLAS)], NOW);
 
     const [pilot, atlas] = standup;
     assert.ok(pilot !== undefined && "waiting" in pilot);
@@ -42,6 +43,7 @@ describe("gatherStandup", () => {
     const standup = await gatherStandup(
       { tracker: new FakeIssueTracker(), repoHost: new FakeRepoHost() },
       [project(PILOT, { paused: true }), project(ATLAS)],
+      NOW,
     );
 
     assert.deepEqual(standup.map(({ repo }) => repo), [ATLAS]);
@@ -58,7 +60,7 @@ describe("gatherStandup", () => {
       return listOpen(repo);
     };
 
-    const standup = await gatherStandup({ tracker, repoHost }, [project(PILOT), project(ATLAS)]);
+    const standup = await gatherStandup({ tracker, repoHost }, [project(PILOT), project(ATLAS)], NOW);
 
     assert.deepEqual(standup[0], { repo: PILOT, error: "rate limited" });
     assert.ok(standup[1] !== undefined && "waiting" in standup[1]);
@@ -72,7 +74,7 @@ describe("gatherStandup", () => {
 
     const standup = await gatherStandup({ tracker: new FakeIssueTracker(), repoHost }, [
       project(PILOT, { ui: true }),
-    ]);
+    ], NOW);
 
     assert.deepEqual(standup, [{ repo: PILOT, error: "no commits" }]);
   });

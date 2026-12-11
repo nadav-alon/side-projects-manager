@@ -1,7 +1,13 @@
 import { errorMessage } from "./error-message.ts";
 import type { RegisteredProject, RepoSlug, UiReviewKind } from "./ports/index.ts";
 import { DESIGN_REVIEW_LABEL, UX_REVIEW_LABEL } from "./ports/index.ts";
-import { gatherUiChanges, type UiChanges, type UiChangesPorts, type OpenReview } from "./ui-changes.ts";
+import {
+  gatherUiChanges,
+  type UiChanges,
+  type UiChangesPorts,
+  type OpenReview,
+  type RecentReview,
+} from "./ui-changes.ts";
 import { gatherProject, type ProjectWaiting, type WaitingListPorts } from "./waiting-list.ts";
 
 /** The verbs a standup calls: what both gatherers need. */
@@ -13,7 +19,7 @@ export type StandupProject =
       repo: RepoSlug;
       waiting: ProjectWaiting;
       /** Per review kind; present only for a project that declares `ui: true`. */
-      uiChanges?: Record<UiReviewKind, UiChanges | OpenReview>;
+      uiChanges?: Record<UiReviewKind, UiChanges | OpenReview | RecentReview>;
     }
   | { repo: RepoSlug; error: string };
 
@@ -26,6 +32,7 @@ export type StandupProject =
 export async function gatherStandup(
   ports: StandupPorts,
   projects: readonly RegisteredProject[],
+  now: Date,
 ): Promise<StandupProject[]> {
   return Promise.all(
     projects
@@ -37,8 +44,8 @@ export async function gatherStandup(
             return { repo: project.repo, waiting };
           }
           const [ux, design] = await Promise.all([
-            gatherUiChanges(ports, project.repo, UX_REVIEW_LABEL),
-            gatherUiChanges(ports, project.repo, DESIGN_REVIEW_LABEL),
+            gatherUiChanges(ports, project.repo, UX_REVIEW_LABEL, now),
+            gatherUiChanges(ports, project.repo, DESIGN_REVIEW_LABEL, now),
           ]);
           const uiChanges = { [UX_REVIEW_LABEL]: ux, [DESIGN_REVIEW_LABEL]: design };
           return { repo: project.repo, waiting, uiChanges };

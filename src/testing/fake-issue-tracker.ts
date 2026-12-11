@@ -186,7 +186,7 @@ interface Stored {
   notPlanned?: boolean;
   /** The plain comments posted on the issue, in order. */
   comments?: string[];
-  /** When the issue was filed: when it was added, unless a test said otherwise. */
+  /** When the issue was filed: the epoch, long ago, unless a test said otherwise. */
   createdAt: Date;
 }
 
@@ -407,20 +407,20 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     if (entry !== undefined && reason === "not planned") entry.notPlanned = true;
   }
 
-<<<<<<< HEAD
   /** As `closeOutOfBand`, closing `ticket` as not planned rather than completed. */
   closeOutOfBandAsNotPlanned(ticket: Ticket, at: Date = new Date()): void {
     this.#close(ticket, at);
     const entry = this.#find(ticket);
     if (entry !== undefined) {
       entry.notPlanned = true;
-=======
-  /** Sets the instant `ticket` was filed, which the fake otherwise takes from the clock when it is added. */
+    }
+  }
+
+  /** Sets the instant `ticket` was filed, which the fake otherwise puts at the epoch. */
   createdOutOfBand(ticket: Ticket, at: Date): void {
     const entry = this.#find(ticket);
     if (entry !== undefined) {
       entry.createdAt = at;
->>>>>>> d83dd387 (UiReviewTicketRecord carries the ticket's createdAt, read by gh and held by the fake (#2422))
     }
   }
 
@@ -465,7 +465,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   #add(repo: RepoSlug, ticket: TicketInput, label: string): Ticket {
     const stored: StoredIssue = { repo, ...ticket };
     const issues = this.#issues.get(repo) ?? [];
-    issues.push({ issue: stored, labels: new Set([label]), createdAt: new Date() });
+    issues.push({ issue: stored, labels: new Set([label]), createdAt: new Date(0) });
     this.#issues.set(repo, issues);
     return stored;
   }
