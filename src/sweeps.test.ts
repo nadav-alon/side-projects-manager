@@ -6,7 +6,6 @@ import {
   SWEEPS,
   runSweeps,
   startLoopTurnSweeps,
-  type LoopTurnSweepReport,
   type Sweep,
   type SweepContext,
 } from "./sweeps.ts";
@@ -59,7 +58,10 @@ describe("runSweeps and selection-scan sweeps", () => {
         {
           name: "scan",
           runs: "each selection scan",
-          run: async () => Promise.reject(new Error("must not run")),
+          start: () => ({
+            run: async () => Promise.reject(new Error("must not run")),
+            report: () => ({}),
+          }),
         },
       ],
       context,
@@ -77,8 +79,11 @@ describe("startLoopTurnSweeps", () => {
       runs: "each loop turn",
       start: () => {
         log.push(`start ${name}`);
-        return async () => {
-          log.push(`run ${name}`);
+        return {
+          turn: async () => {
+            log.push(`run ${name}`);
+          },
+          report: () => ({}),
         };
       },
     });
@@ -87,10 +92,20 @@ describe("startLoopTurnSweeps", () => {
       runs: "once per invocation",
       run: async () => Promise.reject(new Error("must not run")),
     };
-    const next = startLoopTurnSweeps([turn("a"), once, turn("b")], context, {});
+    const { next } = startLoopTurnSweeps([turn("a"), once, turn("b")], context);
     await next();
     await next();
     assert.deepEqual(log, ["start a", "start b", "run a", "run b", "run a", "run b"]);
+  });
+
+  it("reports each loop-turn sweep's own report, in list order", () => {
+    const sweep = (name: string): Sweep => ({
+      name,
+      runs: "each loop turn",
+      start: () => ({ turn: async () => {}, report: () => ({ section: name }) }),
+    });
+    const { reports } = startLoopTurnSweeps([sweep("a"), sweep("b")], context);
+    assert.deepEqual(reports(), [{ section: "a" }, { section: "b" }]);
   });
 });
 
@@ -136,19 +151,14 @@ describe("SWEEPS", () => {
 
 
 describe("SWEEPS loop-turn entries", () => {
-  it("seed the report's settled arrays, the ready and merge entries sharing one settledMerges", () => {
+  it("report nothing while nothing has settled", () => {
     const state = {
       pendingReadies: () => [],
       pendingMerges: () => [],
       settleReady: () => {},
       settleMerge: () => {},
     };
-    const into: LoopTurnSweepReport = {};
-    startLoopTurnSweeps(SWEEPS, { ports: {}, state } as unknown as SweepContext, into);
-    assert.deepEqual(into.settledReadies, []);
-    assert.deepEqual(into.settledMerges, []);
-    const merges = into.settledMerges;
-    startLoopTurnSweeps(SWEEPS, { ports: {}, state } as unknown as SweepContext, into);
-    assert.equal(into.settledMerges, merges);
+    const { reports } = startLoopTurnSweeps(SWEEPS, { ports: {}, state } as unknown as SweepContext);
+    assert.deepEqual(reports(), [{}, {}]);
   });
 });

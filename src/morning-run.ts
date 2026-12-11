@@ -197,9 +197,7 @@ import {
 } from "./summary.ts";
 import { postFailingCheckThreads } from "./failing-check-threads.ts";
 import { settledChecks } from "./settled-checks.ts";
-import type { ConflictSweepOutcome } from "./conflict-sweep.ts";
-import type { SpecReviewSweepOutcome } from "./spec-review-sweep.ts";
-import { SWEEPS, runSweeps, startLoopTurnSweeps, type LoopTurnSweepReport } from "./sweeps.ts";
+import { SWEEPS, runSweeps, startLoopTurnSweeps, type LoopTurnHandOff, type LoopTurns } from "./sweeps.ts";
 import { SANDBOX_DIRECTORY } from "./sandbox-directory.ts";
 
 /**
@@ -353,18 +351,14 @@ export async function morningLoop(
   // stays empty if the invocation never gets that far, the same as an
   // invocation that got that far but found an empty registry.
   let outcomes: ProjectOutcome[] = [];
-  // Populated from `selecting.sweeps()` and `selecting.specReviewSweeps()`
-  // alongside `outcomes`: every conflict and spec review sweep the invocation
-  // ran, one per non-paused project per selection.
-  let conflictSweeps: ConflictSweepOutcome[] = [];
-  let specReviewSweeps: SpecReviewSweepOutcome[] = [];
+  // Populated from `selecting.sweepReports()` alongside `outcomes`: what the
+  // sweeps that run at each selection scan have to say.
+  let scanReports: SweepReport[] = [];
   // Filled by `runSweeps` below, once per invocation: whether a project's uniform
   // files are stale, pins an older release, or has a failing workflow says
   // nothing about ticket selection, and a clone is too heavy to repeat per scan.
   const sweepReports: SweepReport[] = [];
-  // Filled in place at each loop turn by the each-loop-turn sweeps, started by
-  // `startLoopTurnSweeps`: what the pending merge and ready sweeps settled.
-  const loopTurnReport: LoopTurnSweepReport = {};
+  let loopTurns: LoopTurns | undefined;
   // Populated from `worked.freed()` once `worked` exists: every ticket a dead
   // in-flight invocation had recorded, freed for this invocation to select.
   let freedTickets: FreedWorkedTicket[] = [];
@@ -429,9 +423,10 @@ export async function morningLoop(
     // consultation names are exactly the ones still running when it asks —
     // never the one it is asking on behalf of, which is passed separately.
     const inProgress = new Map<Promise<void>, Ticket>();
-    // Run once per turn of the loop below, ahead of selection; what the
-    // pending merge and ready sweeps settle lands in `loopTurnReport`.
-    const sweepTurn = startLoopTurnSweeps(SWEEPS, { ports, state }, loopTurnReport);
+    // Run once per turn of the loop below, ahead of selection; what they
+    // settled is read back from `loopTurns` for the summary.
+    loopTurns = startLoopTurnSweeps(SWEEPS, { ports, state });
+    const sweepTurn = loopTurns.next;
     // What an iteration in progress threw, rethrown once the others finish:
     // only a port breaking its own contract gets here.
     const thrown: unknown[] = [];
@@ -627,11 +622,8 @@ export async function morningLoop(
       // same partial account `iterations` already carries for the runs made
       // before it.
       outcomes = selecting.verdicts();
-      // The scan sweeps' reports, read back the same way: every conflict and
-      // spec review sweep the invocation ran, one per non-paused project per
-      // selection.
-      conflictSweeps = selecting.sweeps();
-      specReviewSweeps = selecting.specReviewSweeps();
+      // The scan sweeps' reports, read back the same way.
+      scanReports = selecting.sweepReports();
       // State is written back at the end of every invocation, including one that
       // worked nothing and one whose run failed part way, so that a machine
       // which has run the loop always has a state document to read next morning.
@@ -664,11 +656,9 @@ export async function morningLoop(
     iterations,
     standDown,
     invocationFailure,
-    conflictSweeps,
-    specReviewSweeps,
-    sweepReports,
-    settledMerges: loopTurnReport.settledMerges ?? [],
-    settledReadies: loopTurnReport.settledReadies ?? [],
+    // The scan sweeps' first, then the once-per-invocation sweeps', then the
+    // loop-turn sweeps', each in `SWEEPS` order.
+    sweepReports: [...scanReports, ...sweepReports, ...(loopTurns?.reports() ?? [])],
     freedFromDeadInvocation: freedTickets,
     selfUpdateFailure,
   };
@@ -3117,7 +3107,7 @@ export function pendingReadySweep(
   ports: MorningLoopPorts,
   state: Pick<InvocationState, "pendingReadies" | "deferReady" | "settleReady" | "pendingMerges" | "settleMerge">,
   settled: SettledReady[],
-  settledMerges: SettledMerge[],
+  handOff: LoopTurnHandOff,
 ): () => Promise<void> {
   const seen = new Set(state.pendingReadies().map((pending) => pending.pullRequest));
   return async () => {
@@ -3187,7 +3177,7 @@ export function pendingReadySweep(
           } else {
             const verdict = await leftForHuman(ports, pullRequest, held);
             if (verdict.kind === "left-for-human") {
-              settledMerges.push({ pullRequest, merge: verdict });
+              handOff.settledMerges.push({ pullRequest, merge: verdict });
             }
             await state.settleMerge(merge);
           }

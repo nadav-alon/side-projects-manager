@@ -23,15 +23,10 @@ import {
   ticketKind,
   ticketPrioritiesIn,
 } from "./ports/index.ts";
-import type {
-  ConflictSweepOutcome,
-  ConflictSweepRepoHost,
-} from "./conflict-sweep.ts";
-import type {
-  SpecReviewSweepOutcome,
-  SpecReviewSweepPorts,
-} from "./spec-review-sweep.ts";
-import { SWEEPS } from "./sweeps.ts";
+import type { ConflictSweepRepoHost } from "./conflict-sweep.ts";
+import type { SpecReviewSweepPorts } from "./spec-review-sweep.ts";
+import type { SweepReport } from "./summary.ts";
+import { SWEEPS, type ScanSweepRun } from "./sweeps.ts";
 
 /** The project an iteration works, and the ticket it works there. */
 export interface Selection {
@@ -176,25 +171,15 @@ export interface InvocationSelection {
    */
   verdicts(): ProjectOutcome[];
   /**
-   * Every conflict sweep run by any call to `next` so far, in the order each
-   * ran. One `next` sweeps every non-paused project once, so an invocation
-   * that calls `next` several times carries several outcomes for the same
-   * project — left for `summary.ts` to deduplicate, per its own doc.
+   * What every sweep that runs at each scan has to say about every call to
+   * `next` so far, in list order. One `next` sweeps every non-paused project
+   * once, so an invocation that calls `next` several times carries several
+   * runs of a sweep over the same project — each sweep's own report
+   * deduplicates what several scans met, such as a refusal or a link a later
+   * scan finds again because only its own re-read of `listOpenIssues` sees
+   * the first one's effect.
    */
-  sweeps(): ConflictSweepOutcome[];
-  /**
-   * Every spec review sweep run by any call to `next` so far, in the order
-   * each ran — one per non-paused project per scan, as `sweeps` is for the
-   * conflict sweep. A supertask a sweep opened a spec review for is not one a
-   * later scan the same invocation finds again: its own new sub-issue is
-   * what the next scan's fresh `listOpenIssues` sees. A link is not the same:
-   * linking a floating spec review makes it a sub-issue too, but only a
-   * later scan's own re-read of `listOpenIssues` sees that, so the same
-   * floating spec review can be found, and linked again, by a later scan the
-   * same invocation ran — left for `summary.ts` to deduplicate, same as
-   * `sweeps`' own refusals.
-   */
-  specReviewSweeps(): SpecReviewSweepOutcome[];
+  sweepReports(): SweepReport[];
 }
 
 /**
@@ -217,16 +202,15 @@ export function invocationSelection(
   // outranked into "deferred" on the first scan and never asked about again
   // still keeps its place, since re-setting an existing key never moves it.
   const outcomesByRepo = new Map<RepoSlug, ProjectOutcome>();
-  // Appended to by every scan, never deduplicated here: `sweeps()` hands the
-  // whole run to `summary.ts`, which is what dedupes a label, an unlabel or
-  // a refusal met by more than one scan — a `/rebase` post is kept apart
-  // from that rule and kept whole, unfiltered, since each is its own event.
-  const sweepOutcomes: ConflictSweepOutcome[] = [];
-  // Appended to by every scan, never deduplicated here: same as
-  // `sweepOutcomes`, `specReviewSweeps()` hands the whole run to
-  // `summary.ts`, which is what dedupes a link or a refusal met by more than
-  // one scan.
-  const specReviewSweepOutcomes: SpecReviewSweepOutcome[] = [];
+  // Started once, each keeping what every scan's run of it found, whole: the
+  // summary is what dedupes a label, a link or a refusal met by more than one
+  // scan.
+  const scanSweeps: ScanSweepRun[] = [];
+  for (const sweep of SWEEPS) {
+    if (sweep.runs === "each selection scan") {
+      scanSweeps.push(sweep.start());
+    }
+  }
   // See `scan`'s own comment on `pendingRebasePosts`.
   const pendingRebasePosts = new Set<PullRequestUrl>();
 
@@ -238,13 +222,11 @@ export function invocationSelection(
         projectStates,
         passingOver,
         outcomesByRepo,
-        sweepOutcomes,
-        specReviewSweepOutcomes,
+        scanSweeps,
         pendingRebasePosts,
       ),
     verdicts: () => [...outcomesByRepo.values()],
-    sweeps: () => [...sweepOutcomes],
-    specReviewSweeps: () => [...specReviewSweepOutcomes],
+    sweepReports: () => scanSweeps.map((sweep) => sweep.report()),
   };
 }
 
@@ -298,8 +280,7 @@ async function scan(
   projectStates: ReadonlyMap<RepoSlug, ProjectState>,
   passingOver: PassesOverTickets,
   outcomesByRepo: Map<RepoSlug, ProjectOutcome>,
-  sweepOutcomes: ConflictSweepOutcome[],
-  specReviewSweepOutcomes: SpecReviewSweepOutcome[],
+  scanSweeps: readonly ScanSweepRun[],
   pendingRebasePosts: Set<PullRequestUrl>,
 ): Promise<Selection | undefined> {
   const registry = await ports.store.loadRegistry();
@@ -344,28 +325,20 @@ async function scan(
         pendingRebasePosts.delete(pullRequest);
       }
     }
-    // Every sweep that runs at each selection scan, in list order. The
-    // reports are kept whole, never deduplicated here: see `sweepOutcomes`.
-    // The loop is generic over the list but not over the report: it reads the
-    // spec review sweep's `opened` to decide the re-read below, so that entry's
-    // shape is one thing the scan depends on.
-    let specReviewsOpened = false;
-    for (const sweep of SWEEPS) {
-      if (sweep.runs !== "each selection scan") {
-        continue;
-      }
-      const report = await sweep.run({ ports, project, open, pendingRebasePosts });
-      sweepOutcomes.push(...(report.conflictSweeps ?? []));
-      for (const specReviewOutcome of report.specReviewSweeps ?? []) {
-        specReviewSweepOutcomes.push(specReviewOutcome);
-        specReviewsOpened ||= specReviewOutcome.opened.length > 0;
-      }
+    // Every sweep that runs at each selection scan, in list order. What each
+    // found is kept whole by the sweep itself, never deduplicated here: that
+    // is the summary's.
+    let listingChanged = false;
+    for (const sweep of scanSweeps) {
+      const result = await sweep.run({ ports, project, open, pendingRebasePosts });
+      listingChanged ||= result.listingChanged === true;
     }
     // Per `CONTEXT.md`'s "Spec review sweep": born selectable the same
     // morning it is opened. Everything below reads `open`, so a scan that
-    // just opened one re-reads it here — the one extra tracker read a
-    // supertask completing costs, and only on the mornings one does.
-    if (specReviewsOpened) {
+    // changed the listing, as opening one does, re-reads it here — the one
+    // extra tracker read a supertask completing costs, and only on the
+    // mornings one does.
+    if (listingChanged) {
       open = await ports.tracker.listOpenIssues(project.repo);
     }
     issues.set(project.repo, open);
