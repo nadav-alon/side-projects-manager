@@ -17,6 +17,7 @@ import { documentStore } from "../src/adapters/document-store.ts";
 import { fileHalt } from "../src/adapters/file-halt.ts";
 import { MANAGER_HOME } from "../src/adapters/manager-home.ts";
 import { isProcessAlive } from "../src/adapters/process-alive.ts";
+import { recordUsage, type UsageSnapshot, USAGE_WINDOWS, type UsageWindow } from "../src/adapters/usage-snapshot.ts";
 import { isClosedInvocation } from "../src/ports/journal.ts";
 
 /** The loop's part is recomputed at most this often, however often the line re-runs. */
@@ -44,6 +45,24 @@ interface StatusInput {
   cwd?: unknown;
   model?: { display_name?: unknown };
   cost?: { total_cost_usd?: unknown };
+  rate_limits?: Partial<Record<"five_hour" | "seven_day", { used_percentage?: unknown; resets_at?: unknown }>>;
+}
+
+const RATE_LIMIT_KEYS: Record<UsageWindow, "five_hour" | "seven_day"> = {
+  fiveHour: "five_hour",
+  weekly: "seven_day",
+};
+
+/** The provider usage the input carries; a window it lacks or misshapes is left out. */
+function observedUsage(input: StatusInput, observedAt: number): UsageSnapshot {
+  const snapshot: UsageSnapshot = {};
+  for (const window of USAGE_WINDOWS) {
+    const limit = input.rate_limits?.[RATE_LIMIT_KEYS[window]];
+    if (typeof limit?.used_percentage === "number" && typeof limit.resets_at === "number") {
+      snapshot[window] = { usedPercentage: limit.used_percentage, resetsAt: limit.resets_at, observedAt };
+    }
+  }
+  return snapshot;
 }
 
 function badge(sessionName: unknown): string {
@@ -116,6 +135,11 @@ async function main(): Promise<void> {
     input = JSON.parse(readFileSync(0, "utf8")) as StatusInput;
   } catch {
     // An unreadable stdin still gets the loop's part.
+  }
+  try {
+    recordUsage(MANAGER_HOME, observedUsage(input, Date.now()));
+  } catch {
+    // An unwritable snapshot never breaks the line.
   }
   const cost = input.cost?.total_cost_usd;
   const model = input.model?.display_name;

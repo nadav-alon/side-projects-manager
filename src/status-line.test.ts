@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -135,5 +135,41 @@ describe("the status line", () => {
     await writeFile(path.join(home, "journal.json"), "{ not json");
 
     assert.equal(render(home, input()), "pilot Opus $1.23");
+  });
+});
+
+describe("the status line's usage snapshot", () => {
+  const withLimits = JSON.stringify({
+    cwd: "/nowhere/pilot",
+    model: { display_name: "Opus" },
+    cost: { total_cost_usd: 1.234 },
+    rate_limits: {
+      five_hour: { used_percentage: 23.5, resets_at: 1_800_000_000 },
+      seven_day: { used_percentage: 41, resets_at: 1_800_500_000 },
+    },
+  });
+
+  it("records both windows in usage.json", async () => {
+    const home = await tempHome("status-line");
+    const before = Date.now();
+    render(home, withLimits);
+    const stored = JSON.parse(await readFile(path.join(home, "usage.json"), "utf8"));
+    assert.equal(stored.fiveHour.usedPercentage, 23.5);
+    assert.equal(stored.fiveHour.resetsAt, 1_800_000_000);
+    assert.ok(stored.fiveHour.observedAt >= before);
+    assert.equal(stored.weekly.usedPercentage, 41);
+    assert.equal(stored.weekly.resetsAt, 1_800_500_000);
+  });
+
+  it("writes nothing without rate_limits", async () => {
+    const home = await tempHome("status-line");
+    render(home, input());
+    await assert.rejects(readFile(path.join(home, "usage.json")));
+  });
+
+  it("prints the same line when usage.json cannot be written", async () => {
+    const home = await tempHome("status-line");
+    await mkdir(path.join(home, "usage.json"));
+    assert.equal(render(home, withLimits), "pilot Opus $1.23");
   });
 });
