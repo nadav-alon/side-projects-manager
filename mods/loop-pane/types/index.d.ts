@@ -19,6 +19,6 @@ export type LoopSnapshot = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'loop-pane': { snapshot: LoopSnapshot; notice: string | null }
+    'loop-pane': { snapshot: LoopSnapshot; notice: string | null; board: boolean | null }
   }
 }

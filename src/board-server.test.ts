@@ -130,6 +130,16 @@ describe("boardServer", () => {
     assert.equal(queueTicketNode({ url: card.url, title: "T", repo: "o/r", number: 1, blockers: [] }).properties["--project"], projectColour(repoSlug("o/r")));
   });
 
+  it("moves nothing for a reader who asks for reduced motion", () => {
+    const style = /<style>([\s\S]*?)<\/style>/.exec(BOARD_PAGE)?.[1] ?? "";
+    assert.match(style, /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important; transition: none !important; \}/);
+    assert.match(BOARD_PAGE, /const calm = matchMedia\("\(prefers-reduced-motion: reduce\)"\);/);
+    const script = /<script type="module">([\s\S]*?)<\/script>/.exec(BOARD_PAGE)?.[1] ?? "";
+    const animates = script.match(/\.animate\(/g)?.length ?? 0;
+    const guarded = script.match(/calm\.matches/g)?.length ?? 0;
+    assert.ok(animates > 0 && guarded >= 5, `${animates} animations, ${guarded} reduced-motion checks`);
+  });
+
   it("serves the page shell at /", async (t) => {
     const { base } = await serving(t);
 

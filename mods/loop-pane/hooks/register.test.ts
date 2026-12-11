@@ -9,11 +9,11 @@ const HOME = import.meta.dir.split('/').slice(0, -3).join('/')
 const now = Date.parse('2026-06-15T17:30:00Z')
 const iso = (ago: number) => new Date(now - ago).toISOString()
 
-/** Stands for the engine beneath the mod: the manager home's files are `files`, and the pane's process runs are recorded; `configDir` is the Claude config directory the shell reports and `managerHome` the `SIDE_PROJECTS_MANAGER_HOME` it reports, empty when unset. */
+/** Stands for the engine beneath the mod: the manager home's files are `files`, and the pane's process runs are recorded; `configDir` is the Claude config directory the shell reports and `managerHome` the `SIDE_PROJECTS_MANAGER_HOME` it reports, empty when unset; `board` is whether the board answers its probe, whose URLs go to `probed`. */
 function engine(
   on: On,
   files: Record<string, string>,
-  { ran = [], reads = [], outcome = { exitCode: 0, stderr: '' }, alive = true, killStderr = '', configDir = '', managerHome = '' }: { ran?: Ran[]; reads?: string[]; outcome?: { exitCode: number; stderr: string }; alive?: boolean; killStderr?: string; configDir?: string; managerHome?: string } = {},
+  { ran = [], reads = [], outcome = { exitCode: 0, stderr: '' }, alive = true, killStderr = '', configDir = '', managerHome = '', board = false, probed = [] }: { ran?: Ran[]; reads?: string[]; outcome?: { exitCode: number; stderr: string }; alive?: boolean; killStderr?: string; configDir?: string; managerHome?: string; board?: boolean | (() => boolean); probed?: string[] } = {},
 ) {
   const clock = mock.clock(on, { now })
   on('fs.read', (_$, e) => {
@@ -29,6 +29,11 @@ function engine(
     if (argv[0] === 'sh') return { value: { exitCode: 0, stdout: configDir, stderr: '' } } as never
     ran.push({ argv, cwd: init?.cwd })
     return { value: { exitCode: outcome.exitCode, stdout: '', stderr: outcome.stderr } } as never
+  })
+  on('http.fetch', (_$, e) => {
+    probed.push(e.url)
+    if (!(typeof board === 'function' ? board() : board)) return { deny: 'ECONNREFUSED' } as never
+    return { value: { status: 200, ok: true, headers: {}, text: '' } } as never
   })
   on('session.id', () => ({ value: 's1' }) as never)
   on('ui.open', () => ({ value: {} }) as never)
@@ -144,14 +149,14 @@ test('the pane says an invocation whose process is gone has died, and lists none
 test('the pane says none is running when the journal has no open invocation', async ($, on) => {
   engine(on, { [`${HOME}/journal.json`]: JSON.stringify({ records: [] }) })
   await $.command.run({ command: 'loop-pane', args: '' })
-  expect(await texts(await mount($))).toEqual(['Status', 'No invocation is running.', 'Discoveries waiting on you', 'No discovery is waiting on you.', 'Controls'])
+  expect(await texts(await mount($))).toEqual(['Status', 'No invocation is running.', 'Discoveries waiting on you', 'No discovery is waiting on you.', 'Board', 'not running', 'Controls'])
 })
 
 test('a missing manager home draws an empty pane, not an error', async ($, on) => {
   engine(on, {})
   const out = await $.command.run({ command: 'loop-pane', args: '' })
   expect(out.text).toBe('Loop pane opened.')
-  expect(await texts(await mount($))).toEqual(['Status', 'No invocation is running.', 'Discoveries waiting on you', 'No discovery is waiting on you.', 'Controls'])
+  expect(await texts(await mount($))).toEqual(['Status', 'No invocation is running.', 'Discoveries waiting on you', 'No discovery is waiting on you.', 'Board', 'not running', 'Controls'])
 })
 
 test('the pane redraws when the journal changes', async ($, on) => {
@@ -446,4 +451,59 @@ test("the pane refreshes after a /clear from the new session's first hook, with 
   const lines = await texts(ui)
   expect(lines).toContain('o/a#7')
   expect(lines).toContain("5h window: 1.2K / 5.0K spendable tokens (24%)")
+})
+
+test('the pane links the board and says it is running when it answers', async ($, on) => {
+  const probed: string[] = []
+  engine(on, home, { board: true, probed })
+  await $.command.run({ command: 'loop-pane', args: '' })
+  const ui = await mount($)
+  const link = await ui.find({ type: 'Link' })
+  expect((link?.props as { href?: string }).href).toBe('http://127.0.0.1:4646/')
+  expect(await texts(ui)).toContain('running')
+  expect(await ui.find({ key: 'board' })).toBeUndefined()
+  expect(probed).toContain('http://127.0.0.1:4646/board-view.js')
+})
+
+test('the pane still links the board when it is down, says so and offers to start it', async ($, on) => {
+  engine(on, home)
+  await $.command.run({ command: 'loop-pane', args: '' })
+  const ui = await mount($)
+  expect(await ui.find({ type: 'Link' })).toBeDefined()
+  expect(await texts(ui)).toContain('not running')
+  expect(await ui.find({ key: 'board' })).toBeDefined()
+})
+
+test('start board runs the board from the checkout on the port the link names, detached', async ($, on) => {
+  const ran: Ran[] = []
+  engine(on, {}, { ran, managerHome: '/elsewhere/home' })
+  await $.command.run({ command: 'loop-pane', args: '' })
+  const ui = await mount($)
+  await ui.press({ key: 'board' })
+  expect(ran.length).toBe(1)
+  const [shell, flag, script, name, checkout] = ran[0].argv
+  expect([shell, flag, name, checkout, ran[0].cwd]).toEqual(['bash', '-c', 'board', HOME, '/elsewhere/home'])
+  expect(script).toContain('export BOARD_PORT=4646')
+  expect(script).toContain('setsid nohup node src/bin/board.ts')
+  expect(await texts(ui)).toContain('Started the board at http://127.0.0.1:4646/')
+})
+
+test('start board says why when the board cannot start', async ($, on) => {
+  engine(on, {}, { outcome: { exitCode: 1, stderr: 'node is not on PATH' } })
+  await $.command.run({ command: 'loop-pane', args: '' })
+  const ui = await mount($)
+  await ui.press({ key: 'board' })
+  expect(await texts(ui)).toContain('Start board failed (exit 1): node is not on PATH')
+})
+
+test('the board status follows the board coming up', async ($, on) => {
+  let up = false
+  const clock = engine(on, home, { board: () => up })
+  await $.command.run({ command: 'loop-pane', args: '' })
+  const ui = await mount($)
+  expect(await texts(ui)).toContain('not running')
+  up = true
+  await clock.advance(2500)
+  expect(await texts(ui)).not.toContain('not running')
+  expect(await texts(ui)).toContain('running')
 })

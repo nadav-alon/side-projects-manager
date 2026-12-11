@@ -12,10 +12,13 @@ import { errorMessage } from "../error-message.ts";
 /** The loopback address the board binds to: reachable from this machine alone. */
 const HOST = "127.0.0.1";
 
-/** `BOARD_PORT` as a port number: 0 to 65535, whole; unset is 0, a free port. */
+/** The port the board serves on when `BOARD_PORT` is unset: fixed, so the loop pane's link (`BOARD_PORT` in `mods/loop-pane/hooks/register.tsx`) reaches it. */
+const DEFAULT_PORT = 4646;
+
+/** `BOARD_PORT` as a port number: 0 to 65535, whole; unset is {@link DEFAULT_PORT}, and 0 a free port. */
 function portFrom(text: string | undefined): number | undefined {
   if (text === undefined || text === "") {
-    return 0;
+    return DEFAULT_PORT;
   }
   const port = Number(text);
   return Number.isInteger(port) && port >= 0 && port <= 65535 ? port : undefined;
@@ -23,7 +26,7 @@ function portFrom(text: string | undefined): number | undefined {
 
 /**
  * Serves the board on localhost until stopped, and prints its URL. `BOARD_PORT`
- * names the port; unset, the system picks a free one.
+ * names the port; unset, it is {@link DEFAULT_PORT}, and 0 lets the system pick a free one.
  */
 function main(): void {
   const port = portFrom(process.env.BOARD_PORT);

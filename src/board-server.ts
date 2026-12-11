@@ -22,6 +22,7 @@ export const BOARD_PAGE = `<!doctype html>
     --accent: #0969da; --accent-soft: #b6e3ff; --progress: #1a7f37; --error: #b00;
     --notice-bg: #fff8c5; --notice-line: #d4a72c;
     --badge-info: #ddf4ff; --badge-warn: #ffebe9; --badge-ok: #dafbe1; --badge-chip: #fbefff;
+    --shadow: #8c959f66;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -29,12 +30,15 @@ export const BOARD_PAGE = `<!doctype html>
       --accent: #58a6ff; --accent-soft: #1f6feb; --progress: #3fb950; --error: #ff7b72;
       --notice-bg: #3b2e00; --notice-line: #9e6a03;
       --badge-info: #12304f; --badge-warn: #4c1d1d; --badge-ok: #12361f; --badge-chip: #3a1f4a;
+      --shadow: #010409cc;
     }
   }
   body { font: 14px system-ui, sans-serif; margin: 0; background: var(--bg); color: var(--text); }
-  header { display: flex; gap: 1rem; align-items: center; padding: .5rem 1rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+  header { position: sticky; top: 0; z-index: 2; display: flex; gap: 1rem; align-items: center; padding: .5rem 1rem; background: var(--surface); border-bottom: 1px solid var(--line); }
   nav button { color: inherit; border: 0; background: none; font: inherit; padding: .4rem .8rem; cursor: pointer; }
-  nav button[aria-selected="true"] { border-bottom: 2px solid var(--accent); font-weight: 600; }
+  nav button::after { content: ""; display: block; height: 2px; margin-top: .2rem; background: var(--accent); border-radius: 1px; transform: scaleX(0); transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
+  nav button[aria-selected="true"] { font-weight: 600; }
+  nav button[aria-selected="true"]::after { transform: scaleX(1); }
   [hidden] { display: none !important; }
   #filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .5rem 1rem; }
   #projects { display: flex; flex-wrap: wrap; gap: .75rem; }
@@ -42,7 +46,8 @@ export const BOARD_PAGE = `<!doctype html>
   #columns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; align-items: start; flex: 1; min-width: 0; }
   .column { background: var(--column); border-radius: 6px; padding: .5rem; }
   .column h2 { font-size: 1rem; margin: 0 0 .5rem; }
-  .card { display: block; background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--project, var(--line)); border-radius: 6px; padding: .5rem; margin-bottom: .5rem; color: inherit; text-decoration: none; }
+  .card { display: block; background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--project, var(--line)); border-radius: 6px; padding: .5rem; margin-bottom: .5rem; color: inherit; text-decoration: none; transition: transform .18s ease, box-shadow .18s ease; }
+  .card:hover, .tile:hover { transform: translateY(-2px); box-shadow: 0 6px 14px -6px var(--shadow), -3px 0 12px -6px var(--project, var(--accent)); }
   .swatch { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; background: var(--project, var(--line)); }
   .card.blocked, .card.greyed { opacity: .55; }
   .error { color: var(--error); }
@@ -62,6 +67,27 @@ export const BOARD_PAGE = `<!doctype html>
   .tile.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
   .bar { height: .4rem; background: var(--line); border-radius: .2rem; margin: .3rem 0 .1rem; }
   .bar .fill { height: 100%; background: var(--progress); border-radius: .2rem; }
+  .tile { transition: transform .18s ease, box-shadow .18s ease, border-color .25s ease; }
+  .card.blocked { background-image: repeating-linear-gradient(135deg, transparent 0 9px, var(--column) 9px 18px); }
+  .badge.pending { animation: breathe 1.6s ease-in-out infinite; }
+  .card.next { border-color: transparent; border-left-color: var(--project, var(--line)); background: linear-gradient(var(--surface), var(--surface)) padding-box, linear-gradient(90deg, var(--accent), var(--progress), var(--accent-soft), var(--accent)) border-box; background-size: 100% 100%, 300% 100%; animation: flow 4s linear infinite; }
+  .card.landed { animation: landed 1.4s ease-out 2; }
+  #refresh .spin { display: inline-block; }
+  body.loading #refresh .spin { animation: spin .8s linear infinite; }
+  body.loading header::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: sweep 1.1s ease-in-out infinite; }
+  .skeleton { height: 3.2rem; margin: .5rem 0; border-radius: 6px; background: linear-gradient(90deg, var(--column) 25%, var(--surface) 50%, var(--column) 75%); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
+  .confetti { position: fixed; z-index: 10; width: .45rem; height: .7rem; border-radius: 1px; pointer-events: none; background: var(--project, var(--accent)); }
+  .confetti.alt { background: var(--progress); }
+  .confetti.third { background: var(--accent); border-radius: 50%; width: .45rem; height: .45rem; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes sweep { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @keyframes breathe { 50% { opacity: .45; } }
+  @keyframes flow { to { background-position: 0 0, 300% 0; } }
+  @keyframes landed { from { box-shadow: 0 0 0 4px var(--project, var(--accent)); } to { box-shadow: 0 0 0 14px transparent; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body>
@@ -70,10 +96,10 @@ export const BOARD_PAGE = `<!doctype html>
     <button role="tab" id="tab-queue" aria-selected="true">Queue</button>
     <button role="tab" id="tab-board" aria-selected="false">Board</button>
   </nav>
-  <button id="refresh">Refresh</button>
+  <button id="refresh"><span class="spin" aria-hidden="true">↻</span> Refresh</button>
   <span id="status"></span>
 </header>
-<main id="queue">Loading…</main>
+<main id="queue"><p>Loading…</p><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></main>
 <div id="filters" hidden><span id="projects"></span><span id="chip"></span></div>
 <div id="board">
   <aside id="supertasks" hidden></aside>
@@ -113,7 +139,7 @@ function pullRequestBadges(pullRequest) {
   if (pullRequest.error) return [badge("PR state unknown", "warn")];
   return [
     badge(pullRequest.draft ? "draft" : "ready"),
-    badge("checks " + pullRequest.checks, pullRequest.checks === "red" ? "warn" : pullRequest.checks === "green" ? "ok" : ""),
+    badge("checks " + pullRequest.checks, pullRequest.checks === "red" ? "warn" : pullRequest.checks === "green" ? "ok" : "pending"),
     ...(pullRequest.needsRebase ? [badge("needs-rebase", "warn")] : []),
   ];
 }
@@ -201,6 +227,10 @@ function renderSupertasks() {
 }
 
 function render() {
+  animated(document.getElementById("board"), draw);
+}
+
+function draw() {
   renderSupertasks();
   const cards = filterCards(boardCards(snapshot), { repos: enabled, supertask });
   const columns = document.getElementById("columns");
@@ -236,6 +266,10 @@ function queueTicketNode(ticket) {
 }
 
 function renderQueue() {
+  animated(document.getElementById("queue"), drawQueue);
+}
+
+function drawQueue() {
   const notice = queueNotice(snapshot);
   document.getElementById("queue").replaceChildren(
     ...(notice === undefined ? [] : [element("p", notice, "notice")]),
@@ -248,7 +282,12 @@ function renderQueue() {
         const held = entry.tickets.filter(isHeld);
         node.append(
           element("h2", entry.repo + " — " + entry.verdict),
-          ...entry.tickets.filter((ticket) => !isHeld(ticket)).map(queueTicketNode),
+          ...entry.tickets.filter((ticket) => !isHeld(ticket)).map((ticket, index) => {
+            const node = queueTicketNode(ticket);
+            // The ticket the loop takes next shimmers.
+            if (index === 0 && entry.verdict === "selected next") node.classList.add("next");
+            return node;
+          }),
         );
         if (held.length > 0) {
           const fold = element("details");
@@ -261,6 +300,161 @@ function renderQueue() {
   );
 }
 
+// Motion. A card, queue ticket or supertask tile is known across redraws by its kind and its
+// "repo#number": one that stayed glides from where it was, a new one rises in, one that went fades
+// where it stood. Under a reduced-motion preference nothing moves but the drawing itself.
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const EASE = "cubic-bezier(.2, .8, .2, 1)";
+const MOVING = ".card, .tile";
+/** Each card's column at the last load; undefined before the first. */
+let columnsSeen;
+/** Cards that changed column (or appeared) at this load, by key: their new column. Cleared once drawn. */
+const arrivals = new Map();
+/** Cards that reached Done and have not yet been seen to: they celebrate once the Board tab shows them. */
+const cheers = new Set();
+const fillsSeen = new Map();
+const headingsSeen = new Map();
+
+const keyOf = (node) => node.className.split(" ")[0] + ":" + (node.querySelector(".ref")?.textContent ?? "");
+const shown = (rect) => rect.width > 0 && rect.height > 0;
+
+function measure(root) {
+  const placed = new Map();
+  for (const node of root.querySelectorAll(MOVING)) {
+    const rect = node.getBoundingClientRect();
+    if (shown(rect)) placed.set(keyOf(node), { node, rect });
+  }
+  return placed;
+}
+
+/** Redraws root by redraw, then animates what moved, came or went, and the headings whose text changed. */
+function animated(root, redraw) {
+  const before = calm.matches ? new Map() : measure(root);
+  redraw();
+  let entering = 0;
+  const present = new Set();
+  for (const node of root.querySelectorAll(MOVING)) {
+    const key = keyOf(node);
+    present.add(key);
+    if (arrivals.has(key)) node.classList.add("landed");
+    if (arrivals.get(key) === "done" && node.closest("#columns")) cheers.add(key);
+    const fill = node.querySelector(".fill");
+    if (fill) {
+      const from = fillsSeen.get(key) ?? "0%";
+      fillsSeen.set(key, fill.style.width);
+      if (!calm.matches && from !== fill.style.width) fill.animate([{ width: from }, { width: fill.style.width }], { duration: 900, easing: EASE });
+    }
+    if (calm.matches) continue;
+    const rect = node.getBoundingClientRect();
+    if (!shown(rect)) continue;
+    const was = before.get(key);
+    if (!was) {
+      node.animate(
+        [{ opacity: 0, transform: "translateY(10px) scale(.97)" }, { opacity: 1, transform: "none" }],
+        { duration: 380, delay: Math.min(entering++ * 22, 500), easing: EASE, fill: "backwards" },
+      );
+      continue;
+    }
+    const dx = was.rect.left - rect.left;
+    const dy = was.rect.top - rect.top;
+    if (dx || dy) node.animate([{ transform: "translate(" + dx + "px, " + dy + "px)" }, { transform: "none" }], { duration: 520, easing: EASE });
+  }
+  for (const [key, { node, rect }] of before) {
+    if (!present.has(key)) fade(node, rect);
+  }
+  root.querySelectorAll("h2").forEach((heading, index) => {
+    const key = root.id + index;
+    const was = headingsSeen.get(key);
+    headingsSeen.set(key, heading.textContent);
+    if (!calm.matches && was !== undefined && was !== heading.textContent) {
+      heading.animate([{ transform: "scale(1)" }, { transform: "scale(1.12)", color: "var(--accent)" }, { transform: "scale(1)" }], { duration: 450, easing: EASE });
+    }
+  });
+  setTimeout(celebrate, 480);
+}
+
+/** Lets a node that left fade out where it stood, above the redrawn page. */
+function fade(node, rect) {
+  node.classList.remove("landed", "next");
+  Object.assign(node.style, {
+    position: "fixed", boxSizing: "border-box", left: rect.left + "px", top: rect.top + "px", width: rect.width + "px",
+    margin: "0", pointerEvents: "none", zIndex: "3",
+  });
+  document.body.append(node);
+  const gone = () => node.remove();
+  node.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.92)" }], { duration: 280, easing: "ease-in" }).finished.then(gone, gone);
+}
+
+/** Watches the cards that reached Done until they scroll into view, which bursts their confetti. */
+const watcher = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting, boundingClientRect } of entries) {
+    if (!isIntersecting || !cheers.delete(keyOf(target))) continue;
+    watcher.unobserve(target);
+    if (!calm.matches) burst(boundingClientRect, target.style.getPropertyValue("--project"));
+  }
+}, { threshold: 0.6 });
+
+/** Bursts confetti in its project's colour from each card that reached Done, once the card is on screen. */
+function celebrate() {
+  watcher.disconnect();
+  for (const node of document.querySelectorAll("#columns .card")) {
+    if (cheers.has(keyOf(node))) watcher.observe(node);
+  }
+}
+
+function burst(rect, colour) {
+  const BITS = 22;
+  for (let i = 0; i < BITS; i++) {
+    const bit = element("span", undefined, "confetti" + ["", " alt", " third"][i % 3]);
+    bit.style.setProperty("--project", colour);
+    bit.style.left = rect.left + rect.width / 2 + "px";
+    bit.style.top = rect.top + rect.height / 2 + "px";
+    document.body.append(bit);
+    const angle = (2 * Math.PI * i) / BITS + Math.random() * 0.4;
+    const reach = 50 + Math.random() * 80;
+    const dx = Math.cos(angle) * reach;
+    const dy = Math.sin(angle) * reach - 35;
+    const spin = Math.round(Math.random() * 720 - 360);
+    const gone = () => bit.remove();
+    bit.animate(
+      [
+        { transform: "translate(-50%, -50%) rotate(0deg)", opacity: 1 },
+        { transform: "translate(" + dx + "px, " + dy + "px) rotate(" + spin / 2 + "deg)", opacity: 1, offset: 0.55 },
+        { transform: "translate(" + dx * 1.15 + "px, " + (dy + 70) + "px) rotate(" + spin + "deg)", opacity: 0 },
+      ],
+      { duration: 1100 + Math.random() * 500, easing: "cubic-bezier(.15, .7, .3, 1)" },
+    ).finished.then(gone, gone);
+  }
+}
+
+/** Rises a tab's panel in as it is shown, its cards and tiles in a quick cascade. */
+function rise(panels) {
+  if (calm.matches) return;
+  let index = 0;
+  for (const panel of panels) {
+    panel.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
+    for (const node of panel.querySelectorAll(MOVING)) {
+      node.animate(
+        [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
+        { duration: 300, delay: Math.min(index++ * 12, 300), easing: EASE, fill: "backwards" },
+      );
+    }
+  }
+}
+
+/** Notes which cards changed column, or are new, since the last load, for the redraw to mark. */
+function noteArrivals() {
+  const columns = new Map(boardCards(snapshot).map((card) => ["card:" + card.repo + "#" + card.number, card.column]));
+  arrivals.clear();
+  if (columnsSeen !== undefined) {
+    for (const [key, column] of columns) {
+      const was = columnsSeen.get(key);
+      if (was !== column) arrivals.set(key, was === undefined ? "new" : column);
+    }
+  }
+  columnsSeen = columns;
+}
+
 function selectTab(name) {
   for (const id of ["queue", "board"]) {
     document.getElementById("tab-" + id).setAttribute("aria-selected", String(id === name));
@@ -269,6 +463,8 @@ function selectTab(name) {
   document.getElementById("filters").hidden = name !== "board";
   document.getElementById("supertasks").hidden = name !== "board";
   document.getElementById("columns").hidden = name !== "board";
+  rise(name === "board" ? [document.getElementById("filters"), document.getElementById("board")] : [document.getElementById("queue")]);
+  if (name === "board") setTimeout(celebrate, 350);
 }
 document.getElementById("tab-queue").addEventListener("click", () => selectTab("queue"));
 document.getElementById("tab-board").addEventListener("click", () => selectTab("board"));
@@ -276,6 +472,9 @@ document.getElementById("tab-board").addEventListener("click", () => selectTab("
 async function load() {
   let fresh;
   let failure;
+  const refresh = document.getElementById("refresh");
+  document.body.classList.add("loading");
+  refresh.disabled = true;
   try {
     const response = await fetch("/api/board");
     const body = await response.json().catch(() => undefined);
@@ -283,6 +482,9 @@ async function load() {
     else failure = body?.error ?? "HTTP " + response.status;
   } catch (error) {
     failure = error.message;
+  } finally {
+    document.body.classList.remove("loading");
+    refresh.disabled = false;
   }
   if (!fresh) {
     document.getElementById("status").textContent = "Refresh failed: " + failure;
@@ -299,9 +501,11 @@ async function load() {
     repos.add(project.repo);
     if (!known.has(project.repo)) enabled.add(project.repo);
   }
+  noteArrivals();
   renderQueue();
   renderProjects();
   render();
+  arrivals.clear();
 }
 
 document.getElementById("refresh").addEventListener("click", load);
