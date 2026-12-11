@@ -19,6 +19,7 @@ import { MANAGER_HOME } from "../src/adapters/manager-home.ts";
 import { isProcessAlive } from "../src/adapters/process-alive.ts";
 import { recordUsage, type UsageSnapshot, USAGE_WINDOWS, type UsageWindow } from "../src/adapters/usage-snapshot.ts";
 import { isClosedInvocation } from "../src/ports/journal.ts";
+import { isUsedPercentage } from "../src/ports/used-percentage.ts";
 
 /** The loop's part is recomputed at most this often, however often the line re-runs. */
 const LOOP_STATE_TTL_MS = 60_000;
@@ -58,7 +59,11 @@ function observedUsage(input: StatusInput, observedAt: number): UsageSnapshot {
   const snapshot: UsageSnapshot = {};
   for (const window of USAGE_WINDOWS) {
     const limit = input.rate_limits?.[RATE_LIMIT_KEYS[window]];
-    if (typeof limit?.used_percentage === "number" && typeof limit.resets_at === "number") {
+    if (
+      typeof limit?.used_percentage === "number" &&
+      isUsedPercentage(limit.used_percentage) &&
+      typeof limit.resets_at === "number"
+    ) {
       snapshot[window] = { usedPercentage: limit.used_percentage, resetsAt: limit.resets_at, observedAt };
     }
   }

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { usedPercentage } from "../ports/used-percentage.ts";
 import { tempHome } from "../testing/index.ts";
 import { readUsageSnapshot, recordUsage, type UsageObservation } from "./usage-snapshot.ts";
 
-const at = (observedAt: number, usedPercentage = 10): UsageObservation => ({
-  usedPercentage,
+const at = (observedAt: number, percentage = 10): UsageObservation => ({
+  usedPercentage: usedPercentage(percentage),
   resetsAt: 1_800_000_000,
   observedAt,
 });
