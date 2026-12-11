@@ -195,6 +195,7 @@ function renderProjects() {
     box.addEventListener("change", () => {
       box.checked ? enabled.add(repo) : enabled.delete(repo);
       render();
+      renderLanded();
     });
     const swatch = element("span", undefined, "swatch");
     paint(swatch, repo);
@@ -268,7 +269,7 @@ function draw() {
 }
 
 function renderLanded() {
-  const days = landedDays(snapshot);
+  const days = landedDays(snapshot, { repos: enabled });
   document.getElementById("landed").replaceChildren(
     ...(days.length === 0 ? [element("p", "Nothing has landed in the last 30 days.", "notice")] : []),
     ...days.flatMap(({ day, entries }) => [
@@ -279,7 +280,7 @@ function renderLanded() {
         return node;
       }),
     ]),
-    ...[landedTail(snapshot)].flatMap((text) => (text === undefined ? [] : [element("p", text, "ref")])),
+    ...[landedTail(snapshot, enabled)].flatMap((text) => (text === undefined ? [] : [element("p", text, "ref")])),
   );
 }
 
@@ -496,11 +497,12 @@ function selectTab(name) {
   }
   document.getElementById("queue").hidden = name !== "queue";
   document.getElementById("landed").hidden = name !== "landed";
-  document.getElementById("filters").hidden = name !== "board";
+  document.getElementById("filters").hidden = name === "queue";
+  document.getElementById("chip").hidden = name !== "board";
   document.getElementById("supertasks").hidden = name !== "board";
   document.getElementById("columns").hidden = name !== "board";
   document.getElementById("parked-toggle").hidden = name !== "board";
-  rise(name === "board" ? [document.getElementById("filters"), document.getElementById("board")] : [document.getElementById(name)]);
+  rise(name === "queue" ? [document.getElementById("queue")] : [document.getElementById("filters"), document.getElementById(name)]);
   if (name === "board") setTimeout(celebrate, 350);
 }
 document.getElementById("parked-toggle").addEventListener("click", () => {
