@@ -1397,6 +1397,13 @@ export interface IssueTracker {
   isWaitingOnDeveloper(ticket: IssueReference): Promise<boolean>;
 
   /**
+   * Whether a comment on `ticket` opens with `ANNOUNCEMENT_MARKER`: it already
+   * carries an announcement. A read that fails throws, since it says nothing
+   * about the ticket.
+   */
+  hasAnnouncementComment(ticket: IssueReference): Promise<boolean>;
+
+  /**
    * Closes `ticket`, once its review has been posted, and takes
    * ready-for-agent off it. One of the two tickets the loop ever closes
    * itself, both pull request tickets: a review that finished needs nobody

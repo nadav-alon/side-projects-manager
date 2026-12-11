@@ -57,6 +57,7 @@ import {
   NIT_SECTION_HEADING,
   nits,
   pullRequestUrl,
+  announcement,
   repoSlug,
   reviewFindingTemplate,
   ticketGist,
@@ -3574,6 +3575,66 @@ describe("containerSandbox.specReview", () => {
     assert.match(asked, /one way this run opens or comments on anything else/);
     assert.doesNotMatch(asked, /do not open issues/);
     assert.doesNotMatch(asked, /never open issues/);
+  });
+
+  it("asks for a required announcement of the whole supertask in its structured answer", async () => {
+    const directory = await project();
+    let asked = "";
+    const sandbox = testSandbox(async ({ prompt }) => {
+      asked = prompt;
+      return { output: "", tokensUsed: tokenCount(0) };
+    });
+
+    await sandbox.specReview({ image: TEST_IMAGE,
+      ticket: SPEC_REVIEW_TICKET,
+      checkout: directory,
+      spendCeiling: CEILING,
+    });
+
+    assert.match(asked, /`announcement` field of your structured answer/);
+    assert.match(asked, /whole supertask/);
+    assert.doesNotMatch(asked, /optional `announcement`/);
+  });
+
+  it("carries the announcement the agent gave on the finished outcome", async () => {
+    const directory = await project();
+    const sandbox = testSandbox(async () => ({
+      output: "no drift found",
+      tokensUsed: tokenCount(1),
+      announcement: announcement("The board now shows what landed."),
+    }));
+
+    const outcome = await sandbox.specReview({ image: TEST_IMAGE,
+      ticket: SPEC_REVIEW_TICKET,
+      checkout: directory,
+      spendCeiling: CEILING,
+    });
+
+    assert.equal(variant(outcome, "finished")?.announcement, "The board now shows what landed.");
+  });
+
+  it("drops an announcement a ux or design review gave, which are not asked for one", async () => {
+    const directory = await project();
+    const sandbox = testSandbox(async () => ({
+      output: "done",
+      tokensUsed: tokenCount(1),
+      announcement: announcement("The board now shows what landed."),
+    }));
+
+    const ux = await sandbox.uxReview({ image: TEST_IMAGE,
+      ticket: UX_REVIEW_TICKET,
+      checkout: directory,
+      spendCeiling: CEILING,
+    });
+    const design = await sandbox.designReview({
+      image: TEST_IMAGE,
+      ticket: DESIGN_REVIEW_TICKET,
+      checkout: directory,
+      spendCeiling: CEILING,
+    });
+
+    assert.equal(variant(ux, "finished")?.announcement, undefined);
+    assert.equal(variant(design, "finished")?.announcement, undefined);
   });
 
   it("says the run is unattended, so it reports without asking", async () => {

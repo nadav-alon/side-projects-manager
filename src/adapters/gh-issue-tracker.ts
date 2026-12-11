@@ -31,6 +31,7 @@ import type {
 } from "../ports/index.ts";
 import { LABEL_DESCRIPTIONS } from "../project-labels.ts";
 import {
+  ANNOUNCEMENT_MARKER,
   BUMP_TICKET_LABELS,
   isDiscoveredWhileWorking,
   READY_FOR_AGENT_LABEL,
@@ -670,6 +671,19 @@ export function ghIssueTracker(
             `gh issue view ${ticket.repo}#${ticket.number}: expected true or false, got ${JSON.stringify(waiting)}`,
           );
       }
+    },
+
+    async hasAnnouncementComment(ticket: IssueReference): Promise<boolean> {
+      const { stdout } = await execFileAsync("gh", [
+        "issue",
+        "view",
+        ...issueArgs(ticket),
+        "--json",
+        "comments",
+        "--jq",
+        `any(.comments[]; .body | startswith("${ANNOUNCEMENT_MARKER}"))`,
+      ]);
+      return stdout.trim() === "true";
     },
   };
 }

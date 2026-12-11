@@ -356,6 +356,12 @@ export interface ReviewFinished extends Ended {
   kind: "finished";
   /** The reviewer's own output: what it posted, or why it could not. */
   output: string;
+  /**
+   * The announcement a spec review gave of its whole supertask, absent on any
+   * other review and where the agent gave none or one that is not one or two
+   * trimmed lines.
+   */
+  announcement?: Announcement;
 }
 
 /** The agent ran and stopped short: it said it could not, or left the tests red. */

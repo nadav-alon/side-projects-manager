@@ -1,6 +1,7 @@
 import type {
   ApplyReviewAnswers,
   ApplyReviewGaveUp,
+  Announcement,
   ApplyReviewTicket,
   Branch,
   Checkout,
@@ -2492,8 +2493,54 @@ async function endReportedReview(
     return withDiscoveries(designReviewed, routed);
   }
   const handedBack = await handBack(ports, ticket, { kind: "spec-review-finished", ...finished });
+  await announceSupertask(ports, ticket, review.announcement);
   const specReviewed: SpecReviewed = { kind: "spec-reviewed", ...reported, handedBack };
   return withDiscoveries(specReviewed, routed);
+}
+
+/**
+ * Posts `announcement` on the supertask `ticket` reviews, opened by the
+ * announcement marker, unless the supertask already carries one. A spec
+ * review is required to give one and its ticket is never re-run, so an
+ * announcement that cannot reach the supertask — none given, the supertask
+ * not found, the tracker failing — is left as a comment on the spec review
+ * ticket instead, with the reason, for the developer to post by hand. Best
+ * effort throughout: the review is already handed back, so nothing here fails
+ * the run.
+ */
+async function announceSupertask(
+  ports: MorningLoopPorts,
+  ticket: SpecReviewTicket,
+  announcement: Announcement | undefined,
+): Promise<void> {
+  let unposted: string;
+  if (announcement === undefined) {
+    unposted = "the review gave no valid announcement";
+  } else {
+    try {
+      const supertask = parentTicketIn(await ports.tracker.listOpenIssues(ticket.repo), ticket);
+      if (supertask === undefined) {
+        unposted = "its supertask was not found among the open issues";
+      } else {
+        if (!(await ports.tracker.hasAnnouncementComment(supertask))) {
+          await ports.tracker.comment(supertask, announcementComment(announcement));
+        }
+        return;
+      }
+    } catch (error) {
+      unposted = `the tracker failed: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  try {
+    await ports.tracker.comment(
+      ticket,
+      `The supertask's announcement was not posted: ${unposted}.${
+        announcement === undefined ? "" : `\n\n${announcementComment(announcement)}`
+      }`,
+    );
+  } catch {
+    // Nowhere left to report it.
+  }
 }
 
 /**
