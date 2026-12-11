@@ -14,6 +14,8 @@ import type { SettledMerge, SettledReady } from "./iteration-outcome.ts";
 import {
   failingWorkflowsReport,
   packageBumpSweepReport,
+  settledMergesReport,
+  settledReadiesReport,
   uniformSyncSweepReport,
   type ProjectFailingWorkflow,
   type SweepReport,
@@ -34,22 +36,31 @@ export interface InvocationSweep {
   run(context: SweepContext): Promise<SweepReport>;
 }
 
-/** What the loop-turn sweeps settled, across every turn: the outcomes they own, once seeded. */
-export interface LoopTurnSweepReport {
-  settledMerges?: SettledMerge[];
-  settledReadies?: SettledReady[];
+/** One loop-turn sweep, started: what it does at each turn, and what it has to say once they are done. */
+export interface LoopTurnRun {
+  turn(): Promise<void>;
+  /** What every turn so far settled, as the summary reads it. */
+  report(): SweepReport;
+}
+
+/**
+ * What one loop-turn sweep hands to the ones after it, never to the summary:
+ * the merges the ready sweep settles are the merge sweep's to report.
+ */
+export interface LoopTurnHandOff {
+  settledMerges: SettledMerge[];
 }
 
 /**
  * A sweep that runs once per turn of the loop, ahead of selection. It is
  * started once per invocation, which is where it takes what it needs of the
- * state as it then stands; the function it returns is one turn's run. What it
- * settles it adds in place to the arrays of `into`, which it seeds.
+ * state as it then stands; the run it returns does one turn and, when asked,
+ * reports what the turns settled.
  */
 export interface LoopTurnSweep {
   readonly name: string;
   readonly runs: "each loop turn";
-  start(context: SweepContext, into: LoopTurnSweepReport): () => Promise<void>;
+  start(context: SweepContext, handOff: LoopTurnHandOff): LoopTurnRun;
 }
 
 /** What a selection-scan sweep runs over: one project's scan, and the invocation's selection ports. */
@@ -151,24 +162,26 @@ export const SWEEPS: readonly Sweep[] = [
     },
   },
   {
-    // Ahead of the pending-merge sweep: it settles, into the `settledMerges`
-    // array the two share, the pending merges tied to the pull requests it
-    // readies, so the merge sweep acts on them already settled.
+    // Ahead of the pending-merge sweep: it settles, into the hand-off's
+    // `settledMerges` the two share, the pending merges tied to the pull
+    // requests it readies, so the merge sweep acts on them already settled.
     name: "pending ready sweep",
     runs: "each loop turn",
-    start: ({ ports, state }, into) => {
-      into.settledReadies ??= [];
-      into.settledMerges ??= [];
-      return pendingReadySweep(ports, state, into.settledReadies, into.settledMerges);
+    start: ({ ports, state }, handOff) => {
+      const settledReadies: SettledReady[] = [];
+      return {
+        turn: pendingReadySweep(ports, state, settledReadies, handOff.settledMerges),
+        report: () => settledReadiesReport(settledReadies),
+      };
     },
   },
   {
     name: "pending merge sweep",
     runs: "each loop turn",
-    start: ({ ports, state }, into) => {
-      into.settledMerges ??= [];
-      return pendingMergeSweep(ports, state, into.settledMerges);
-    },
+    start: ({ ports, state }, handOff) => ({
+      turn: pendingMergeSweep(ports, state, handOff.settledMerges),
+      report: () => settledMergesReport(handOff.settledMerges),
+    }),
   },
   {
     // Before selection, over the listing the scan read: a pull request it
@@ -222,25 +235,30 @@ export async function runSweeps(
   }
 }
 
-/**
- * Starts every loop-turn sweep, in list order. The function returned runs one
- * turn: each of them, in that order.
- */
-export function startLoopTurnSweeps(
-  sweeps: readonly Sweep[],
-  context: SweepContext,
-  into: LoopTurnSweepReport,
-): () => Promise<void> {
-  const turns: (() => Promise<void>)[] = [];
+/** The loop-turn sweeps, started: one turn's run of all of them, and what they report. */
+export interface LoopTurns {
+  /** Runs one turn: each sweep's, in list order. */
+  next(): Promise<void>;
+  /** Each sweep's report, in list order. */
+  reports(): SweepReport[];
+}
+
+/** Starts every loop-turn sweep, in list order. */
+export function startLoopTurnSweeps(sweeps: readonly Sweep[], context: SweepContext): LoopTurns {
+  const handOff: LoopTurnHandOff = { settledMerges: [] };
+  const runs: LoopTurnRun[] = [];
   for (const sweep of sweeps) {
     if (sweep.runs === "each loop turn") {
-      turns.push(sweep.start(context, into));
+      runs.push(sweep.start(context, handOff));
     }
   }
-  return async () => {
-    for (const turn of turns) {
-      await turn();
-    }
+  return {
+    next: async () => {
+      for (const run of runs) {
+        await run.turn();
+      }
+    },
+    reports: () => runs.map((run) => run.report()),
   };
 }
 

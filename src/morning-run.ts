@@ -199,7 +199,7 @@ import { postFailingCheckThreads } from "./failing-check-threads.ts";
 import { settledChecks } from "./settled-checks.ts";
 import type { ConflictSweepOutcome } from "./conflict-sweep.ts";
 import type { SpecReviewSweepOutcome } from "./spec-review-sweep.ts";
-import { SWEEPS, runSweeps, startLoopTurnSweeps, type LoopTurnSweepReport } from "./sweeps.ts";
+import { SWEEPS, runSweeps, startLoopTurnSweeps, type LoopTurns } from "./sweeps.ts";
 import { SANDBOX_DIRECTORY } from "./sandbox-directory.ts";
 
 /**
@@ -362,9 +362,7 @@ export async function morningLoop(
   // files are stale, pins an older release, or has a failing workflow says
   // nothing about ticket selection, and a clone is too heavy to repeat per scan.
   const sweepReports: SweepReport[] = [];
-  // Filled in place at each loop turn by the each-loop-turn sweeps, started by
-  // `startLoopTurnSweeps`: what the pending merge and ready sweeps settled.
-  const loopTurnReport: LoopTurnSweepReport = {};
+  let loopTurns: LoopTurns | undefined;
   // Populated from `worked.freed()` once `worked` exists: every ticket a dead
   // in-flight invocation had recorded, freed for this invocation to select.
   let freedTickets: FreedWorkedTicket[] = [];
@@ -429,9 +427,10 @@ export async function morningLoop(
     // consultation names are exactly the ones still running when it asks —
     // never the one it is asking on behalf of, which is passed separately.
     const inProgress = new Map<Promise<void>, Ticket>();
-    // Run once per turn of the loop below, ahead of selection; what the
-    // pending merge and ready sweeps settle lands in `loopTurnReport`.
-    const sweepTurn = startLoopTurnSweeps(SWEEPS, { ports, state }, loopTurnReport);
+    // Run once per turn of the loop below, ahead of selection; what they
+    // settled is read back from `loopTurns` for the summary.
+    loopTurns = startLoopTurnSweeps(SWEEPS, { ports, state });
+    const sweepTurn = loopTurns.next;
     // What an iteration in progress threw, rethrown once the others finish:
     // only a port breaking its own contract gets here.
     const thrown: unknown[] = [];
@@ -666,9 +665,7 @@ export async function morningLoop(
     invocationFailure,
     conflictSweeps,
     specReviewSweeps,
-    sweepReports,
-    settledMerges: loopTurnReport.settledMerges ?? [],
-    settledReadies: loopTurnReport.settledReadies ?? [],
+    sweepReports: [...sweepReports, ...(loopTurns?.reports() ?? [])],
     freedFromDeadInvocation: freedTickets,
     selfUpdateFailure,
   };

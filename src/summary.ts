@@ -448,7 +448,7 @@ export type InvocationStandDown =
 export type ProjectFailingWorkflow = FailingWorkflow & { repo: RepoSlug };
 
 /**
- * What a once-per-invocation sweep has to say in the summary, each part
+ * What a sweep has to say in the summary, each part
  * absent when it has nothing to say: `aside` closes the summary line (the line
  * adds the separating space), `section` is a body section, and `waiting` are bullets for the
  * body's "Waiting on you" section.
@@ -473,12 +473,8 @@ export interface SummaryFacts {
   invocationFailure: string | undefined;
   conflictSweeps: ConflictSweepOutcome[];
   specReviewSweeps: SpecReviewSweepOutcome[];
-  /** What each once-per-invocation sweep reports for the summary, in the order the sweeps ran. */
+  /** What each sweep reports for the summary, in the order the summary reads them. */
   sweepReports: SweepReport[];
-  /** Every merge an earlier iteration left pending on checks that this invocation settled. */
-  settledMerges: SettledMerge[];
-  /** Every draft pull request left waiting on running checks that this invocation settled. */
-  settledReadies: SettledReady[];
   /** Every ticket freed because a dead in-flight invocation had recorded it. */
   freedFromDeadInvocation: FreedWorkedTicket[];
   /**
@@ -620,8 +616,6 @@ export function summaryBody(facts: SummaryFacts, line: string): string {
     conflictSweepSection(facts.conflictSweeps),
     specReviewSweepSection(facts.specReviewSweeps),
     ...facts.sweepReports.map((report) => report.section),
-    settledMergesSection(facts.settledMerges),
-    settledReadiesSection(facts.settledReadies),
     freedFromDeadInvocationSection(facts.freedFromDeadInvocation),
   ]
     .filter((section): section is string => section !== undefined)
@@ -1291,6 +1285,16 @@ export function packageBumpSweepReport(outcomes: PackageBumpOutcome[]): SweepRep
 /** The report of the failing-workflow read: one waiting bullet per failing workflow. */
 export function failingWorkflowsReport(failing: ProjectFailingWorkflow[]): SweepReport {
   return failing.length === 0 ? {} : { waiting: failing.map(failingWorkflowLine) };
+}
+
+/** The report of the merges the loop-turn sweeps settled: a section, absent when none was. */
+export function settledMergesReport(settledMerges: SettledMerge[]): SweepReport {
+  return asideAndSection("", settledMergesSection(settledMerges));
+}
+
+/** The report of the ready-for-review marks the loop-turn sweeps settled: a section, absent when none was. */
+export function settledReadiesReport(settledReadies: SettledReady[]): SweepReport {
+  return asideAndSection("", settledReadiesSection(settledReadies));
 }
 
 /** What one package bump outcome says happened, worded for either the aside or the body. */

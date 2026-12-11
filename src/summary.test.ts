@@ -683,8 +683,6 @@ function facts(iterations: IterationOutcome[]): SummaryFacts {
     conflictSweeps: [],
     specReviewSweeps: [],
     sweepReports: [],
-    settledMerges: [],
-    settledReadies: [],
     freedFromDeadInvocation: [],
   };
 }
@@ -1995,8 +1993,6 @@ describe("summaryLine", () => {
         conflictSweeps: [],
         specReviewSweeps: [],
         sweepReports: [],
-        settledMerges: [],
-        settledReadies: [],
         freedFromDeadInvocation: [],
       });
     }
@@ -2143,8 +2139,6 @@ describe("summaryLine", () => {
       conflictSweeps: [],
       specReviewSweeps: [],
       sweepReports: [],
-      settledMerges: [],
-      settledReadies: [],
       freedFromDeadInvocation: [],
     });
 
@@ -2208,8 +2202,6 @@ describe("summaryLine", () => {
       conflictSweeps: [],
       specReviewSweeps: [],
       sweepReports: [],
-      settledMerges: [],
-      settledReadies: [],
       freedFromDeadInvocation: [],
     });
 
