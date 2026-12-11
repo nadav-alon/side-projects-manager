@@ -193,6 +193,21 @@ describe("the status line's usage snapshot", () => {
     }
   });
 
+  it("leaves out a window whose percentage is above 100 or whose reset is negative", async () => {
+    const home = await tempHome("status-line");
+    render(
+      home,
+      JSON.stringify({
+        cwd: "/nowhere/pilot",
+        rate_limits: {
+          five_hour: { used_percentage: 101, resets_at: 1_800_000_000 },
+          seven_day: { used_percentage: 41, resets_at: -1 },
+        },
+      }),
+    );
+    await assert.rejects(readFile(path.join(home, "usage.json")));
+  });
+
   it("writes nothing without rate_limits", async () => {
     const home = await tempHome("status-line");
     render(home, input());

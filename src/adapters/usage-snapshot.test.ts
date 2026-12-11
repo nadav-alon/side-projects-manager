@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { describe, it } from "node:test";
 
 import { epochMilliseconds } from "../ports/epoch-milliseconds.ts";
@@ -40,6 +42,21 @@ describe("the usage snapshot", () => {
     recordUsage(home, { weekly: at(3, 70) });
     recordUsage(home, {});
     assert.deepEqual(readUsageSnapshot(home), { fiveHour: at(1), weekly: at(3, 70) });
+  });
+});
+
+describe("a persisted snapshot out of range", () => {
+  it("reads back as never observed", async () => {
+    const home = await tempHome("usage");
+    const valid = { usedPercentage: 10, resetsAt: 1_800_000_000, observedAt: 1 };
+    await writeFile(
+      path.join(home, "usage.json"),
+      JSON.stringify({
+        fiveHour: { ...valid, usedPercentage: 101 },
+        weekly: { ...valid, resetsAt: -1 },
+      }),
+    );
+    assert.deepEqual(readUsageSnapshot(home), {});
   });
 });
 
