@@ -255,9 +255,10 @@ The newest provider usage observed for each window, with its reset and the time 
 
 **Manager home**:
 The manager's own checkout, holding the committed registry; the gitignored state document and
-journal, which the loop writes; the gitignored budget document; the gitignored usage snapshot; the gitignored recorded discoveries; a gitignored `transcripts/`
-directory of session transcripts; and a gitignored `discoveries/` directory the runs write theirs to. Distinct from the managed location, which is where projects are
-cloned to.
+journal, which the loop writes; the gitignored budget document; the gitignored usage snapshot; the
+gitignored recorded discoveries; a gitignored `transcripts/` directory of session transcripts; and a
+gitignored `discoveries/` directory the runs write theirs to. Distinct from the managed location,
+which is where projects are cloned to.
 _Avoid_: config directory, data directory, root
 
 **Managed location**:
