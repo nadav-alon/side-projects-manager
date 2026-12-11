@@ -30,77 +30,79 @@ function engine(on: On, files: Record<string, string>, drawn = false, { managerH
   })
 }
 
-const state = (tokens: number) =>
-  JSON.stringify({ projects: { 'acme/pilot': { runs: [{ at: '2026-10-30T10:00:00Z', tokensUsed: tokens }] } } })
+const NOW_SECONDS = NOW / 1000
+const MINUTE = 60_000
+const HOUR = 3_600_000
 
-test('the band shows the window usage as a share of the allowance', async ($, on) => {
-  engine(on, { 'state.json': state(3_000_000), 'budget.json': '{"fiveHourAllowance":10000000}' })
+const window = (usedPercentage: number, resetsInMs: number, observedAgoMs = 0) => ({
+  usedPercentage,
+  resetsAt: NOW_SECONDS + resetsInMs / 1000,
+  observedAt: NOW - observedAgoMs,
+})
 
+const usage = (fiveHour?: object, weekly?: object) => JSON.stringify({ fiveHour, weekly })
+
+async function band($: Parameters<TestBody>[0]) {
   const ui = await $.ui.mount({ plugin: 'budget-band', surface: 'terminal', ...ABOVE_PROMPT })
-  const band = await ui.find({ type: 'Text' })
-  expect(band?.text.trim()).toBe('5h window: 30% used')
+  const texts = await ui.findAll({ type: 'Text' })
+  return texts.map(t => ({ text: t.text.trim(), color: t.props.backgroundColor }))
+}
+
+test('a fresh snapshot shows both windows with their time to reset', async ($, on) => {
+  engine(on, { 'usage.json': usage(window(30, 2 * HOUR + 10 * MINUTE), window(40, 72 * HOUR + 4 * HOUR)) })
+  expect(await band($)).toEqual([
+    { text: '5h: 30% · 2h 10m', color: 'green' },
+    { text: 'week: 40% · 3d 4h', color: 'green' },
+  ])
 })
 
-test('the band turns yellow once usage passes the 5-hour reserve', async ($, on) => {
-  const files = {
-    'state.json': state(7_900_000),
-    'budget.json': '{"fiveHourAllowance":10000000,"fiveHourReserveFraction":0.2}',
-  }
+test('a window turns amber at 75% and red at 90%', async ($, on) => {
+  const files = { 'usage.json': usage(window(74, HOUR), window(75, HOUR)) }
   engine(on, files)
-  const before = await $.ui.mount({ plugin: 'budget-band', surface: 'terminal', ...ABOVE_PROMPT })
-  expect((await before.find({ type: 'Text' }))?.props.backgroundColor).toBe('green')
-  await before.unmount()
+  expect((await band($)).map(s => s.color)).toEqual(['green', 'yellow'])
 
-  files['state.json'] = state(8_000_000)
-  const atSpendable = await $.ui.mount({ plugin: 'budget-band', surface: 'terminal', ...ABOVE_PROMPT })
-  expect((await atSpendable.find({ type: 'Text' }))?.props.backgroundColor).toBe('green')
-  await atSpendable.unmount()
-
-  files['state.json'] = state(8_000_001)
-  const after = await $.ui.mount({ plugin: 'budget-band', surface: 'terminal', ...ABOVE_PROMPT })
-  expect((await after.find({ type: 'Text' }))?.props.backgroundColor).toBe('yellow')
+  files['usage.json'] = usage(window(89, HOUR), window(90, HOUR))
+  expect((await band($)).map(s => s.color)).toEqual(['yellow', 'red'])
 })
 
-test('nothing is drawn when the state or the budget cannot be read', async ($, on) => {
+test('a snapshot older than 15 minutes is marked with its age', async ($, on) => {
+  engine(on, { 'usage.json': usage(window(30, HOUR, 15 * MINUTE), window(40, HOUR, 20 * MINUTE)) })
+  expect((await band($)).map(s => s.text)).toEqual(['5h: 30% · 1h 0m', 'week: 40% · 1h 0m (20m old)'])
+})
+
+test('a window past its reset reads 0% · reset', async ($, on) => {
+  engine(on, { 'usage.json': usage(window(95, -MINUTE), window(40, HOUR)) })
+  expect(await band($)).toEqual([
+    { text: '5h: 0% · reset', color: 'green' },
+    { text: 'week: 40% · 1h 0m', color: 'green' },
+  ])
+})
+
+test('a missing or unreadable snapshot reads —', async ($, on) => {
   const files: Record<string, string> = {}
   engine(on, files)
-  const missing = await $.ui.mount({ plugin: 'budget-band', surface: 'terminal', ...ABOVE_PROMPT })
-  expect(await missing.find({ type: 'Text' })).toBeUndefined()
-  await missing.unmount()
+  expect((await band($)).map(s => s.text)).toEqual(['5h: —', 'week: —'])
 
-  files['state.json'] = state(1_000_000)
-  files['budget.json'] = '{ not json'
-  const garbled = await $.ui.mount({ plugin: 'budget-band', surface: 'terminal', ...ABOVE_PROMPT })
-  expect(await garbled.find({ type: 'Text' })).toBeUndefined()
+  files['usage.json'] = '{ not json'
+  expect((await band($)).map(s => s.text)).toEqual(['5h: —', 'week: —'])
+})
+
+test('the band shows no percentage derived from the ledger and the allowance', async ($, on) => {
+  const ledger = JSON.stringify({ projects: { 'acme/pilot': { runs: [{ at: '2026-10-30T10:00:00Z', tokensUsed: 3_000_000 }] } } })
+  engine(on, { 'state.json': ledger, 'budget.json': '{"fiveHourAllowance":10000000}', 'usage.json': usage(window(12, HOUR), window(13, HOUR)) })
+  expect((await band($)).map(s => s.text)).toEqual(['5h: 12% · 1h 0m', 'week: 13% · 1h 0m'])
 })
 
 test('a band drawn beneath it still draws', async ($, on) => {
-  engine(on, { 'state.json': state(3_000_000), 'budget.json': '{"fiveHourAllowance":10000000}' }, true)
-
+  engine(on, { 'usage.json': usage(window(30, HOUR), window(40, HOUR)) }, true)
   const ui = await $.ui.mount({ plugin: 'budget-band', surface: 'terminal', ...ABOVE_PROMPT })
-  expect((await ui.find({ type: 'Text', text: /5h window/ }))?.text.trim()).toBe('5h window: 30% used')
+  expect((await ui.find({ type: 'Text', text: /5h/ }))?.text.trim()).toBe('5h: 30% · 1h 0m')
   expect((await ui.find({ type: 'Text', text: /grill/ }))?.text.trim()).toBe('grill: acme/pilot#42')
-})
-
-test("the band counts the developer's own use from the session logs under the Claude config directory", async ($, on) => {
-  const logs = '/config/projects'
-  const line = JSON.stringify({ type: 'assistant', timestamp: '2026-10-30T10:00:00.000Z', message: { usage: { input_tokens: 2_000_000, output_tokens: 0 } } })
-  engine(on, { 'state.json': state(3_000_000), 'budget.json': '{"fiveHourAllowance":10000000}', 'proj/s.jsonl': line }, false, { configDir: '/config/' })
-  on('fs.list', (_$, e) => {
-    const names = e.path === logs ? ['proj'] : e.path === `${logs}/proj` ? ['s.jsonl'] : undefined
-    if (names === undefined) throw new Error(`ENOENT: ${e.path}`)
-    return { value: names.map(name => ({ name, kind: 'file', size: 0, mtimeMs: 0, isLink: false })) } as never
-  })
-
-  const ui = await $.ui.mount({ plugin: 'budget-band', surface: 'terminal', ...ABOVE_PROMPT })
-  expect((await ui.find({ type: 'Text' }))?.text.trim()).toBe('5h window: 50% used')
 })
 
 test('the band reads the manager home from SIDE_PROJECTS_MANAGER_HOME when it is set', async ($, on) => {
   const reads: string[] = []
-  engine(on, { 'state.json': state(3_000_000), 'budget.json': '{"fiveHourAllowance":10000000}' }, false, { managerHome: '/elsewhere/home', reads })
-
-  const ui = await $.ui.mount({ plugin: 'budget-band', surface: 'terminal', ...ABOVE_PROMPT })
-  expect((await ui.find({ type: 'Text', text: /5h window/ }))?.text.trim()).toBe('5h window: 30% used')
-  expect(reads).toContain('/elsewhere/home/state.json')
+  engine(on, { 'usage.json': usage(window(30, HOUR)) }, false, { managerHome: '/elsewhere/home', reads })
+  await band($)
+  expect(reads).toContain('/elsewhere/home/usage.json')
 })
