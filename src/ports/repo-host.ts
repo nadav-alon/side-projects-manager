@@ -399,6 +399,8 @@ export interface ClosingPullRequest {
   number: IssueNumber;
   state: PullRequestState;
   branch: Branch;
+  /** What the pull request's description says; empty where it has none. */
+  body: string;
   closesIssues: readonly ClosingIssue[];
 }
 

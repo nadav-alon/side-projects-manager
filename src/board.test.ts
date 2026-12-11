@@ -283,12 +283,14 @@ describe("boardSnapshot", () => {
         number: issueNumber(40),
         state: "open",
         branch: branch("issue-5-in-a-pr"),
+        body: "",
         closesIssues: [{ repo: PILOT, number: ticket.number }],
       },
       {
         number: issueNumber(41),
         state: "merged",
         branch: branch("issue-6"),
+        body: "",
         closesIssues: [{ repo: PILOT, number: issueNumber(6) }],
       },
     ]);
@@ -317,6 +319,7 @@ describe("boardSnapshot", () => {
         number: issueNumber(40),
         state: "open",
         branch: branch("issue-5-in-a-pr"),
+        body: "",
         closesIssues: [{ repo: PILOT, number: ticket.number }],
       },
     ]);

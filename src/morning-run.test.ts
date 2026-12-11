@@ -5768,6 +5768,7 @@ describe("morningLoop", () => {
               number: issueNumber(pullRequestNumber(PULL_REQUEST)),
               state: "open",
               branch: branch("issue-7-add-the-thing"),
+              body: "",
               closesIssues: [{ repo: PILOT, number: IMPLEMENTATION }],
             },
           ]);
