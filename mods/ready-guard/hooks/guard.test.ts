@@ -95,6 +95,44 @@ describe('checkReadyLabel, gh issue create', () => {
   })
 })
 
+describe('checkReadyLabel, grant labels', () => {
+  it('denies gh adding turboable or live-write, at create or edit, without reading the tracker, naming npm run grant', async () => {
+    for (const command of [
+      'gh issue create -R x/y --title t --label enhancement,size:M,turboable --parent 2410',
+      'gh issue create -t t -lturboable',
+      'gh issue new --label=live-write',
+      'gh issue edit 7 --add-label turboable',
+      'gh issue edit 7 --repo x/y --add-label ready-for-agent --add-label turboable',
+      'gh issue edit 7 --add-label=bug,live-write',
+      'gh -R x/y issue edit 7 --add-label turboable',
+      'cd /tmp && gh issue edit 7 --add-label turboable',
+    ]) {
+      const verdict = await checkReadyLabel(command, unreadableTracker())
+      assert.equal(verdict.kind, 'deny', command)
+      assert.match(verdict.kind === 'deny' ? verdict.reason : '', /npm run grant -- OWNER\/REPO#N/, command)
+    }
+  })
+
+  it('names each grant label the call adds', async () => {
+    const verdict = await checkReadyLabel('gh issue create -l turboable,live-write', unreadableTracker())
+    const reason = verdict.kind === 'deny' ? verdict.reason : ''
+    assert.match(reason, /turboable, live-write/)
+  })
+
+  it('lets a call that only removes a grant, or names one elsewhere, run', async () => {
+    for (const command of [
+      'gh issue edit 7 --remove-label turboable',
+      'gh issue edit 7 --remove-label turboable && npm run -s grant -- x/y#7',
+      'npm run grant -- x/y#7 live-write',
+      "gh issue create --title turboable --body 'add live-write later'",
+      'gh issue list --label turboable',
+      'gh issue edit 7 --add-label turboable-later',
+    ]) {
+      assert.deepEqual(await checkReadyLabel(command, unreadableTracker()), { kind: 'allow' }, command)
+    }
+  })
+})
+
 describe('checkReadyLabel, calls that run untouched', () => {
   it('lets a ticket through whose named blockers are all linked', async () => {
     const tracker = fakeTracker('## Blocked by\n\n- #3\n- other/lib#9\n', [issueRef(`${REPO}#3`), issueRef('other/lib#9')])
