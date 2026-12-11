@@ -5,6 +5,7 @@ import type {
   ApplyReviewTicket,
   BumpTicketText,
   RecentlyClosedIssues,
+  LandedAnnouncements,
   DiscoveredTicketRequest,
   DiscoveredTicketSummary,
   HandBackOutcome,
@@ -65,6 +66,7 @@ import {
   applyReviewBody,
   openBlockerNumbersIn,
   sameRepo,
+  announcementIn,
   sizeLabelOf,
   specReviewTitle,
   grantConsentAt,
@@ -202,6 +204,42 @@ export function ghIssueTracker(
           ...(parent !== null && isInRepo(parent.url, repo) && { parent: parent.number }),
         }));
       return { issues, truncated: listed.length > CLOSED_ISSUE_READ_LIMIT };
+    },
+
+    async listLandedAnnouncements(repo: RepoSlug, since: Date): Promise<LandedAnnouncements> {
+      const { stdout } = await execFileAsync("gh", [
+        "issue",
+        "list",
+        "--repo",
+        repo,
+        "--state",
+        "closed",
+        "--search",
+        `closed:>=${since.toISOString()} reason:completed sort:closed-desc`,
+        "--limit",
+        String(CLOSED_ISSUE_READ_LIMIT + 1),
+        "--json",
+        "number,title,body,blockedBy,parent,labels,closedAt,stateReason,comments",
+      ]);
+      const where = `gh issue list --repo ${repo}`;
+      const listed = parseIssueList(parseJson(stdout, where), where, (fields, at) => ({
+        closedAt: parseClosedAt(fields.closedAt, at),
+        completed: fields.stateReason === "COMPLETED",
+        comments: parseCommentBodies(fields.comments, at),
+      }));
+      const announcements = listed
+        .slice(0, CLOSED_ISSUE_READ_LIMIT)
+        .flatMap(({ issue: { body, blockedBy: _blockedBy, parent: _parent, labels, ...issue }, extra }) => {
+          const text = extra.comments.map(announcementIn).filter((found) => found !== undefined).at(-1);
+          return extra.completed && text !== undefined
+            ? [{
+                ticket: { repo, ...issue, ...labelDerivedTicketFields(body, labels) },
+                announcement: text,
+                closedAt: extra.closedAt,
+              }]
+            : [];
+        });
+      return { announcements, truncated: listed.length > CLOSED_ISSUE_READ_LIMIT };
     },
 
     async closeReviewTicket(
@@ -1792,4 +1830,17 @@ function expectIssueNumber(
     );
   }
   return number;
+}
+
+/** The bodies of the comments `gh` reports on an issue, oldest first. */
+function parseCommentBodies(value: unknown, at: string): string[] {
+  if (!Array.isArray(value)) {
+    throw new Error(`${at}: "comments" must be an array.`);
+  }
+  return value.map((comment, index) => {
+    if (typeof comment !== "object" || comment === null) {
+      throw new Error(`${at}: comment ${index + 1} must be an object.`);
+    }
+    return expectField((comment as Record<string, unknown>).body, "string", "comments.body", at);
+  });
 }

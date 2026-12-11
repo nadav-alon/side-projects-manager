@@ -13,6 +13,7 @@ import type {
   OpenIssue,
   ClosedIssue,
   RecentlyClosedIssues,
+  LandedAnnouncements,
   OpenIssues,
   PullRequestUrl,
   RebaseTicket,
@@ -30,6 +31,7 @@ import type {
 import {
   ANNOUNCEMENT_MARKER,
   BUMP_TICKET_LABELS,
+  announcementIn,
   READY_FOR_AGENT_LABEL,
   READY_FOR_HUMAN_LABEL,
   SPEC_REVIEW_LABEL,
@@ -179,6 +181,10 @@ interface Stored {
   closed?: boolean;
   /** When `closed` was set, as the test said. */
   closedAt?: Date;
+  /** Set where the issue closed as not planned rather than completed. */
+  notPlanned?: boolean;
+  /** The plain comments posted on the issue, in order. */
+  comments?: string[];
 }
 
 /**
@@ -390,8 +396,10 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
    * `handBack` must leave alone: a ticket already closed by the time the loop
    * gets back to it.
    */
-  closeOutOfBand(ticket: Ticket, at: Date = new Date()): void {
+  closeOutOfBand(ticket: Ticket, at: Date = new Date(), reason: "completed" | "not planned" = "completed"): void {
     this.#close(ticket, at);
+    const entry = this.#find(ticket);
+    if (entry !== undefined && reason === "not planned") entry.notPlanned = true;
   }
 
   /**
@@ -580,6 +588,24 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       })
       .sort((a, b) => b.closedAt.getTime() - a.closedAt.getTime());
     return { issues, truncated: this.#truncatedClosed.has(repo) };
+  }
+
+  /**
+   * Every entry in `repo` closed as completed at or after `since` that
+   * carries an announcement comment, newest first; the latest announcement
+   * counts.
+   */
+  async listLandedAnnouncements(repo: RepoSlug, since: Date): Promise<LandedAnnouncements> {
+    const announcements = (this.#issues.get(repo) ?? [])
+      .flatMap((entry) => {
+        const closedAt = entry.closedAt ?? new Date(0);
+        const text = (entry.comments ?? []).map(announcementIn).filter((found) => found !== undefined).at(-1);
+        return entry.closed === true && entry.notPlanned !== true && closedAt >= since && text !== undefined
+          ? [{ ticket: this.#ticketOf(entry), announcement: text, closedAt }]
+          : [];
+      })
+      .sort((a, b) => b.closedAt.getTime() - a.closedAt.getTime());
+    return { announcements, truncated: this.#truncatedClosed.has(repo) };
   }
 
   /**
@@ -891,6 +917,8 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   /** Records the comment. Touches no label, the way the real tracker's plain comment does. */
   async comment(ticket: Ticket, comment: string): Promise<void> {
     this.comments.push({ ticket, comment });
+    const entry = this.#find(ticket);
+    if (entry !== undefined) (entry.comments ??= []).push(comment);
   }
 
   /** Whether a comment this fake was given, or was seeded with, on `ticket` opens with the marker. */

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  announcement,
+  announcementComment,
   backlogIn,
   ENHANCEMENT_LABEL,
   isApplyReviewTicket,
@@ -1241,5 +1243,39 @@ describe("FakeIssueTracker.truncateClosedIssues", () => {
     const since = new Date("2026-12-02T00:00:00Z");
     assert.equal((await tracker.listRecentlyClosedIssues(PILOT, since)).truncated, true);
     assert.equal((await tracker.listRecentlyClosedIssues(repoSlug("a/other"), since)).truncated, false);
+  });
+});
+
+describe("FakeIssueTracker.listLandedAnnouncements", () => {
+  it("lists the announcements on tickets closed as completed since the instant, newest first", async () => {
+    const tracker = new FakeIssueTracker();
+    const since = new Date("2026-12-02T00:00:00Z");
+    const make = (number: number) => tracker.addEligibleTicket(PILOT, { number: issueNumber(number), title: `T${number}` });
+    const old = make(1);
+    const earlier = make(2);
+    const later = make(3);
+    const notPlanned = make(4);
+    const silent = make(5);
+    const open = make(6);
+    for (const ticket of [old, earlier, later, notPlanned, open]) {
+      await tracker.comment(ticket, announcementComment(announcement(`About ${ticket.title}.`)));
+    }
+    await tracker.comment(later, "Merged, thanks.");
+    tracker.closeOutOfBand(old, new Date("2026-11-01T00:00:00Z"));
+    tracker.closeOutOfBand(earlier, new Date("2026-12-05T00:00:00Z"));
+    tracker.closeOutOfBand(later, new Date("2026-12-08T00:00:00Z"));
+    tracker.closeOutOfBand(notPlanned, new Date("2026-12-07T00:00:00Z"), "not planned");
+    tracker.closeOutOfBand(silent, new Date("2026-12-07T00:00:00Z"));
+
+    const { announcements, truncated } = await tracker.listLandedAnnouncements(PILOT, since);
+
+    assert.equal(truncated, false);
+    assert.deepEqual(
+      announcements.map(({ ticket, announcement: text, closedAt }) => [ticket.number, text, closedAt.toISOString()]),
+      [
+        [3, "About T3.", "2026-12-08T00:00:00.000Z"],
+        [2, "About T2.", "2026-12-05T00:00:00.000Z"],
+      ],
+    );
   });
 });
