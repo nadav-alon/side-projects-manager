@@ -11,6 +11,7 @@ import type { InvocationReport } from "./summary.ts";
 import {
   APPLIED_REVIEW_LABEL,
   APPLY_REVIEW_RETRIED,
+  CHECKS_HANDED_BACK,
   APPLY_REVIEW_COMMENT,
   applyReviewTitle,
   checkRunUrl,
@@ -3371,6 +3372,7 @@ describe("morningLoop", () => {
             assert.equal(retry?.parent.number, IMPLEMENTATION);
             assert.equal(retry?.pullRequest, PULL_REQUEST);
             assert.ok(ports.repoHost.labelled.some((entry) => entry.label === APPLY_REVIEW_RETRIED));
+            assert.ok(!ports.repoHost.labelled.some((entry) => entry.label === CHECKS_HANDED_BACK));
             assert.deepEqual(ports.repoHost.readyMarked, []);
             assert.match(
               ports.tracker.summaries[0]?.body ?? "",
@@ -3449,6 +3451,7 @@ describe("morningLoop", () => {
             await morningLoop(ports);
 
             assert.deepEqual(ports.tracker.applyReviewTickets, []);
+            assert.ok(ports.repoHost.labelled.some((entry) => entry.label === CHECKS_HANDED_BACK));
             assert.deepEqual(ports.repoHost.reviewThreads, []);
             assert.deepEqual(ports.repoHost.readyMarked, []);
             assert.match(
@@ -5943,6 +5946,7 @@ describe("morningLoop", () => {
           await morningLoop(ports);
 
           assert.deepEqual(ports.tracker.applyReviewTickets, []);
+          assert.ok(ports.repoHost.labelled.some((entry) => entry.label === CHECKS_HANDED_BACK));
           assert.match(
             ports.tracker.summaries[0]?.body ?? "",
             /left for you: checks still failing after one fix attempt/,

@@ -68,6 +68,7 @@ import {
   APPLIED_REVIEW_LABEL,
   APPLY_REVIEW_COMMENT,
   APPLY_REVIEW_RETRIED,
+  CHECKS_HANDED_BACK,
   applyReviewTitle,
   MergeabilityUnknown,
   READY_FOR_HUMAN_PULL_REQUEST_LABEL,
@@ -2947,7 +2948,11 @@ async function queueChecksRetry(
   implementationOf: () => Promise<Ticket | undefined>,
   current?: IssueNumber,
 ): Promise<ChecksRetry | undefined> {
-  if ((await ports.repoHost.readPullRequestLabels(pullRequest)).includes(APPLY_REVIEW_RETRIED)) {
+  const labels = await ports.repoHost.readPullRequestLabels(pullRequest);
+  if (labels.includes(APPLY_REVIEW_RETRIED)) {
+    if (!labels.includes(CHECKS_HANDED_BACK)) {
+      await ports.repoHost.labelPullRequest(pullRequest, CHECKS_HANDED_BACK);
+    }
     return { kind: "exhausted" };
   }
   const implementation = await implementationOf();
