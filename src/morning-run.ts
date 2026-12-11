@@ -3019,9 +3019,24 @@ async function findOpenTicket(
 }
 
 /**
+ * The checks `read` gives for `pullRequest`, unless the repo host reports it
+ * conflicting: GitHub runs no workflow on a conflicting pull request, so its
+ * checks cannot have run on the code that will merge, and it reads pending
+ * without `read` being called. The one home of that rule at the ready-mark.
+ */
+async function checksUnlessConflicting(
+  ports: MorningLoopPorts,
+  pullRequest: PullRequestUrl,
+  read: () => Promise<ChecksStatus>,
+): Promise<ChecksStatus> {
+  return (await ports.repoHost.readMergeStatus(pullRequest)) === "conflicting" ? "pending" : read();
+}
+
+/**
  * Marks `pullRequest` ready for review only on green checks, read through
  * `settledChecks` — no checks at all reads pending, as the merge gate does
- * (ADR 0016, ADR 0017). Checks still running when the wait ends leave it a
+ * (ADR 0016, ADR 0017). A pull request the repo host reports conflicting
+ * reads pending without its checks being read. Checks still running when the wait ends leave it a
  * draft, recorded in `invocation` for `pendingReadySweep`; failing checks
  * leave it a draft, unmarked. Comes back with why it was held, or undefined once
  * marked. Throws what a check read or the ready-mark throws; a record that
@@ -3034,12 +3049,9 @@ async function readyOnGreen(
   pullRequest: PullRequestUrl,
 ): Promise<ReadyHold | undefined> {
   const head = await ports.repoHost.readPullRequestHead(pullRequest);
-  // GitHub runs no workflow on a conflicting pull request, so its checks
-  // cannot have run on the code that will merge: held as pending, unwaited.
-  const checks: ChecksStatus =
-    (await ports.repoHost.readMergeStatus(pullRequest)) === "conflicting"
-      ? "pending"
-      : await settledChecks(ports.repoHost, ports.clock, pullRequest, head);
+  const checks = await checksUnlessConflicting(ports, pullRequest, () =>
+    settledChecks(ports.repoHost, ports.clock, pullRequest, head),
+  );
   if (checks === "red") {
     return { kind: "checks-failing", head };
   }
@@ -3070,7 +3082,8 @@ function heldChecks(held: ReadyHold | undefined): ChecksReading | undefined {
  * A sweep over the draft pull requests whose ready-mark waited on checks
  * still running (`State.pendingReadies`), built and called as
  * `pendingMergeSweep` is. Each call reads the checks of every one once
- * more, with no wait: green marks it ready for review, still running stays
+ * more, with no wait (a pull request the repo host reports conflicting reads
+ * pending without them being read): green marks it ready for review, still running stays
  * pending until `PENDING_READY_LIMIT` and then is left for the developer, and
  * failing checks leave it a draft, unmarked, with the one automatic retry a
  * red apply-review finish gets (`queueChecksRetry`), under the ticket its
@@ -3100,10 +3113,9 @@ export function pendingReadySweep(
           continue;
         }
         const head = await ports.repoHost.readPullRequestHead(pullRequest);
-        const checks: ChecksStatus =
-          (await ports.repoHost.readMergeStatus(pullRequest)) === "conflicting"
-            ? "pending"
-            : await ports.repoHost.readChecksStatus(pullRequest, head);
+        const checks = await checksUnlessConflicting(ports, pullRequest, () =>
+          ports.repoHost.readChecksStatus(pullRequest, head),
+        );
         let held: string | undefined;
         let noChecksOn: string | undefined;
         let retry: ChecksRetry | undefined;
