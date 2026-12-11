@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, landedTail, columnHeading, queueNotice, projectColour, queueSections, readTime, supertaskProgress, supertasksOf, landedDays } from "./board-view.js";
+import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, landedTail, columnHeading, queueNotice, projectColour, usageMeters, queueSections, readTime, supertaskProgress, supertasksOf, landedDays } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug, type RepoSlug } from "./ports/index.ts";
 
 function issue(overrides: Partial<BoardIssue> = {}): BoardIssue {
@@ -570,5 +570,53 @@ describe("landedDays", () => {
     assert.deepEqual(numbers(new Set([OTHER])), [2]);
     assert.deepEqual(numbers(new Set()), []);
     assert.deepEqual(numbers(), [2, 3, 1]);
+  });
+});
+
+describe("usageMeters", () => {
+  const NOW = Date.parse("2026-12-11T12:00:00Z");
+  const at = (offsetMs: number) => Math.floor((NOW + offsetMs) / 1000);
+  const H = 3_600_000;
+  const M = 60_000;
+
+  it("reads each window's percentage and time to reset", () => {
+    const meters = usageMeters(
+      {
+        fiveHour: { usedPercentage: 42, resetsAt: at(2 * H + 10 * M), observedAt: NOW },
+        weekly: { usedPercentage: 61, resetsAt: at(3 * 24 * H + 4 * H), observedAt: NOW },
+      },
+      NOW,
+    );
+    assert.deepEqual(meters.map((m) => m.text), ["5h 42% · resets 2h10m", "week 61% · resets 3d4h"]);
+    assert.deepEqual(meters.map((m) => m.level), ["ok", "ok"]);
+  });
+
+  it("goes amber from 75% and red from 90%", () => {
+    const level = (usedPercentage: number) =>
+      usageMeters({ fiveHour: { usedPercentage, resetsAt: at(H), observedAt: NOW } }, NOW)[0]?.level;
+    assert.deepEqual([74, 75, 89, 90].map(level), ["ok", "warn", "warn", "critical"]);
+  });
+
+  it("reads a window never observed as a muted dash", () => {
+    const [five, week] = usageMeters({ weekly: { usedPercentage: 10, resetsAt: at(H), observedAt: NOW } }, NOW);
+    assert.equal(five?.text, "5h —");
+    assert.equal(five?.muted, true);
+    assert.equal(week?.muted, false);
+    assert.deepEqual(usageMeters(undefined, NOW).map((m) => m.text), ["5h —", "week —"]);
+  });
+
+  it("dims an observation older than 15 minutes and says its age", () => {
+    const meter = (age: number) =>
+      usageMeters({ fiveHour: { usedPercentage: 5, resetsAt: at(H), observedAt: NOW - age } }, NOW)[0];
+    assert.equal(meter(15 * M)?.dimmed, false);
+    assert.equal(meter(15 * M)?.age, undefined);
+    assert.equal(meter(40 * M)?.dimmed, true);
+    assert.equal(meter(40 * M)?.age, "as of 40m ago");
+  });
+
+  it("reads a window past its reset as 0% · reset, whatever it last showed", () => {
+    const [five] = usageMeters({ fiveHour: { usedPercentage: 95, resetsAt: at(-M), observedAt: NOW } }, NOW);
+    assert.equal(five?.text, "5h 0% · reset");
+    assert.equal(five?.level, "ok");
   });
 });

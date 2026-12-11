@@ -372,3 +372,39 @@ export function landedDays(snapshot, { repos } = {}) {
   }
   return days;
 }
+
+/** How long a usage observation stays fresh; an older one is dimmed with its age. */
+export const USAGE_STALE_MS = 15 * 60 * 1000;
+
+const USAGE_LABELS = [
+  { window: "fiveHour", label: "5h" },
+  { window: "weekly", label: "week" },
+];
+
+/** A span as its two largest units, "3d4h", "2h10m", "40m"; under a minute is "0m". */
+function span(ms) {
+  const minutes = Math.floor(Math.max(0, ms) / 60000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  if (days > 0) return days + "d" + hours + "h";
+  if (hours > 0) return hours + "h" + (minutes % 60) + "m";
+  return minutes + "m";
+}
+
+/**
+ * The header's usage meters for `snapshot` at `nowMs`, the 5-hour window then the weekly one. `level` is
+ * "warn" from 75% used, "critical" from 90%, else "ok"; a window never observed is `muted`, and one observed
+ * more than {@link USAGE_STALE_MS} ago is `dimmed` with `age` saying how long.
+ */
+export function usageMeters(snapshot, nowMs) {
+  return USAGE_LABELS.map(({ window, label }) => {
+    const observation = snapshot?.[window];
+    if (!observation) return { window, text: label + " —", level: "ok", muted: true, dimmed: false };
+    const reset = observation.resetsAt * 1000 - nowMs;
+    const percent = Math.round(observation.usedPercentage);
+    const text = reset <= 0 ? label + " 0% · reset" : label + " " + percent + "% · resets " + span(reset);
+    const level = reset <= 0 ? "ok" : observation.usedPercentage >= 90 ? "critical" : observation.usedPercentage >= 75 ? "warn" : "ok";
+    const stale = nowMs - observation.observedAt > USAGE_STALE_MS;
+    return { window, text, level, muted: false, dimmed: stale, ...(stale ? { age: "as of " + span(nowMs - observation.observedAt) + " ago" } : {}) };
+  });
+}

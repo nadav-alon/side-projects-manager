@@ -1,3 +1,4 @@
+import type { UsageSnapshot } from "./adapters/usage-snapshot.ts";
 import type { IssueNumber } from "./ports/issue-number.ts";
 import type { RepoSlug } from "./ports/repo-slug.ts";
 import type { TicketKind } from "./ports/index.ts";
@@ -115,3 +116,18 @@ export interface LandedDay {
 }
 
 export function landedDays(snapshot: BoardSnapshot, filter?: { repos?: ReadonlySet<RepoSlug> | undefined }): LandedDay[];
+
+export const USAGE_STALE_MS: number;
+
+export interface UsageMeter {
+  window: "fiveHour" | "weekly";
+  /** "5h 42% · resets 2h10m", "week 0% · reset", or "5h —" for a window never observed. */
+  text: string;
+  level: "ok" | "warn" | "critical";
+  muted: boolean;
+  dimmed: boolean;
+  /** "as of 40m ago", present only when the observation is stale. */
+  age?: string;
+}
+
+export function usageMeters(snapshot: UsageSnapshot | undefined, nowMs: number): UsageMeter[];
