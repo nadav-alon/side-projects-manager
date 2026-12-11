@@ -12,15 +12,8 @@ export const COLUMNS = [
 /** The kinds that are cards: a ux, design or spec review serves a project or supertask, no single card. */
 const CARD_KINDS = ["implementation", "ux-review", "design-review", "spec-review"];
 
-const TRIAGE_LABELS = [
-  "needs-triage",
-  "needs-info",
-  "needs-grilling",
-  "ready-for-agent",
-  "ready-for-human",
-  "parked",
-  "wontfix",
-];
+/** The labels that say a ticket is in triage. */
+const TRIAGE_LABELS = ["needs-triage", "needs-info", "needs-grilling"];
 
 const hasLabel = (issue, name) =>
   issue.labels.some((label) => label.toLowerCase() === name);
@@ -41,6 +34,9 @@ export function columnOf(issue) {
   if (issue.pullRequest !== undefined) {
     return "in-pr";
   }
+  if (TRIAGE_LABELS.some((name) => hasLabel(issue, name))) {
+    return "triage";
+  }
   if (hasLabel(issue, "ready-for-agent")) {
     return "ready-agent";
   }
@@ -50,7 +46,7 @@ export function columnOf(issue) {
   if (hasLabel(issue, "parked")) {
     return undefined;
   }
-  // needs-triage, needs-info, needs-grilling, or no triage label at all
+  // no triage label at all
   return "triage";
 }
 
@@ -96,7 +92,7 @@ export function boardCards(snapshot) {
         model: valueOf(issue, "model:"),
         turboable: hasLabel(issue, "turboable"),
         needsGrilling: hasLabel(issue, "needs-grilling"),
-        noTriageLabel: !TRIAGE_LABELS.some((name) => hasLabel(issue, name)),
+        noTriageLabel: column === "triage" && !TRIAGE_LABELS.some((name) => hasLabel(issue, name)),
         blocked: blockers.length > 0,
         blockers,
         ...(issue.pullRequest !== undefined && { pullRequest: issue.pullRequest }),

@@ -46,14 +46,21 @@ describe("columnOf", () => {
           issues: [
             issue({ number: issueNumber(1), labels: ["needs-grilling"] }),
             issue({ number: issueNumber(2), labels: ["needs-triage"] }),
+            issue({ number: issueNumber(3), state: "closed" }),
+            issue({ number: issueNumber(4), pullRequest: PULL_REQUEST }),
           ],
         },
       ],
     } as unknown as BoardSnapshot;
     assert.deepEqual(
       boardCards(snapshot).map((card) => [card.number, card.needsGrilling]),
-      [[1, true], [2, false]],
+      [[1, true], [2, false], [3, false], [4, false]],
     );
+  });
+
+  it("keeps a triage label ahead of a ready label", () => {
+    assert.equal(columnOf(issue({ labels: ["needs-triage", "ready-for-agent"] })), "triage");
+    assert.equal(columnOf(issue({ labels: ["needs-grilling", "ready-for-human"] })), "triage");
   });
 
   it("splits Ready into agent and human", () => {
