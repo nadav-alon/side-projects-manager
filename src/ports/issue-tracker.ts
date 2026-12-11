@@ -772,6 +772,19 @@ export interface ClosedIssue {
 }
 
 /**
+ * One issue closed as completed, as the announcement sweep reads it: the
+ * ticket (carrying `supertask` or `announceable` where it is one), its body,
+ * when it closed, and whether a comment on it already opens with
+ * `ANNOUNCEMENT_MARKER`.
+ */
+export interface AnnouncementCandidate {
+  ticket: Ticket;
+  body: string;
+  closedAt: Date;
+  announced: boolean;
+}
+
+/**
  * Every issue closed within a window, newest first, and whether the read was
  * cut off — more closed in the window than one read keeps, so `issues` holds
  * only the newest of them.
@@ -1136,6 +1149,12 @@ export interface IssueTracker {
    * normal answer.
    */
   listLandedAnnouncements(repo: RepoSlug, since: Date): Promise<LandedAnnouncements>;
+  /**
+   * The issues of `repo` that closed as completed at or after `since`, newest
+   * first, whatever their kind — one closed as not planned is never among
+   * them. What the announcement sweep (`announcement-sweep.ts`) judges from.
+   */
+  listClosedForAnnouncement(repo: RepoSlug, since: Date): Promise<AnnouncementCandidate[]>;
   /**
    * Every sub-issue of `ticket`, open or closed alike — see {@link SubIssue}.
    *

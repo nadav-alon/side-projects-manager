@@ -14,6 +14,7 @@ import type {
   ClosedIssue,
   RecentlyClosedIssues,
   LandedAnnouncements,
+  AnnouncementCandidate,
   OpenIssues,
   PullRequestUrl,
   RebaseTicket,
@@ -41,6 +42,7 @@ import {
   TURBOABLE_LABEL,
   GRANT_LABELS,
   carriesReadyDiscoveryLabel,
+  ANNOUNCEMENT_MARKER,
   isAnnounceable,
   carriesReadyForAgent,
   carriesSpecReviewLabel,
@@ -403,6 +405,15 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     if (entry !== undefined && reason === "not planned") entry.notPlanned = true;
   }
 
+  /** As `closeOutOfBand`, closing `ticket` as not planned rather than completed. */
+  closeOutOfBandAsNotPlanned(ticket: Ticket, at: Date = new Date()): void {
+    this.#close(ticket, at);
+    const entry = this.#find(ticket);
+    if (entry !== undefined) {
+      entry.notPlanned = true;
+    }
+  }
+
   /**
    * Whether `ticket` currently carries `label`, closed or not — the way a
    * label query against the real tracker would find it, even once
@@ -607,6 +618,33 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       })
       .sort((a, b) => b.closedAt.getTime() - a.closedAt.getTime());
     return { announcements, truncated: this.#truncatedLanded.has(repo) };
+  }
+
+  /**
+   * The issues closed as completed since `since`, newest first; announced
+   * where a comment posted on them opens with the marker.
+   */
+  async listClosedForAnnouncement(repo: RepoSlug, since: Date): Promise<AnnouncementCandidate[]> {
+    return (this.#issues.get(repo) ?? [])
+      .flatMap((entry) => {
+        const closedAt = entry.closedAt ?? new Date(0);
+        if (entry.closed !== true || entry.notPlanned === true || closedAt < since) {
+          return [];
+        }
+        const ticket = this.#ticketOf(entry);
+        return [{
+          ticket,
+          body: "",
+          closedAt,
+          announced: this.comments.some(
+            (posted) =>
+              posted.ticket.repo === ticket.repo &&
+              posted.ticket.number === ticket.number &&
+              posted.comment.startsWith(ANNOUNCEMENT_MARKER),
+          ),
+        }];
+      })
+      .sort((a, b) => b.closedAt.getTime() - a.closedAt.getTime());
   }
 
   /**

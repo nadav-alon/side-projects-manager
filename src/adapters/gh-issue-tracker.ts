@@ -6,6 +6,7 @@ import type {
   BumpTicketText,
   RecentlyClosedIssues,
   LandedAnnouncements,
+  AnnouncementCandidate,
   DiscoveredTicketRequest,
   DiscoveredTicketSummary,
   HandBackOutcome,
@@ -46,6 +47,7 @@ import {
   GRANT_LABELS,
   type GrantLabel,
   carriesReadyDiscoveryLabel,
+  ANNOUNCEMENT_MARKER,
   isAnnounceable,
   carriesReadyForAgent,
   carriesSpecReviewLabel,
@@ -210,6 +212,44 @@ export function ghIssueTracker(
           : [];
       });
       return { announcements, truncated };
+    },
+
+    async listClosedForAnnouncement(repo: RepoSlug, since: Date): Promise<AnnouncementCandidate[]> {
+      const { stdout } = await execFileAsync("gh", [
+        "issue",
+        "list",
+        "--repo",
+        repo,
+        "--state",
+        "closed",
+        "--search",
+        `closed:>=${since.toISOString()} sort:closed-desc`,
+        "--limit",
+        String(CLOSED_ISSUE_READ_LIMIT),
+        "--json",
+        "number,title,body,blockedBy,parent,labels,closedAt,stateReason,comments",
+      ]);
+      const where = `gh issue list --repo ${repo}`;
+      const listed = parseIssueList(parseJson(stdout, where), where, (fields, at) => ({
+        closedAt: parseClosedAt(fields["closedAt"], at),
+        completed: fields["stateReason"] === "COMPLETED",
+        announced: parseCommentBodies(fields["comments"], at).some((body) =>
+          body.startsWith(ANNOUNCEMENT_MARKER),
+        ),
+      }));
+      return listed
+        .filter(({ extra }) => extra.completed)
+        .map(({ issue: { body, blockedBy: _blockedBy, parent, labels, ...issue }, extra }) => ({
+          ticket: {
+            repo,
+            ...issue,
+            ...labelDerivedTicketFields(body, labels),
+            ...(isAnnounceable(labels, parent !== null) && { announceable: true as const }),
+          },
+          body,
+          closedAt: extra.closedAt,
+          announced: extra.announced,
+        }));
     },
 
     async closeReviewTicket(

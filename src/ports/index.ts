@@ -133,6 +133,7 @@ export type {
   RecentlyClosedIssues,
   LandedAnnouncement,
   LandedAnnouncements,
+  AnnouncementCandidate,
   PullRequestBinding,
   PullRequestTicket,
   RebaseTicket,
