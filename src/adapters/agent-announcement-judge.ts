@@ -8,14 +8,13 @@ import {
   type AnnouncementSubject,
 } from "../ports/index.ts";
 
+import { AGENT } from "./agent-command.ts";
+
 /** The cheap model the sweep judges with. */
 const JUDGE_MODEL = modelName("haiku");
 
 /** What the judge answers, alone on its reply, when a user would not notice the change. */
 export const NO_ANNOUNCEMENT = "NONE";
-
-/** The agent CLI, overridable for a developer who invokes it differently. */
-const AGENT = process.env["SIDE_PROJECTS_AGENT"] || "claude";
 
 /** The prompt that asks for `subject`'s announcement. */
 export function announcementJudgePrompt(subject: AnnouncementSubject): string {
