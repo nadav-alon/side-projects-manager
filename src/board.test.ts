@@ -6,6 +6,8 @@ import { summaryTitle } from "./summary.ts";
 import {
   NEEDS_REBASE,
   branch,
+  announcement,
+  announcementComment,
   issueNumber,
   localDay,
   priority,
@@ -89,6 +91,35 @@ describe("boardSnapshot", () => {
     assert.equal((await projectOf(ports, whole)).truncated, false);
     assert.equal((await projectOf(ports, openCut)).truncated, true);
     assert.equal((await projectOf(ports, closedCut)).truncated, true);
+  });
+
+  it("lists the announcements on tickets closed as completed in the last 30 days, newest first, supertasks marked", async () => {
+    const { tracker, store, clock, ports } = world();
+    store.register(PILOT);
+    const daysAgo = (days: number) => new Date(clock.now().getTime() - days * 86_400_000);
+    const lone = tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "Lone" });
+    const epic = tracker.addSupertask(PILOT, { number: issueNumber(2), title: "Epic" });
+    const stale = tracker.addEligibleTicket(PILOT, { number: issueNumber(3), title: "Stale" });
+    const dropped = tracker.addEligibleTicket(PILOT, { number: issueNumber(4), title: "Dropped" });
+    const quiet = tracker.addEligibleTicket(PILOT, { number: issueNumber(5), title: "Quiet" });
+    for (const ticket of [lone, epic, stale, dropped]) {
+      await tracker.comment(ticket, announcementComment(announcement(`About ${ticket.title}.`)));
+    }
+    tracker.closeOutOfBand(lone, daysAgo(20));
+    tracker.closeOutOfBand(epic, daysAgo(2));
+    tracker.closeOutOfBand(stale, daysAgo(31));
+    tracker.closeOutOfBand(dropped, daysAgo(1), "not planned");
+    tracker.closeOutOfBand(quiet, daysAgo(1));
+
+    const { landed } = await projectOf(ports, PILOT);
+
+    assert.deepEqual(
+      landed.map(({ number, title, url, supertask, announcement: text, closedAt }) => ({ number, title, url, supertask, text, closedAt })),
+      [
+        { number: 2, title: "Epic", url: "https://github.com/nadav-alon/pilot/issues/2", supertask: true, text: "About Epic.", closedAt: daysAgo(2).toISOString() },
+        { number: 1, title: "Lone", url: "https://github.com/nadav-alon/pilot/issues/1", supertask: false, text: "About Lone.", closedAt: daysAgo(20).toISOString() },
+      ],
+    );
   });
 
   it("shows a paused project's open and recently closed issues, none of them selectable", async () => {

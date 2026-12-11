@@ -142,7 +142,7 @@ function snapshotOf(...issues: BoardIssue[]): BoardSnapshot {
     halted: false,
     resumeCommand: "npm run resume",
     projects: [
-      { repo: PILOT, paused: false, truncated: false, issues },
+      { repo: PILOT, paused: false, truncated: false, issues, landed: [] },
     ],
   };
 }
@@ -290,6 +290,7 @@ describe("filterCards", () => {
         repo: PILOT,
         paused: false,
         truncated: false,
+        landed: [],
         issues: [
           issue({ labels: ["ready-for-agent"], parent: { number: issueNumber(3) } }),
           issue({ number: issueNumber(2), labels: ["ready-for-agent"] }),
@@ -299,6 +300,7 @@ describe("filterCards", () => {
         repo: OTHER,
         paused: false,
         truncated: false,
+        landed: [],
         issues: [issue({ labels: ["ready-for-agent"], parent: { number: issueNumber(3) } })],
       },
     ],
@@ -324,8 +326,8 @@ describe("filterCards", () => {
 
 describe("truncationNotices", () => {
   it("names each project whose read was cut off, and none that was read whole", () => {
-    const whole = { repo: repoSlug("a/whole"), paused: false, truncated: false, issues: [] };
-    const cut = { repo: repoSlug("a/cut"), paused: false, truncated: true, issues: [] };
+    const whole = { repo: repoSlug("a/whole"), paused: false, truncated: false, issues: [], landed: [] };
+    const cut = { repo: repoSlug("a/cut"), paused: false, truncated: true, issues: [], landed: [] };
     const failed = { repo: repoSlug("a/failed"), paused: false, error: "boom" };
 
     const notices = truncationNotices({ ...snapshotOf(), projects: [whole, cut, failed] });
