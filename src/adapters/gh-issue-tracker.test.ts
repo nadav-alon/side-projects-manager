@@ -3688,7 +3688,21 @@ describe("ghIssueTracker.listLandedAnnouncements", () => {
       { ticket: { repo: PILOT, number: 7, title: "T7" }, announcement: "Second.", closedAt: new Date("2026-12-08T10:00:00Z") },
     ]);
     const call = (await gh.calls())[0] ?? [];
-    assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-12-02T00:00:00.000Z reason:completed sort:closed-desc");
+    assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-12-02T00:00:00.000Z reason:completed NOT \"pull request opened for\" in:body sort:closed-desc");
+  });
+
+  it("leaves out a ticket bound to a pull request, which is the manager's own", async (t) => {
+    await recordingGh(
+      t,
+      `printf '%s' '${JSON.stringify([
+        { ...raw(8, "COMPLETED", ["📣 Announcement\nOwn."]), body: "Review https://github.com/a/b/pull/3, the draft pull request opened for #2." },
+        raw(7, "COMPLETED", ["📣 Announcement\nReal."]),
+      ])}'`,
+    );
+
+    const { announcements } = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
+
+    assert.deepEqual(announcements.map((a) => a.ticket.number), [7]);
   });
 
   it("reports truncation when a 201st closed issue comes back", async (t) => {

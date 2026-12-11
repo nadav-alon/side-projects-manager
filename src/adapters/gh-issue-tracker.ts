@@ -192,7 +192,9 @@ export function ghIssueTracker(
     async listLandedAnnouncements(repo: RepoSlug, since: Date): Promise<LandedAnnouncements> {
       const { listed, truncated } = await readClosedIssues(
         repo,
-        `closed:>=${since.toISOString()} reason:completed sort:closed-desc`,
+        // The manager's own tickets (review, apply-review, rebase) never carry an announcement; the
+        // search leaves them out so they do not use up the read.
+        `closed:>=${since.toISOString()} reason:completed NOT "pull request opened for" in:body sort:closed-desc`,
         ",stateReason,comments",
         (fields, at) => ({
           closedAt: parseClosedAt(fields.closedAt, at),
@@ -202,7 +204,7 @@ export function ghIssueTracker(
       );
       const announcements = listed.flatMap(({ issue: { body, blockedBy: _blockedBy, parent: _parent, labels, ...issue }, extra }) => {
         const text = latestAnnouncementIn(extra.comments);
-        return extra.completed && text !== undefined
+        return extra.completed && text !== undefined && pullRequestBoundIn(body) === undefined
           ? [{
               ticket: { repo, ...issue, ...labelDerivedTicketFields(body, labels) },
               announcement: text,
