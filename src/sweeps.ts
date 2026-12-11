@@ -1,6 +1,7 @@
 import { errorMessage } from "./error-message.ts";
 import type { InvocationState } from "./invocation-state.ts";
 import { pendingMergeSweep, pendingReadySweep, type MorningLoopPorts } from "./morning-run.ts";
+import { announcementSweep } from "./announcement-sweep.ts";
 import { grantSweep } from "./grant-sweep.ts";
 import { recordedDiscoverySweep } from "./recorded-discovery-sweep.ts";
 import { packageBumpSweep, type PackageBumpOutcome } from "./package-bump-sweep.ts";
@@ -140,6 +141,16 @@ export const SWEEPS: readonly Sweep[] = [
     },
   },
   {
+    // The same footing: which closed tickets lack an announcement says nothing
+    // about which ticket is selected next.
+    name: "announcement sweep",
+    runs: "once per invocation",
+    run: async ({ ports, state }) => {
+      await announcementSweepAll(ports, state);
+      return {};
+    },
+  },
+  {
     // Ahead of the pending-merge sweep: it settles, into the `settledMerges`
     // array the two share, the pending merges tied to the pull requests it
     // readies, so the merge sweep acts on them already settled.
@@ -268,6 +279,23 @@ async function uxScriptSweepAll(ports: MorningLoopPorts): Promise<void> {
     const { result } = await uxScriptSweep(ports, project.repo);
     if (result.kind === "refused") {
       console.warn(`Could not sweep ${project.repo} for a ux script: ${result.error}`);
+    }
+  }
+}
+
+/**
+ * An announcement sweep of every non-paused registered project, the manager's
+ * own included. A sweep that could not finish is warned about and never stops
+ * the next project's.
+ */
+async function announcementSweepAll(ports: MorningLoopPorts, state: InvocationState): Promise<void> {
+  for (const project of await ports.store.loadRegistry()) {
+    if (project.paused) {
+      continue;
+    }
+    const { error } = await announcementSweep(ports, state, project.repo);
+    if (error !== undefined) {
+      console.warn(`Could not finish the announcement sweep of ${project.repo}: ${error}`);
     }
   }
 }

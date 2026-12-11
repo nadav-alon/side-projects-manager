@@ -148,11 +148,10 @@ export interface InvocationState {
   recordRunCost(repo: RepoSlug, cost: RunCost): void;
 
   /**
-   * Moves `repo`'s announcement watermark to `at` and saves the whole state
-   * document at once, resolving only once that save lands. If the save fails
-   * the watermark is put back before the failure reaches the caller.
+   * Moves `repo`'s announcement watermark to `at`. Kept in memory like a
+   * run's cost, and written with the invocation's next save.
    */
-  recordAnnouncementWatermark(repo: RepoSlug, at: Date): Promise<void>;
+  recordAnnouncementWatermark(repo: RepoSlug, at: Date): void;
 
   /**
    * Adds `run` to this invocation's own record on the journal — CONTEXT.md's
@@ -401,19 +400,8 @@ export function invocationState(
     recordRunCost: (repo, cost) => {
       projects.set(repo, recordRun(projects.get(repo), cost));
     },
-    recordAnnouncementWatermark: async (repo, at) => {
-      const previous = projects.get(repo);
-      projects.set(repo, withAnnouncementWatermark(previous, at));
-      try {
-        await doSave(buildState());
-      } catch (error: unknown) {
-        if (previous === undefined) {
-          projects.delete(repo);
-        } else {
-          projects.set(repo, previous);
-        }
-        throw error;
-      }
+    recordAnnouncementWatermark: (repo, at) => {
+      projects.set(repo, withAnnouncementWatermark(projects.get(repo), at));
     },
     recordRunStarted: (run) => {
       if (current === undefined) {

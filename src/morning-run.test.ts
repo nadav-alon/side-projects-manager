@@ -557,6 +557,28 @@ describe("morningLoop", () => {
     });
   });
 
+  describe("the announcement sweep", () => {
+    it("announces a closed enhancement ticket of a registered project, and not of a paused one", async () => {
+      const ports = fakePorts();
+      ports.store.register(PILOT);
+      const paused = repoSlug("nadav-alon/paused");
+      ports.store.register(paused, { paused: true });
+      for (const repo of [PILOT, paused]) {
+        const ticket = ports.tracker.addIneligibleTicket(repo, { number: issueNumber(7), title: "Faster search" });
+        ports.tracker.addLabel(ticket, "enhancement");
+        ports.tracker.closeOutOfBand(ticket, new Date(ports.clock.now().getTime() - 86_400_000));
+      }
+      ports.judge.writes(7, announcement("Search is faster."));
+
+      await morningLoop(ports);
+
+      assert.deepEqual(
+        ports.tracker.comments.map(({ ticket }) => ticket.repo),
+        [PILOT],
+      );
+    });
+  });
+
   describe("a failed self-update pull", () => {
     const REASON = "error: Your local changes to registry.json would be overwritten by merge.";
 
@@ -1530,7 +1552,7 @@ describe("morningLoop", () => {
       await morningLoop(ports);
 
       const state = await ports.store.loadState();
-      assert.equal(state.projects.get(PILOT), undefined);
+      assert.deepEqual(state.projects.get(PILOT)?.runs ?? [], []);
     });
   });
 
@@ -2145,6 +2167,7 @@ describe("morningLoop", () => {
       // this same invocation went straight on to work, at its own cost.
       const state = await ports.store.loadState();
       assert.deepEqual(state.projects.get(PILOT), {
+        announcementWatermark: FROZEN_NOW,
         lastWorkedAt: FROZEN_NOW,
         runs: [
           { at: FROZEN_NOW, tokensUsed: tokenCount(42_000), kind: "implementation", repo: PILOT, number: issueNumber(7) },
@@ -5565,7 +5588,7 @@ describe("morningLoop", () => {
       // One: the uniform sync sweep's own, since nothing here runs a ticket.
       assert.equal(ports.repoHost.clones.length, 1);
       const state = await ports.store.loadState();
-      assert.equal(state.projects.get(PILOT), undefined);
+      assert.deepEqual(state.projects.get(PILOT)?.runs ?? [], []);
       assert.match(report.message, /nothing left to apply/i);
     });
 
@@ -7429,7 +7452,7 @@ describe("morningLoop", () => {
       assert.equal(ports.repoHost.hasNeedsRebaseLabel(PULL_REQUEST), false);
       assert.deepEqual(ports.repoHost.readyMarked, []);
       const state = await ports.store.loadState();
-      assert.equal(state.projects.get(PILOT), undefined);
+      assert.deepEqual(state.projects.get(PILOT)?.runs ?? [], []);
       assert.match(report.message, /already sits on its base/);
       assert.match(attempts(ports), /nothing run/);
     });
@@ -8016,7 +8039,7 @@ describe("morningLoop", () => {
       await morningLoop(ports);
 
       const state = await ports.store.loadState();
-      assert.equal(state.projects.get(PILOT)?.runs, undefined);
+      assert.deepEqual(state.projects.get(PILOT)?.runs ?? [], []);
     });
 
     it("records what the agent spent, and leaves the ticket eligible rather than handing it back, when the sandbox fails after the agent ran", async () => {
@@ -8556,7 +8579,7 @@ describe("morningLoop", () => {
       assert.deepEqual(ports.repoHost.pullRequests, []);
       assert.deepEqual(report.iterations, []);
       const state = await ports.store.loadState();
-      assert.equal(state.projects.get(PILOT), undefined);
+      assert.deepEqual(state.projects.get(PILOT)?.runs ?? [], []);
     });
 
     it("still writes state back on a morning it stood down", async (t) => {

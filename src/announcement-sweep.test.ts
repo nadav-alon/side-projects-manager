@@ -145,10 +145,7 @@ describe("announcementSweep", () => {
     await w.sweep();
 
     assert.equal(w.judge.judged.length, 1);
-    assert.deepEqual(
-      (await w.store.loadState()).projects.get(PILOT)?.announcementWatermark,
-      w.clock.now(),
-    );
+    assert.deepEqual(w.state.projectStates().get(PILOT)?.announcementWatermark, w.clock.now());
   });
 
   it("holds the watermark at a ticket the judge failed on, so the next sweep tries it again", async () => {

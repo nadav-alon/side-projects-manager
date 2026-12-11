@@ -88,7 +88,7 @@ export async function announcementSweep(
         }
       }
     }
-    await state.recordAnnouncementWatermark(repo, reachedTo);
+    state.recordAnnouncementWatermark(repo, reachedTo);
   } catch (error: unknown) {
     outcome.error = errorMessage(error);
   }

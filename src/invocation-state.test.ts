@@ -152,14 +152,15 @@ describe("invocationState", () => {
   });
 
   describe("recordAnnouncementWatermark", () => {
-    it("saves the watermark and keeps it through a later run's cost", async () => {
+    it("keeps the watermark through a later run's cost, and writes it with the next save", async () => {
       const store = new FakeStore();
       const invocation = invocationState({ store }, EMPTY_STATE, TODAY, noForeignFields);
       const watermark = new Date("2026-01-01T08:00:00.000Z");
       const at = new Date("2026-01-01T09:00:00.000Z");
 
-      await invocation.recordAnnouncementWatermark(PILOT, watermark);
+      invocation.recordAnnouncementWatermark(PILOT, watermark);
       invocation.recordRunCost(PILOT, { at, tokensUsed: tokenCount(1_000) });
+      await invocation.ticketSelected(TICKET_7, TODAY);
 
       assert.deepEqual((await store.loadState()).projects.get(PILOT)?.announcementWatermark, watermark);
       assert.deepEqual(invocation.projectStates().get(PILOT)?.announcementWatermark, watermark);
