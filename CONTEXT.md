@@ -1005,9 +1005,9 @@ _Avoid_: budget file, limits, quota config
 
 **Allowance**:
 The weighted tokens a window is declared to hold. Self-declared: what the provider does report of a
-window's own usage — the status line's `used_percentage`, `rate_limit_event`'s utilization — reaches
-neither a headless run nor the gate before it needs an answer, so there is nothing to read a true
-figure from.
+window's own usage. **Provider usage**, which the status line and a **Run**'s stream both report,
+reaches a headless Run through the **Usage snapshot**, but the gate does not read it, so the
+declaration is what the gate weighs against.
 _Avoid_: quota, limit, capacity
 
 **Usage ledger**:

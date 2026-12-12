@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -19,7 +20,10 @@ import { promisify } from "node:util";
 
 import { routeRunDiscoveries } from "../discovery-routing.ts";
 import { REASON_QUOTED } from "../hand-back.ts";
+import { epochMilliseconds } from "../ports/epoch-milliseconds.ts";
+import { epochSeconds } from "../ports/epoch-seconds.ts";
 import { imageTag, type ImageTag } from "../ports/image-tag.ts";
+import { usedPercentage } from "../ports/used-percentage.ts";
 import { withCheckoutLock } from "./checkout-lock.ts";
 import { MANAGER_HOME } from "./manager-home.ts";
 import {
@@ -43,6 +47,7 @@ import {
   type Mount,
   type PullRequestHead,
 } from "./container-sandbox.ts";
+import { readUsageSnapshot, recordUsage, type UsageObservation } from "./usage-snapshot.ts";
 import {
   branch,
   checkout,
@@ -1427,7 +1432,7 @@ describe("containerSandbox", () => {
    * API response stalls mid-run: nothing bounds `docker run` on its own, so
    * this is what kills it once its transcript goes quiet for `STALL_TIMEOUT`.
    * Exercised entirely through a fake `Container` that honours `options.signal`
-   * the way the real `dockerContainer` does — by rejecting once it fires —
+   * the way the real `dockerContainerIn` does — by rejecting once it fires —
    * so none of this needs docker: see `STALL_TIMEOUT`'s own doc comment for
    * why twenty minutes.
    */
@@ -1569,7 +1574,7 @@ describe("containerSandbox", () => {
     });
 
     /**
-     * `dockerContainer`'s own half of the backstop kills the container and
+     * `dockerContainerIn`'s own half of the backstop kills the container and
      * only then lets its promise settle — see its own doc comment — so
      * `withThrowawayClone`'s `rm` (awaited after `attempt` returns) can never
      * run while the container is still bind-mounting the clone. A fake
@@ -5243,7 +5248,7 @@ describe("containerSandbox.rebase", () => {
 });
 
 /**
- * `containerSandbox()`'s own default: `dockerContainer`, plus the four
+ * `containerSandbox()`'s own default: `dockerContainerIn`, plus the four
  * functions behind it — the command builder, the two readers of what came
  * back, and the check for whether docker ran at all. None of the four is
  * exported, since nothing outside this module calls them by name; these
@@ -5253,7 +5258,7 @@ describe("containerSandbox.rebase", () => {
  */
 describe("containerSandbox with the real docker container", () => {
   /**
-   * Sets the credentials `dockerContainer` checks before it will run docker
+   * Sets the credentials `dockerContainerIn` checks before it will run docker
    * at all, restored once the test ends. A review also needs
    * `GH_REVIEW_TOKEN` — see `Mount` in container-sandbox.ts.
    */
@@ -5330,6 +5335,104 @@ describe("containerSandbox with the real docker container", () => {
     return { result, directory, docker };
   }
 
+
+
+  describe("provider usage in the stream", () => {
+    const EVENT = readFileSync(new URL("./fixtures/rate-limit-event.jsonl", import.meta.url), "utf8").trim();
+    const RESULT = JSON.stringify({ type: "result", subtype: "success", result: "" });
+
+    const EVENT_AT = Date.parse("2026-12-12T13:58:03.520Z");
+    const stored = (observedAt: number, percentage: number): UsageObservation => ({
+      usedPercentage: usedPercentage(percentage),
+      resetsAt: epochSeconds(1_800_000_000),
+      observedAt: epochMilliseconds(observedAt),
+    });
+
+    /** The captured event with its weekly window removed, so it reports only five_hour. */
+    function fiveHourOnly(): string {
+      const event = JSON.parse(EVENT) as { rate_limit_info: { unifiedWindows: Record<string, unknown> } };
+      delete event.rate_limit_info.unifiedWindows["seven_day"];
+      return JSON.stringify(event);
+    }
+
+    async function runIn(
+      t: TestContext,
+      stream: string,
+      seed?: Parameters<typeof recordUsage>[1],
+      script: string = dockerAnswering(stream),
+    ): Promise<{ home: string; outcome: RunOutcome }> {
+      withCredential(t);
+      const directory = await project();
+      await recordingDocker(t, script);
+      const home = await tempHome("usage-run");
+      if (seed !== undefined) recordUsage(home, seed);
+      const outcome = await containerSandbox(undefined, undefined, home).run({
+        image: TEST_IMAGE,
+        ticket: TICKET,
+        checkout: directory,
+        spendCeiling: CEILING,
+      });
+      return { home, outcome };
+    }
+
+    it("leaves each reported window in usage.json", async (t) => {
+      const { home } = await runIn(t, `${EVENT}\n${RESULT}\n`);
+      const snapshot = readUsageSnapshot(home);
+      assert.equal(snapshot.fiveHour?.usedPercentage, 37);
+      assert.equal(snapshot.weekly?.resetsAt, 1797120000);
+      assert.equal(snapshot.weekly?.observedAt, Date.parse("2026-12-12T13:58:03.520Z"));
+    });
+
+    it("replaces an older stored window with the stream's newer one", async (t) => {
+      const { home } = await runIn(t, `${EVENT}\n${RESULT}\n`, { fiveHour: stored(1_000, 90) });
+      assert.equal(readUsageSnapshot(home).fiveHour?.usedPercentage, 37);
+      assert.equal(readUsageSnapshot(home).fiveHour?.observedAt, EVENT_AT);
+    });
+
+    it("keeps a newer stored window over an older event", async (t) => {
+      const newer = stored(EVENT_AT + 1_000_000, 90);
+      const { home } = await runIn(t, `${EVENT}\n${RESULT}\n`, { fiveHour: newer });
+      assert.deepEqual(readUsageSnapshot(home).fiveHour, newer);
+      assert.equal(readUsageSnapshot(home).weekly?.usedPercentage, 37);
+    });
+
+    it("keeps a stored weekly window when the event reports only five_hour", async (t) => {
+      const weekly = stored(1_000, 55);
+      const { home } = await runIn(t, `${fiveHourOnly()}\n${RESULT}\n`, { weekly });
+      assert.deepEqual(readUsageSnapshot(home).weekly, weekly);
+      assert.equal(readUsageSnapshot(home).fiveHour?.usedPercentage, 37);
+    });
+
+    it("leaves a seeded usage.json as it was when the stream has no rate_limit_event", async (t) => {
+      const seed = { fiveHour: stored(1_000, 90), weekly: stored(1_000, 55) };
+      const { home } = await runIn(t, `${RESULT}\n`, seed);
+      assert.deepEqual(readUsageSnapshot(home), seed);
+    });
+
+    it("reads an event with no trailing newline", async (t) => {
+      const { home } = await runIn(t, EVENT);
+      assert.equal(readUsageSnapshot(home).fiveHour?.usedPercentage, 37);
+    });
+
+    it("reads an event split mid-line across chunks", async (t) => {
+      const cut = Math.floor(EVENT.length / 2);
+      const script = [
+        `printf '%s' ${shQuote(EVENT.slice(0, cut))}`,
+        "sleep 0.3",
+        `printf '%s\\n%s\\n' ${shQuote(EVENT.slice(cut))} ${shQuote(RESULT)}`,
+        "exit 0",
+      ].join("\n");
+      const { home } = await runIn(t, "", undefined, script);
+      assert.equal(readUsageSnapshot(home).fiveHour?.usedPercentage, 37);
+    });
+
+    it("leaves usage.json alone when the stream has no rate_limit_event, and the outcome the same", async (t) => {
+      const withEvent = await runIn(t, `${EVENT}\n${RESULT}\n`);
+      const without = await runIn(t, `${RESULT}\n`);
+      assert.deepEqual(readUsageSnapshot(without.home), {});
+      assert.equal(without.outcome.kind, withEvent.outcome.kind);
+    });
+  });
   it("mounts the clone read-write, asks for print mode and JSON output, and hands over the spend ceiling", async (t) => {
     const { directory, docker } = await runWithDocker(
       t,
@@ -5364,7 +5467,7 @@ describe("containerSandbox with the real docker container", () => {
   });
 
   /**
-   * `--rm` with no name leaves nothing for `dockerContainer` to `docker kill`
+   * `--rm` with no name leaves nothing for `dockerContainerIn` to `docker kill`
    * once `attempt`'s idle watchdog aborts — this is the other half of that
    * backstop, and it fails as quietly as the three flags this test's sibling
    * already checks: a `--cidfile` that stopped being passed would leave a
@@ -5391,7 +5494,7 @@ describe("containerSandbox with the real docker container", () => {
    * stand-in for an API response that stalls. Its `kill` looks the id back up
    * and sends the real container process a real `SIGKILL`, the same way a
    * real `docker kill` would actually stop the real container: this is what
-   * lets a test drive `dockerContainer`'s own kill through to a process that
+   * lets a test drive `dockerContainerIn`'s own kill through to a process that
    * is actually gone, rather than merely asserting the argument list.
    *
    * `exec sleep 600` rather than a backgrounded one: replacing the shell
