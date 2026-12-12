@@ -23,6 +23,14 @@ const UI_EXTENSIONS = [".tsx", ".css", ".html"] as const;
 /** The manifest whose diff or text carries the household-ui pin. */
 const MANIFEST = "package.json";
 
+/** The folder of a monorepo's shared UI kit, whose files count toward every app. */
+const KIT_FOLDER = "ui/";
+
+/** The folder an app lives in, under a monorepo's `apps/`. */
+function appFolder(app: string): string {
+  return `apps/${app}/`;
+}
+
 /** The household-ui kit's repo name, the `<package>` of its pin, and its owner. */
 const KIT = "household-ui";
 const KIT_OWNER = repoOwner(repoSlug("nadav-alon/household-ui"));
@@ -98,6 +106,10 @@ const REVIEW_INTERVAL_MS = milliseconds(7 * 24 * 60 * 60 * 1000);
  * {@link REVIEW_INTERVAL_MS} before `now`, open or closed, comes back as `recent-review` with no compare
  * made.
  *
+ * Given an `app`, the series is that app's alone: only reviews whose `App:`
+ * line names it count, and only the UI files under its folder (`apps/<app>/`)
+ * or the kit's (`ui/`) are listed. Without one, the repo is one series.
+ *
  * The caller supplies a project that declares `ui: true`; this reads no
  * registry.
  */
@@ -106,8 +118,11 @@ export async function gatherUiChanges(
   repo: RepoSlug,
   kind: UiReviewKind,
   now: Date,
+  app?: string,
 ): Promise<UiChanges | OpenReview | RecentReview> {
-  const reviews = await ports.tracker.listUiReviewTickets(repo, kind);
+  const reviews = (await ports.tracker.listUiReviewTickets(repo, kind)).filter(
+    (review) => app === undefined || review.app === app,
+  );
   const open = reviews.find(({ closedAt }) => closedAt === undefined);
   if (open !== undefined) {
     return { outcome: "open-review", review: open.ticket };
@@ -126,7 +141,9 @@ export async function gatherUiChanges(
     (lastClosedAt && (await ports.repoHost.readDefaultBranchCommitAt(repo, lastClosedAt))) ??
     (await ports.repoHost.readFirstCommit(repo));
   const { files, cutOff } = await ports.repoHost.compareFilesSince(repo, base);
-  const isUi = (path: string): boolean => UI_EXTENSIONS.some((extension) => path.endsWith(extension));
+  const isUi = (path: string): boolean =>
+    UI_EXTENSIONS.some((extension) => path.endsWith(extension)) &&
+    (app === undefined || path.startsWith(appFolder(app)) || path.startsWith(KIT_FOLDER));
   // A file renamed out of a UI name counts too: the UI lost a file.
   const listed: UiFile[] = [];
   let tooBig = cutOff;

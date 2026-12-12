@@ -324,3 +324,64 @@ describe("gatherUiChanges", () => {
     assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW)).outcome, "changes");
   });
 });
+
+describe("gatherUiChanges per app", () => {
+  const SECOND = commitSha("2222222222222222222222222222222222222222");
+  const ui = (path: string) => ({ path, patch: "x" });
+
+  it("still offers recipes while a catalogue review is open", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const open = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Catalogue" });
+    tracker.forAppOutOfBand(open, "catalogue");
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [ui("apps/catalogue/a.tsx"), ui("apps/recipes/b.tsx"), ui("ui/kit.css"), ui("apps/nutrition/c.tsx")],
+      cutOff: false,
+    });
+    const ports = { tracker, repoHost };
+
+    assert.equal((await gatherUiChanges(ports, PILOT, "ux-review", NOW, "catalogue")).outcome, "open-review");
+    const recipes = await gatherUiChanges(ports, PILOT, "ux-review", NOW, "recipes");
+    assert.equal(recipes.outcome, "changes");
+    assert.deepEqual(recipes.outcome === "changes" && recipes.files.map(({ path }) => path), [
+      "apps/recipes/b.tsx",
+      "ui/kit.css",
+    ]);
+  });
+
+  it("leaves another app's base where it was when a review closes", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const closed = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Catalogue" });
+    tracker.forAppOutOfBand(closed, "catalogue");
+    tracker.createdOutOfBand(closed, new Date("2026-09-01T00:00:00Z"));
+    tracker.closeOutOfBand(closed, new Date("2026-10-01T00:00:00Z"));
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.addDefaultBranchCommit(PILOT, new Date("2026-10-01T00:00:00Z"), SECOND);
+    repoHost.setComparison(PILOT, FIRST, { files: [ui("apps/recipes/b.tsx")], cutOff: false });
+    repoHost.setComparison(PILOT, SECOND, { files: [], cutOff: false });
+    const ports = { tracker, repoHost };
+
+    const recipes = await gatherUiChanges(ports, PILOT, "ux-review", NOW, "recipes");
+    const catalogue = await gatherUiChanges(ports, PILOT, "ux-review", NOW, "catalogue");
+
+    assert.equal(recipes.outcome === "changes" && recipes.base, FIRST);
+    assert.equal(catalogue.outcome === "changes" && catalogue.base, SECOND);
+  });
+
+  it("keeps the 7-day gap per app", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const recent = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Catalogue" });
+    tracker.forAppOutOfBand(recent, "catalogue");
+    tracker.createdOutOfBand(recent, new Date(NOW.getTime() - DAY));
+    tracker.closeOutOfBand(recent, new Date(NOW.getTime() - DAY));
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [], cutOff: false });
+    const ports = { tracker, repoHost };
+
+    assert.equal((await gatherUiChanges(ports, PILOT, "ux-review", NOW, "catalogue")).outcome, "recent-review");
+    assert.equal((await gatherUiChanges(ports, PILOT, "ux-review", NOW, "recipes")).outcome, "changes");
+  });
+});
