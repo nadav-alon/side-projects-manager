@@ -3679,20 +3679,31 @@ describe("ghIssueTracker.listLandedAnnouncements", () => {
     body: "",
     blockedBy: { nodes: [] },
     parent: null,
-    labels: [],
+    labels: [] as { name: string }[],
     closedAt: "2026-12-08T10:00:00Z",
     stateReason,
     comments: comments.map((body) => ({ body })),
   });
+  /** A gh stub: `issue list` replies without comments, `issue view N` with N's comments. */
+  const ghWith = (tickets: ReturnType<typeof raw>[]) => {
+    const slim = JSON.stringify(tickets.map(({ comments: _comments, ...rest }) => rest));
+    const views = tickets.map(({ number, comments }) => `"${number}") printf '%s' '${JSON.stringify({ comments })}' ;;`).join("\n");
+    return `case "$1 $2" in
+"issue list") printf '%s' '${slim}' ;;
+"issue view") case "$3" in
+${views}
+esac ;;
+esac`;
+  };
 
   it("lists the announcement of each issue closed as completed, the latest where there are several", async (t) => {
     const gh = await recordingGh(
       t,
-      `printf '%s' '${JSON.stringify([
+      ghWith([
         raw(7, "COMPLETED", ["📣 Announcement\nFirst.", "Thanks.", "📣 Announcement\nSecond."]),
         raw(6, "COMPLETED", ["No announcement here."]),
         raw(5, "NOT_PLANNED", ["📣 Announcement\nNever built."]),
-      ])}'`,
+      ]),
     );
 
     const { announcements, truncated } = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
@@ -3708,11 +3719,11 @@ describe("ghIssueTracker.listLandedAnnouncements", () => {
   it("leaves out a pull request ticket and a spec review ticket", async (t) => {
     await recordingGh(
       t,
-      `printf '%s' '${JSON.stringify([
+      ghWith([
         { ...raw(8, "COMPLETED", ["📣 Announcement\nOwn."]), body: reviewBody(TICKET, pullRequestUrl("https://github.com/a/b/pull/3")) },
         { ...raw(9, "COMPLETED", ["📣 Announcement\nSpec."]), labels: [{ name: "spec-review" }] },
         raw(7, "COMPLETED", ["📣 Announcement\nReal."]),
-      ])}'`,
+      ]),
     );
 
     const { announcements } = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
@@ -3726,7 +3737,7 @@ describe("ghIssueTracker.listLandedAnnouncements", () => {
       ...Array.from({ length: 250 }, (_, i) => own(i + 1)),
       ...Array.from({ length: 150 }, (_, i) => raw(i + 1001, "COMPLETED", ["📣 Announcement\nReal."])),
     ];
-    const gh = await recordingGh(t, `printf '%s' '${JSON.stringify(tickets)}'`);
+    const gh = await recordingGh(t, ghWith(tickets));
 
     const { announcements, truncated } = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
 
@@ -3737,16 +3748,55 @@ describe("ghIssueTracker.listLandedAnnouncements", () => {
   });
 
   it("reports truncation when more than 200 tickets that are not pull request tickets come back", async (t) => {
-    await recordingGh(t, `printf '%s' '${JSON.stringify(Array.from({ length: 201 }, (_, i) => raw(i + 1, "COMPLETED", [])))}'`);
+    await recordingGh(t, ghWith(Array.from({ length: 201 }, (_, i) => raw(i + 1, "COMPLETED", []))));
 
     assert.equal((await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE)).truncated, true);
   });
 
   it("reports truncation when a 201st closed issue comes back", async (t) => {
-    await recordingGh(t, `printf '%s' '${JSON.stringify(Array.from({ length: 201 }, (_, i) => raw(i + 1, "COMPLETED", [])))}'`);
+    await recordingGh(t, ghWith(Array.from({ length: 201 }, (_, i) => raw(i + 1, "COMPLETED", []))));
 
     const cut = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
 
     assert.equal(cut.truncated, true);
+  });
+});
+
+describe("ghIssueTracker.listLandedAnnouncements on a big repo", () => {
+  const BIG = repoSlug("nadav-alon/big");
+  const SINCE = new Date("2026-12-02T00:00:00.000Z");
+
+  it("finishes where the closed list with comments would pass 1 MiB, reading comments only for kept tickets", async (t) => {
+    const tickets = Array.from({ length: 300 }, (_, i) => ({
+      number: i + 1,
+      title: `T${i + 1}`,
+      body: "x".repeat(4000),
+      blockedBy: { nodes: [] },
+      parent: null,
+      labels: [],
+      closedAt: "2026-12-08T10:00:00Z",
+      stateReason: "COMPLETED",
+    }));
+    const reply = JSON.stringify(tickets);
+    assert.ok(reply.length > 1024 * 1024);
+    const home = await tempHome("landed-big");
+    const file = path.join(home, "reply.json");
+    await writeFile(file, reply);
+    const gh = await recordingGh(
+      t,
+      `case "$1 $2" in
+"issue list") cat ${file} ;;
+"issue view") printf '%s' '{"comments":[{"body":"📣 Announcement\\nDone."}]}' ;;
+esac`,
+    );
+
+    const { announcements, truncated } = await ghIssueTracker().listLandedAnnouncements(BIG, SINCE);
+
+    assert.equal(announcements.length, 200);
+    assert.equal(truncated, true);
+    const calls = await gh.calls();
+    const list = calls.find((c) => c[1] === "list") ?? [];
+    assert.ok(!(list[list.indexOf("--json") + 1] ?? "").includes("comments"));
+    assert.equal(calls.filter((c) => c[1] === "view").length, 200);
   });
 });
