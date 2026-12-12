@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import path from "node:path";
 
+import { documentStore } from "./adapters/document-store.ts";
 import { appName, commitSha, issueNumber, repoSlug, type RegisteredProject } from "./ports/index.ts";
 import { gatherStandup, renderStandup } from "./standup.ts";
 import { FakeIssueTracker } from "./testing/fake-issue-tracker.ts";
@@ -216,5 +218,22 @@ describe("gatherStandup for a monorepo", () => {
       tooBig: false,
     });
     assert.deepEqual(pilot.uiChangesByApp?.["recipes"]?.["design-review"], { outcome: "same-as", kind: "ux-review" });
+  });
+});
+
+describe("the registered household", () => {
+  it("is a UI project, so standup gathers its UI changes", async () => {
+    const projects = await documentStore(path.join(import.meta.dirname, "..")).loadRegistry();
+    const household = projects.find((p) => p.repo === "nadav-alon/household");
+    assert.ok(household !== undefined);
+    assert.equal(household.ui, true);
+
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(household.repo, FIRST);
+    repoHost.setComparison(household.repo, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
+    const [entry] = await gatherStandup({ tracker: new FakeIssueTracker(), repoHost }, [household], NOW);
+
+    assert.ok(entry !== undefined && "waiting" in entry);
+    assert.ok(entry.uiChanges !== undefined);
   });
 });

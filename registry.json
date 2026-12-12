@@ -7,7 +7,8 @@
     },
     {
       "repo": "nadav-alon/household",
-      "turbo": true
+      "turbo": true,
+      "ui": true
     },
     {
       "repo": "nadav-alon/ltlf-external-knowledge",
