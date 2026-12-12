@@ -22,12 +22,14 @@ export function announcementJudgePrompt(subject: AnnouncementSubject): string {
   return [
     "Write the announcement for a change that has landed in a project: one or two lines saying what changed for the project's user and why it matters, in their terms, with no ticket narration.",
     supertask
-      ? "This ticket is a supertask, which always gets an announcement: describe what its sub-issues delivered together."
+      ? "This ticket is a supertask, which always gets an announcement: describe the change from the supertask's own title and body below."
       : `Reply with the single word ${NO_ANNOUNCEMENT} instead when a user of the project would not notice the change (refactors, harness work, tests).`,
     "Reply with the announcement text alone, no preamble, no commentary and no markup, in at most two lines.",
     "You have no tools and no access to the repository, its issues or its releases: write from the text below alone, and never ask for access, approval or more information.",
     ...(supertask
-      ? ["If the sub-issues are not listed below, describe the change from the supertask's own title and body."]
+      ? [
+          "If the sub-issues are not listed below, describe the change from the supertask's own title and body.",
+        ]
       : []),
     "",
     `Ticket: ${subject.ticket.title}`,
@@ -49,7 +51,9 @@ export function announcementFromReply(reply: string): Announcement | undefined {
     return undefined;
   }
   if (!isAnnouncement(text)) {
-    throw new Error(`The judge's reply is not one or two lines: ${JSON.stringify(text)}`);
+    throw new Error(
+      `The judge's reply is not one or two lines: ${JSON.stringify(text)}`,
+    );
   }
   return text;
 }
@@ -68,31 +72,38 @@ const runAgent: JudgeRun = (prompt) =>
     child.stdin?.end(prompt);
   });
 
-/** The judge over `run`: a reply that is neither an announcement nor NONE is asked for once more, with the rule restated, before it fails. */
+/** The judge over `run`: a reply that is neither an announcement nor NONE, or is NONE for a supertask, is asked for once more with the rule restated before it fails. A failure of `run` itself is not retried. */
 export function announcementJudgeOver(run: JudgeRun): AnnouncementJudge {
   return {
-    async judge(subject: AnnouncementSubject): Promise<Announcement | undefined> {
+    async judge(
+      subject: AnnouncementSubject,
+    ): Promise<Announcement | undefined> {
+      const supertask = subject.ticket.supertask === true;
+      const read = (reply: string): Announcement | undefined => {
+        const announcement = announcementFromReply(reply);
+        if (announcement === undefined && supertask) {
+          throw new Error("The judge wrote no announcement for a supertask.");
+        }
+        return announcement;
+      };
       const prompt = announcementJudgePrompt(subject);
-      let announcement: Announcement | undefined;
+      const reply = await run(prompt);
       try {
-        announcement = announcementFromReply(await run(prompt));
+        return read(reply);
       } catch {
         const retry = [
           prompt,
           "",
           `Your previous reply was not usable. Answer now with one or two lines of announcement${
-            subject.ticket.supertask === true ? "" : ` or the single word ${NO_ANNOUNCEMENT}`
+            supertask ? "" : ` or the single word ${NO_ANNOUNCEMENT}`
           }, nothing else.`,
         ].join("\n");
-        announcement = announcementFromReply(await run(retry));
+        return read(await run(retry));
       }
-      if (announcement === undefined && subject.ticket.supertask === true) {
-        throw new Error("The judge wrote no announcement for a supertask.");
-      }
-      return announcement;
     },
   };
 }
 
 /** The judge as one non-interactive agent call on the cheap model. */
-export const agentAnnouncementJudge: AnnouncementJudge = announcementJudgeOver(runAgent);
+export const agentAnnouncementJudge: AnnouncementJudge =
+  announcementJudgeOver(runAgent);
