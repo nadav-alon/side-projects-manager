@@ -7,6 +7,8 @@ import type {
   RecentlyClosedIssues,
   LandedAnnouncements,
   ClosedForAnnouncement,
+  TriageCandidate,
+  TriageDestination,
   DiscoveredTicketRequest,
   FindingTicketRequest,
   DiscoveredTicketSummary,
@@ -38,6 +40,7 @@ import {
   BUMP_TICKET_LABELS,
   isDiscoveredWhileWorking,
   READY_FOR_AGENT_LABEL,
+  NEEDS_TRIAGE_LABEL,
   READY_FOR_HUMAN_LABEL,
   SPEC_REVIEW_LABEL,
   SPEC_REVIEW_SIZE_LABEL,
@@ -285,6 +288,58 @@ export function ghIssueTracker(
           announced: extra.announced,
         }));
       return { candidates, truncated: listed.length > CLOSED_ISSUE_READ_LIMIT };
+    },
+
+    async listNeedsTriage(repo: RepoSlug): Promise<TriageCandidate[]> {
+      const { stdout } = await execFileAsync("gh", [
+        "issue",
+        "list",
+        "--repo",
+        repo,
+        "--state",
+        "open",
+        "--label",
+        NEEDS_TRIAGE_LABEL,
+        "--limit",
+        String(OPEN_ISSUE_READ_LIMIT),
+        "--json",
+        "number,title,body,blockedBy,parent,labels,comments,updatedAt",
+      ], { maxBuffer: CLOSED_ISSUE_READ_MAX_BUFFER });
+      const where = `gh issue list --repo ${repo}`;
+      return parseIssueList(parseJson(stdout, where), where, (fields, at) => ({
+        comments: parseCommentBodies(fields["comments"], at),
+        updatedAt: parseInstantField(fields["updatedAt"], "updatedAt", at),
+      })).map(({ issue: { body, blockedBy, parent, labels, ...issue }, extra }) => {
+        const openBlockers = blockedBy
+          .filter((blocker) => blocker.state === "OPEN")
+          .map((blocker) => ({ repo: repoOfUrl(blocker.url), number: blocker.number }));
+        return {
+          ticket: {
+            repo,
+            ...issue,
+            ...labelDerivedTicketFields(body, labels),
+            ...(isAnnounceable(labels, parent !== null) && { announceable: true as const }),
+            ...(openBlockers.length > 0 && { openBlockers: openBlockers.length }),
+          },
+          body,
+          comments: extra.comments,
+          openBlockers,
+          updatedAt: extra.updatedAt,
+        };
+      });
+    },
+
+    async moveOutOfTriage(ticket: IssueReference, destination: TriageDestination): Promise<void> {
+      await ensureLabel(ticket.repo, destination);
+      await execFileAsync("gh", [
+        "issue",
+        "edit",
+        ...issueArgs(ticket),
+        "--remove-label",
+        NEEDS_TRIAGE_LABEL,
+        "--add-label",
+        destination,
+      ]);
     },
 
     async closeReviewTicket(
@@ -1879,10 +1934,15 @@ async function commentsOfEach(repo: RepoSlug, numbers: number[]): Promise<Map<nu
 }
 
 function parseClosedAt(value: unknown, at: string): Date {
-  const text = expectField(value, "string", "closedAt", at);
+  return parseInstantField(value, "closedAt", at);
+}
+
+/** The instant the string field `name` holds, as `gh` reports it. */
+function parseInstantField(value: unknown, name: string, at: string): Date {
+  const text = expectField(value, "string", name, at);
   const instant = new Date(text);
   if (Number.isNaN(instant.getTime())) {
-    throw new Error(`${at}: "closedAt" is not a date: ${JSON.stringify(text)}`);
+    throw new Error(`${at}: "${name}" is not a date: ${JSON.stringify(text)}`);
   }
   return instant;
 }

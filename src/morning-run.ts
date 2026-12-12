@@ -61,6 +61,7 @@ import { fileReviewFindings } from "./review-filing.ts";
 import {
   announcementComment,
   type AnnouncementJudge,
+  type TriageJudge,
   LIVE_WRITE_LABEL,
   PENDING_MERGE_LIMIT,
   PENDING_READY_LIMIT,
@@ -216,6 +217,7 @@ export interface MorningLoopPorts {
   store: Store;
   harness: Harness;
   judge: AnnouncementJudge;
+  triageJudge: TriageJudge;
   progress: Progress;
 }
 

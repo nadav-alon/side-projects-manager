@@ -17,6 +17,8 @@ import type {
   RecentlyClosedIssues,
   LandedAnnouncements,
   ClosedForAnnouncement,
+  TriageCandidate,
+  TriageDestination,
   OpenIssues,
   PullRequestUrl,
   RebaseTicket,
@@ -37,6 +39,7 @@ import {
   latestAnnouncementIn,
   READY_FOR_AGENT_LABEL,
   READY_FOR_HUMAN_LABEL,
+  NEEDS_TRIAGE_LABEL,
   SPEC_REVIEW_LABEL,
   UX_REVIEW_LABEL,
   SPEC_REVIEW_SIZE_LABEL,
@@ -193,6 +196,10 @@ interface Stored {
   createdAt: Date;
   /** The app a review's `App:` line names, where a test said so. */
   app?: AppName;
+  /** The body a test gave the issue; empty otherwise. */
+  body?: string;
+  /** When the issue last changed, where a test said so; the epoch otherwise. */
+  updatedAt?: Date;
 }
 
 /**
@@ -996,6 +1003,62 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       entry?.labels.delete(grant);
     }
     return "handed-back";
+  }
+
+  /**
+   * Puts a ticket carrying `NEEDS_TRIAGE_LABEL` in `repo`'s backlog and
+   * returns it, with the body, comments and last-changed instant a test gives.
+   */
+  addNeedsTriageTicket(
+    repo: RepoSlug,
+    ticket: TicketInput,
+    { body = "", comments = [], updatedAt = new Date(0) }: { body?: string; comments?: string[]; updatedAt?: Date } = {},
+  ): Ticket {
+    const added = this.#add(repo, ticket, NEEDS_TRIAGE_LABEL);
+    const entry = this.#find(added);
+    if (entry !== undefined) {
+      entry.body = body;
+      entry.updatedAt = updatedAt;
+      entry.comments = [...comments];
+    }
+    return added;
+  }
+
+  /** Sets when `ticket` last changed, the way an edit on the tracker moves it. */
+  touch(ticket: IssueReference, at: Date): void {
+    const entry = this.#find(ticket);
+    if (entry !== undefined) entry.updatedAt = at;
+  }
+
+  /** The labels `ticket` carries now, sorted; none for a ticket this fake never held. */
+  labelsOf(ticket: IssueReference): string[] {
+    return [...(this.#find(ticket)?.labels ?? [])].sort();
+  }
+
+  /** Every open issue carrying `needs-triage`, with what the real listing reads of it. */
+  async listNeedsTriage(repo: RepoSlug): Promise<TriageCandidate[]> {
+    const open = await this.listOpenIssues(repo);
+    return open.issues.flatMap((issue) => {
+      const entry = this.#find(issue.ticket);
+      if (entry === undefined || !entry.labels.has(NEEDS_TRIAGE_LABEL)) {
+        return [];
+      }
+      return [
+        {
+          ticket: issue.ticket,
+          body: entry.body ?? "",
+          comments: [...(entry.comments ?? [])],
+          openBlockers: issue.openBlockers,
+          updatedAt: entry.updatedAt ?? new Date(0),
+        },
+      ];
+    });
+  }
+
+  /** Swaps `needs-triage` for `destination`, as the real tracker does. */
+  async moveOutOfTriage(ticket: IssueReference, destination: TriageDestination): Promise<void> {
+    this.removeLabel(ticket, NEEDS_TRIAGE_LABEL);
+    this.addLabel(ticket, destination);
   }
 
   /** Records the comment. Touches no label, the way the real tracker's plain comment does. */

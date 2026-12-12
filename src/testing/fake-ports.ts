@@ -1,6 +1,7 @@
 import { noOpProgress } from "../adapters/no-op-progress.ts";
 import type { MorningLoopPorts } from "../morning-run.ts";
 import { FakeAnnouncementJudge } from "./fake-announcement-judge.ts";
+import { FakeTriageJudge } from "./fake-triage-judge.ts";
 import { FakeClock } from "./fake-clock.ts";
 import { FakeHarness } from "./fake-harness.ts";
 import { FakeIssueTracker } from "./fake-issue-tracker.ts";
@@ -19,6 +20,7 @@ export interface FakePorts extends MorningLoopPorts {
   store: FakeStore;
   harness: FakeHarness;
   judge: FakeAnnouncementJudge;
+  triageJudge: FakeTriageJudge;
 }
 
 /**
@@ -43,6 +45,7 @@ export function fakePorts(): FakePorts {
     store: new FakeStore(),
     harness: new FakeHarness(),
     judge: new FakeAnnouncementJudge(),
+    triageJudge: new FakeTriageJudge(),
     progress: noOpProgress,
   };
 }
