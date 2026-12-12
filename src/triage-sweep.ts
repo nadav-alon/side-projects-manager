@@ -77,7 +77,9 @@ export async function triageSweep(
         outcome.error = errorMessage(error);
       }
     }
-    state.recordTriageJudged(repo, forks);
+    if (forks.size > 0 || judged.size > 0) {
+      state.recordTriageJudged(repo, forks);
+    }
   } catch (error: unknown) {
     outcome.error = errorMessage(error);
   }

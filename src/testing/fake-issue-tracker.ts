@@ -1037,18 +1037,19 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
 
   /** Every open issue carrying `needs-triage`, with what the real listing reads of it. */
   async listNeedsTriage(repo: RepoSlug): Promise<TriageCandidate[]> {
-    const open = await this.listOpenIssues(repo);
-    return open.issues.flatMap((issue) => {
-      const entry = this.#find(issue.ticket);
-      if (entry === undefined || !entry.labels.has(NEEDS_TRIAGE_LABEL)) {
+    return (this.#issues.get(repo) ?? []).flatMap((entry) => {
+      if (entry.closed === true || !entry.labels.has(NEEDS_TRIAGE_LABEL)) {
         return [];
       }
+      const ticket = this.#ticketOf(entry);
+      const sameRepo = (entry.issue.openBlockerNumbers ?? []).map((number) => ({ repo, number }));
+      const named = this.#namedPrerequisites.get(ticketReference(ticket)) ?? [];
       return [
         {
-          ticket: issue.ticket,
+          ticket,
           body: entry.body ?? "",
           comments: [...(entry.comments ?? [])],
-          openBlockers: issue.openBlockers,
+          openBlockers: [...sameRepo, ...named].filter((blocker) => this.#stillOpen(blocker)),
           updatedAt: entry.updatedAt ?? new Date(0),
         },
       ];

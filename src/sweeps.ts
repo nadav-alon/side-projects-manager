@@ -2,6 +2,7 @@ import { errorMessage } from "./error-message.ts";
 import type { InvocationState } from "./invocation-state.ts";
 import { pendingMergeSweep, pendingReadySweep, type MorningLoopPorts } from "./morning-run.ts";
 import { announcementSweep } from "./announcement-sweep.ts";
+import { triageSweep, type TriageSweepOutcome } from "./triage-sweep.ts";
 import { grantSweep } from "./grant-sweep.ts";
 import { recordedDiscoverySweep } from "./recorded-discovery-sweep.ts";
 import { packageBumpSweep, type PackageBumpOutcome } from "./package-bump-sweep.ts";
@@ -18,6 +19,7 @@ import {
   settledMergesReport,
   settledReadiesReport,
   specReviewSweepReport,
+  triageSweepReport,
   uniformSyncSweepReport,
   type ProjectFailingWorkflow,
   type SweepReport,
@@ -170,6 +172,13 @@ export const SWEEPS: readonly Sweep[] = [
       await announcementSweepAll(ports, state);
       return {};
     },
+  },
+  {
+    // The same footing: whether a ticket's triage is forced says nothing about
+    // which ticket is selected next, and what it readies is for a later invocation.
+    name: "triage sweep",
+    runs: "once per invocation",
+    run: async ({ ports, state }) => triageSweepReport(await triageSweepAll(ports, state)),
   },
   {
     // Ahead of the pending-merge sweep: it settles, into the hand-off's
@@ -341,6 +350,26 @@ async function announcementSweepAll(ports: MorningLoopPorts, state: InvocationSt
       console.warn(`Could not finish the announcement sweep of ${project.repo}: ${error}`);
     }
   }
+}
+
+/**
+ * A triage sweep of every non-paused registered project, the manager's own
+ * included: paused means never considered. A sweep that could not finish is
+ * warned about and never stops the next project's.
+ */
+async function triageSweepAll(ports: MorningLoopPorts, state: InvocationState): Promise<TriageSweepOutcome[]> {
+  const outcomes: TriageSweepOutcome[] = [];
+  for (const project of await ports.store.loadRegistry()) {
+    if (project.paused) {
+      continue;
+    }
+    const outcome = await triageSweep(ports, state, project.repo);
+    if (outcome.error !== undefined) {
+      console.warn(`Could not finish the triage sweep of ${project.repo}: ${outcome.error}`);
+    }
+    outcomes.push(outcome);
+  }
+  return outcomes;
 }
 
 /**

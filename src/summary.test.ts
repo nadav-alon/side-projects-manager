@@ -49,6 +49,7 @@ import {
   conflictSweepReport,
   failingWorkflowsReport,
   packageBumpSweepReport,
+  triageSweepReport,
   specReviewSweepReport,
   summaryBody,
   summaryLine,
@@ -3690,5 +3691,34 @@ describe("the package bump sweep in the summary", () => {
 
   it("has no section when the sweep did nothing", () => {
     assert.doesNotMatch(summaryBody(facts([]), "line"), /Package bumps/);
+  });
+});
+
+describe("triageSweepReport", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+
+  it("lists what the sweep applied under Applied without asking, one line each", () => {
+    const report = triageSweepReport([
+      {
+        repo: PILOT,
+        applied: [
+          { ticket: { repo: PILOT, number: issueNumber(7), title: "T" }, action: "ready-for-agent", fact: "it names one seam" },
+          { ticket: { repo: PILOT, number: issueNumber(9), title: "T" }, action: "blocked by nadav-alon/pilot#3", fact: "its body waits on #3" },
+        ],
+      },
+    ]);
+
+    assert.equal(
+      report.section,
+      [
+        "## Applied without asking",
+        "- nadav-alon/pilot#7 → ready-for-agent, because it names one seam",
+        "- nadav-alon/pilot#9 → blocked by nadav-alon/pilot#3, because its body waits on #3",
+      ].join("\n"),
+    );
+  });
+
+  it("reports nothing when nothing was applied", () => {
+    assert.deepEqual(triageSweepReport([{ repo: PILOT, applied: [] }]), {});
   });
 });
