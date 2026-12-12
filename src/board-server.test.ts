@@ -7,6 +7,9 @@ import { loadShowParked, projectColour, supertasksOf } from "./board-view.js";
 import { boardServer, BOARD_PAGE, pageVersion, type BoardServerPorts } from "./board-server.ts";
 import type { BoardSnapshot } from "./board.ts";
 import { issueNumber, repoSlug } from "./ports/index.ts";
+import { epochMilliseconds } from "./ports/epoch-milliseconds.ts";
+import { epochSeconds } from "./ports/epoch-seconds.ts";
+import { usedPercentage } from "./ports/used-percentage.ts";
 import { FakeClock, FakeIssueTracker, FakeRepoHost, FakeStore } from "./testing/index.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
@@ -173,7 +176,7 @@ describe("boardServer", () => {
   });
 
   it("answers the usage snapshot from /api/usage, empty when none is recorded, and never caches it", async (t) => {
-    const observation = { usedPercentage: 42, resetsAt: 1_800_000_000, observedAt: 1_799_990_000_000 };
+    const observation = { usedPercentage: usedPercentage(42), resetsAt: epochSeconds(1_800_000_000), observedAt: epochMilliseconds(1_799_990_000_000) };
     const { base } = await serving(t, { usage: () => ({ fiveHour: observation }) });
     const response = await fetch(`${base}/api/usage`);
     assert.equal(response.headers.get("cache-control"), "no-store");
