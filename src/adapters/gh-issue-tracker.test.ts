@@ -3669,6 +3669,19 @@ describe("ghIssueTracker.hasAnnouncementComment", () => {
   });
 });
 
+/**
+ * The shell line a gh stub answers `gh api graphql` with: for each issue the query names as
+ * `i<number>: issue(number: <number>)`, its comments from `comments`, none for one not there.
+ */
+function commentsGraphqlStub(comments: Record<number, string[]>): string {
+  const script = `const m = ${JSON.stringify(comments)};
+const q = process.argv.find((a) => a.startsWith("query=")) ?? "";
+const r = {};
+for (const [, n] of q.matchAll(/i(\\d+): issue\\(number: \\d+\\)/g)) r["i" + n] = { comments: { nodes: (m[n] ?? []).map((body) => ({ body })) } };
+process.stdout.write(JSON.stringify({ data: { repository: r } }));`;
+  return `node -e '${script}' -- "$@"`;
+}
+
 describe("ghIssueTracker.listLandedAnnouncements", () => {
   const PILOT = repoSlug("nadav-alon/pilot");
   const TICKET: Ticket = { repo: PILOT, number: issueNumber(2), title: "Parent" };
@@ -3684,15 +3697,13 @@ describe("ghIssueTracker.listLandedAnnouncements", () => {
     stateReason,
     comments: comments.map((body) => ({ body })),
   });
-  /** A gh stub: `issue list` replies without comments, `issue view N` with N's comments. */
+  /** A gh stub: `issue list` replies without comments, `api graphql` with the comments of each issue its query names. */
   const ghWith = (tickets: ReturnType<typeof raw>[]) => {
     const slim = JSON.stringify(tickets.map(({ comments: _comments, ...rest }) => rest));
-    const views = tickets.map(({ number, comments }) => `"${number}") printf '%s' '${JSON.stringify({ comments })}' ;;`).join("\n");
+    const comments = Object.fromEntries(tickets.map(({ number, comments }) => [number, comments.map(({ body }) => body)]));
     return `case "$1 $2" in
 "issue list") printf '%s' '${slim}' ;;
-"issue view") case "$3" in
-${views}
-esac ;;
+"api graphql") ${commentsGraphqlStub(comments)} ;;
 esac`;
   };
 
@@ -3714,6 +3725,21 @@ esac`;
     ]);
     const call = (await gh.calls())[0] ?? [];
     assert.equal(call[call.indexOf("--search") + 1], "closed:>=2026-12-02T00:00:00.000Z reason:completed sort:closed-desc");
+  });
+
+  it("reads the comments of many tickets in a few batched queries, not one call per ticket", async (t) => {
+    const tickets = Array.from({ length: 150 }, (_, i) => raw(i + 1, "COMPLETED", [`📣 Announcement\nT${i + 1}.`]));
+    const gh = await recordingGh(t, ghWith(tickets));
+
+    const { announcements } = await ghIssueTracker().listLandedAnnouncements(PILOT, SINCE);
+
+    assert.equal(announcements.length, 150);
+    assert.equal(announcements.find((a) => a.ticket.number === 150)?.announcement, "T150.");
+    const calls = await gh.calls();
+    assert.equal(calls.filter((c) => c[0] === "issue" && c[1] === "view").length, 0);
+    const queries = calls.filter((c) => c[0] === "api" && c[1] === "graphql");
+    assert.ok(queries.length > 0 && queries.length <= 3, `${queries.length} queries`);
+    assert.ok(queries.every((c) => c.includes("owner=nadav-alon") && c.includes("name=pilot")));
   });
 
   it("leaves out a pull request ticket and a spec review ticket", async (t) => {
@@ -3786,7 +3812,7 @@ describe("ghIssueTracker.listLandedAnnouncements on a big repo", () => {
       t,
       `case "$1 $2" in
 "issue list") cat ${file} ;;
-"issue view") printf '%s' '{"comments":[{"body":"📣 Announcement\\nDone."}]}' ;;
+"api graphql") ${commentsGraphqlStub(Object.fromEntries(tickets.map(({ number }) => [number, ["📣 Announcement\nDone."]])))} ;;
 esac`,
     );
 
@@ -3797,6 +3823,9 @@ esac`,
     const calls = await gh.calls();
     const list = calls.find((c) => c[1] === "list") ?? [];
     assert.ok(!(list[list.indexOf("--json") + 1] ?? "").includes("comments"));
-    assert.equal(calls.filter((c) => c[1] === "view").length, 200);
+    const named = calls
+      .filter((c) => c[1] === "graphql")
+      .flatMap((c) => [...(c.find((a) => a.startsWith("query=")) ?? "").matchAll(/i(\d+): issue/g)].map(([, n]) => Number(n)));
+    assert.equal(named.length, 200);
   });
 });

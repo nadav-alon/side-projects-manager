@@ -89,6 +89,8 @@ export function truncationNotices(snapshot: BoardSnapshot): string[];
 
 export function landedTail(snapshot: BoardSnapshot, repos?: ReadonlySet<RepoSlug>): string | undefined;
 
+export function landedFailures(snapshot: BoardSnapshot, repos?: ReadonlySet<RepoSlug>): string[];
+
 export function columnHeading(
   column: { id: ColumnId; title: string },
   count: number,

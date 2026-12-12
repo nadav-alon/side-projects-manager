@@ -107,6 +107,36 @@ describe("boardSnapshot", () => {
     assert.equal((await projectOf(ports, landedCut)).truncated, false);
   });
 
+  it("still shows a project whose landed read failed, its issues read and the failure named in place of its announcements", async () => {
+    const { tracker, store, ports } = world();
+    store.register(PILOT);
+    tracker.addEligibleTicket(PILOT, { number: issueNumber(1), title: "Open" });
+    const failing: BoardPorts = {
+      ...ports,
+      tracker: {
+        listOpenIssues: (repo) => tracker.listOpenIssues(repo),
+        listRecentlyClosedIssues: (repo, since) => tracker.listRecentlyClosedIssues(repo, since),
+        listSubIssues: (ticket) => tracker.listSubIssues(ticket),
+        listLandedAnnouncements: async () => {
+          throw new Error("network is unreachable");
+        },
+      },
+    };
+
+    const project = await projectOf(failing, PILOT);
+
+    assert.deepEqual(project.issues.map(({ number }) => number), [1]);
+    assert.deepEqual(project.landed, []);
+    assert.equal(project.landedError, "network is unreachable");
+  });
+
+  it("names no landed error for a project whose landed read succeeded", async () => {
+    const { store, ports } = world();
+    store.register(PILOT);
+
+    assert.equal((await projectOf(ports, PILOT)).landedError, undefined);
+  });
+
   it("lists the announcements on tickets closed as completed in the last 30 days, newest first, supertasks marked", async () => {
     const { tracker, store, clock, ports } = world();
     store.register(PILOT);

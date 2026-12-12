@@ -147,6 +147,11 @@ export interface BoardProject {
   doneTruncated: boolean;
   /** More tickets closed as completed in the window than one read keeps: the Landed tab's list for this project was cut off. */
   landedTruncated: boolean;
+  /**
+   * Why this project's announcements could not be read, when they could not: the rest of the
+   * project is still shown, and only its Landed list is missing.
+   */
+  landedError?: string;
   issues: BoardIssue[];
   /** The announcements on tickets closed as completed in the last {@link LANDED_WINDOW_DAYS} days, newest first. */
   landed: BoardLanded[];
@@ -185,6 +190,8 @@ interface ProjectRead {
   open: OpenIssues;
   closed: RecentlyClosedIssues;
   landed: LandedAnnouncements;
+  /** Why `landed` is empty because its read failed, when it did. */
+  landedError?: string;
   pullRequests: Map<IssueNumber, BoardPullRequest>;
   supertaskCounts: Map<IssueNumber, SubIssueCounts>;
 }
@@ -259,6 +266,7 @@ export async function boardSnapshot(ports: BoardPorts): Promise<BoardSnapshot> {
         truncated: read.open.truncated,
         doneTruncated: read.closed.truncated,
         landedTruncated: read.landed.truncated,
+        ...(read.landedError !== undefined && { landedError: read.landedError }),
         issues: issuesOf(read, eligible),
         landed: read.landed.announcements
           .filter(({ ticket }) => !isSummary(ticket))
@@ -285,7 +293,12 @@ async function readProject(
   const [open, closed, landed, closing] = await Promise.all([
     ports.tracker.listOpenIssues(project.repo),
     ports.tracker.listRecentlyClosedIssues(project.repo, since),
-    ports.tracker.listLandedAnnouncements(project.repo, landedSince),
+    // A failed landed read costs only the Landed list: it reads more than the rest together, so it
+    // is the read a dropped connection most often lands on.
+    ports.tracker.listLandedAnnouncements(project.repo, landedSince).then(
+      (read) => ({ read }),
+      (error: unknown) => ({ read: { announcements: [], truncated: false }, error: errorMessage(error) }),
+    ),
     ports.repoHost.listPullRequestsClosingIssues(project.repo),
   ]);
 
@@ -326,7 +339,8 @@ async function readProject(
     project,
     open,
     closed,
-    landed,
+    landed: landed.read,
+    ...("error" in landed && { landedError: landed.error }),
     pullRequests,
     supertaskCounts,
   };

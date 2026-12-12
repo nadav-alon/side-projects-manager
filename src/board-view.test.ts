@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardIssue, BoardPullRequest, BoardSnapshot } from "./board.ts";
-import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, landedTail, columnHeading, queueNotice, projectColour, usageMeters, queueSections, readTime, supertaskProgress, supertasksOf, landedDays } from "./board-view.js";
+import { loadShowParked, saveShowParked, boardCards, columnOf, visibleColumns, parkedToggleLabel, filterCards, truncationNotices, landedTail, landedFailures, columnHeading, queueNotice, projectColour, usageMeters, queueSections, readTime, supertaskProgress, supertasksOf, landedDays } from "./board-view.js";
 import { issueNumber, pullRequestUrl, repoSlug, type RepoSlug } from "./ports/index.ts";
 import { epochMilliseconds } from "./ports/epoch-milliseconds.ts";
 import { epochSeconds } from "./ports/epoch-seconds.ts";
@@ -348,6 +348,21 @@ describe("landedTail", () => {
     const snapshot = { ...snapshotOf(), projects: [whole, cut] };
     assert.equal(landedTail(snapshot, new Set([whole.repo])), undefined);
     assert.match(landedTail(snapshot, new Set([cut.repo])) ?? "", /^Older announcements/);
+  });
+});
+
+describe("landedFailures", () => {
+  const whole = { repo: repoSlug("a/whole"), paused: false, truncated: false, doneTruncated: false, landedTruncated: false, issues: [], landed: [] };
+  const failing = { ...whole, repo: repoSlug("a/failing"), landedError: "network is unreachable" };
+
+  it("names each project whose announcements could not be read, with why", () => {
+    const lines = landedFailures({ ...snapshotOf(), projects: [whole, failing] });
+    assert.equal(lines.length, 1);
+    assert.match(lines[0] ?? "", /^a\/failing: .*network is unreachable/);
+  });
+
+  it("says nothing of a failing project the filter hides", () => {
+    assert.deepEqual(landedFailures({ ...snapshotOf(), projects: [whole, failing] }, new Set([whole.repo])), []);
   });
 });
 

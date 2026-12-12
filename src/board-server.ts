@@ -126,7 +126,7 @@ export const BOARD_PAGE = `<!doctype html>
   <main id="columns" hidden></main>
 </div>
 <script type="module">
-import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, landedTail, columnHeading, queueNotice, projectColour, usageMeters, queueSections, landedDays, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
+import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, landedTail, landedFailures, columnHeading, queueNotice, projectColour, usageMeters, queueSections, landedDays, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -301,6 +301,7 @@ function renderLanded() {
       }),
     ]),
     ...[landedTail(snapshot, enabled)].flatMap((text) => (text === undefined ? [] : [element("p", text, "ref")])),
+    ...landedFailures(snapshot, enabled).map((text) => element("p", text, "error")),
   );
 }
 
