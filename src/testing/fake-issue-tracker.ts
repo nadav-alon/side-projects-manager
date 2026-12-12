@@ -2,6 +2,7 @@ import type {
   ApplyReviewTicket,
   BumpTicketText,
   DiscoveredTicketRequest,
+  FindingTicketRequest,
   DiscoveredTicketSummary,
   HandBackOutcome,
   IssueNumber,
@@ -50,6 +51,7 @@ import {
   DESIGN_REVIEW_LABEL,
   carriesSupertaskLabel,
   findingBody,
+  findingTicketLabels,
   discoveredBody,
   discoveredTicketLabels,
   issueNumber,
@@ -1011,16 +1013,16 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     this.addLabel(ticket, label);
   }
 
-  /** Opens a finding ticket in `repo` carrying `discoveredTicketLabels(false)`, keeping what it was told. */
+  /** Opens a finding ticket in `repo` carrying `findingTicketLabels(finding)`, keeping what it was told. */
   async createFindingTicket(
     repo: RepoSlug,
     review: Ticket,
-    finding: { title: string; body: string },
+    finding: FindingTicketRequest,
   ): Promise<Ticket> {
     if (this.findingTicketFailure !== undefined) {
       throw new Error(this.findingTicketFailure);
     }
-    const [firstLabel, ...restLabels] = discoveredTicketLabels(false);
+    const [firstLabel, ...restLabels] = findingTicketLabels(finding);
     const opened = this.#add(
       repo,
       { number: this.#nextNumber(repo, review.repo === repo ? review : undefined), title: finding.title },

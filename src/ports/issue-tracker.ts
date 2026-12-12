@@ -1412,16 +1412,18 @@ export interface IssueTracker {
 
   /**
    * Opens one finding of the UX or design review `review` as a ticket of its
-   * own in `repo` — the review's own repo, or `household-ui`'s for a finding
-   * the report tagged for the kit — and answers with it. Born carrying
-   * `discoveredTicketLabels(false)`, needs-triage and enhancement: the
-   * developer triages it like any other report. Its body is `finding.body`
-   * followed by a line naming `review`, per `findingBody`.
+   * own in `repo` — the review's own repo, `household-ui`'s for a finding the
+   * report tagged for the kit, or `household` itself for such a finding of a
+   * `household` review — and answers with it. Born carrying
+   * `findingTicketLabels(finding)`: needs-triage and enhancement, plus
+   * `finding.label` when set. The developer triages it like any other report.
+   * Its body is `finding.body` followed by a line naming `review`, per
+   * `findingBody`.
    */
   createFindingTicket(
     repo: RepoSlug,
     review: Ticket,
-    finding: { title: string; body: string },
+    finding: FindingTicketRequest,
   ): Promise<Ticket>;
 
   /**
@@ -1569,6 +1571,25 @@ export function discoveredTicketLabels(
   return ready
     ? [READY_FOR_AGENT_LABEL, SIZE_S_LABEL, ENHANCEMENT_LABEL, READY_DISCOVERY_LABEL]
     : [NEEDS_TRIAGE_LABEL, ENHANCEMENT_LABEL];
+}
+
+/** One finding of a review, as it is opened: its title and body, and the label it carries beyond the usual ones. */
+export interface FindingTicketRequest {
+  title: string;
+  body: string;
+  label?: string;
+}
+
+/**
+ * The labels a finding's ticket is born carrying: `discoveredTicketLabels(false)`,
+ * then the finding's own label when it has one. Beside the port so the real
+ * tracker and the fake open it with the very same set.
+ */
+export function findingTicketLabels(
+  finding: FindingTicketRequest,
+): readonly [string, string, ...string[]] {
+  const [first, second, ...rest] = discoveredTicketLabels(false);
+  return [first, second, ...rest, ...(finding.label === undefined ? [] : [finding.label])];
 }
 
 /**

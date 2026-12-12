@@ -98,7 +98,8 @@ Stop the app. Output the findings, each under its own heading
 - Material 3: the rule or value it breaks, or "judgement call: M3 does not settle this";
 - Suggested fix: the change;
 - Repo: the repo the fix belongs in: this project, or `household-ui` for a shared theme token or
-  component. Write `household-ui` exactly for the latter.
+  component, including one in `household`'s `ui/`. Write `household-ui` exactly for the latter, whichever
+  repo holds the kit; the loop files one in `household` itself, labelled `pkg:ui`.
 
 The loop reads each heading as one finding and files it as its own `needs-triage` ticket, then
 closes this ticket with a comment linking them: so a finding is complete on its own, and a report

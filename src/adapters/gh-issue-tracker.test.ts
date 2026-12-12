@@ -3628,6 +3628,22 @@ describe("ghIssueTracker.createFindingTicket and closeFiledReviewTicket", () => 
     assert.equal(opened.number, issueNumber(5));
   });
 
+  it("creates a finding's own label and opens it carrying that label beside the usual ones", async (t) => {
+    const gh = await recordingGh(t, `case "$1 $2" in "issue create") echo https://github.com/nadav-alon/pilot/issues/5 ;; esac`);
+
+    await ghIssueTracker().createFindingTicket(PILOT, REVIEW, { title: "Token off", body: "- Screen: /", label: "pkg:ui" });
+
+    const calls = await gh.calls();
+    const labelCreate = calls.find((call) => call[0] === "label" && call[1] === "create" && call[2] === "pkg:ui");
+    assert.ok(labelCreate);
+    assert.equal(valueOf(labelCreate, "--repo"), PILOT);
+    assert.equal(valueOf(labelCreate, "--description"), "Concerns the ui package of the repo");
+    const create = callWith(calls, "issue", "create");
+    assert.ok(create);
+    const labels = create.flatMap((arg, i) => (create[i - 1] === "--label" ? [arg] : []));
+    assert.deepEqual(labels, [NEEDS_TRIAGE_LABEL, ENHANCEMENT_LABEL, "pkg:ui"]);
+  });
+
   it("closes the review as completed with the comment and takes ready-for-agent off it", async (t) => {
     const gh = await recordingGh(t, ": ");
 
