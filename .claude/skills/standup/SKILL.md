@@ -42,7 +42,16 @@ Three buckets, each item a link-worthy `repo#n` with the one fact that makes it 
 
 ## 3. Rapid fire
 
-Rounds of `AskUserQuestion`, up to four questions each, ordered by how much each answer unblocks. Every option is a concrete action with the recommended one first, marked `(Rec)`. Covers `needs-triage`, `ready-for-human` that an agent could take, discovery questions, duplicates, and housekeeping (closing read summaries). `needs-grilling` issues get offered to the `grilling` skill instead: they are trees, not one question.
+First apply every **forced** item without asking: one whose facts on the tracker leave a single action, so the question would only ever get its `(Rec)` ticked. The forced items are exactly these:
+
+- A `needs-triage` ticket that is one seam (`docs/agents/ticket-scope.md`), has its acceptance criteria written and leaves no question open in its body or comments → `ready-for-agent`, granted `turboable` first on a turbo project, one `npm run grant` per ticket.
+- A `needs-triage` ticket whose work only a person can do (hardware, the host, live secrets, a purchase, a release in a paused repo) → `ready-for-human`.
+- A blocker a ticket names in its text without the `blocked_by` edge → the edge.
+- A duplicate with a clear survivor; a loop summary already read; a ticket whose premise dissolved (see below) → its action.
+
+Anything else is a **fork** and gets asked: choosing scope or priority, closing or dropping work the ticket still wants, spending money, an answer against an ADR, a UX or design review offer, a point the ticket marks assumed or unconfirmed, and any item where two actions stay live. When unsure, it is a fork.
+
+Then rounds of `AskUserQuestion` through the forks, up to four questions each, ordered by how much each answer unblocks. Every option is a concrete action with the recommended one first, marked `(Rec)`. Covers `needs-triage`, `ready-for-human` that an agent could take, discovery questions, duplicates, and housekeeping (closing read summaries). `needs-grilling` issues get offered to the `grilling` skill instead: they are trees, not one question.
 
 For each `ui: true` project with any UI-file or household-ui pin change since its last UX review, offer a UX review: show the diff of the UI files, the pin's old and new tag when it changed, and your summary of which screens changed, and let the developer decide. Offer a design review the same way, from the diff since its last design review; the two are separate offers, each answered on its own. A question carrying both is `multiSelect` (UX review / design review, none ticked = neither); otherwise ask one question per kind. Only a UI-file change or a household-ui pin change triggers an offer, so a project with neither gets none. Offer no UX review while a `ux-review` ticket is open, and no design review while a `design-review` ticket is open; nor a kind whose outcome is `recent-review`.
 
@@ -54,7 +63,7 @@ When an answer is "don't understand", re-ask in plain words with the concrete in
 
 After each round, before the next:
 
-- Record the decision on the issue: `Decision (developer, <date>): …` carrying only the points the developer's answer covered. Everything you filled in yourself (scope, which file first, an edge case) goes under `Still assumed:` in the same comment; a blanket "do the rest" answers none of it.
+- Record the decision on the issue: `Decision (developer, <date>): …` carrying only the points the developer's answer covered; a forced item's comment is `Decision (standup, <date>): …`, naming the fact that forced it. Everything you filled in yourself (scope, which file first, an edge case) goes under `Still assumed:` in the same comment; a blanket "do the rest" answers none of it.
 - An approved UX review or design review is filed as a new issue in that project, naming the screens to walk, and, in a multi-app project, the app as a line `App: <name>` (the app the offer named), in this order: create it labelled `ux-review` or `design-review`; link every implementation ticket already `ready-for-agent` in that project as a blocker with the `blocked_by` call below; on a project `registry.json` marks turbo, grant `turboable` with `npm run grant`, as below (a review ticket needs that condition like any other); only then add `ready-for-agent`, so the ticket is never ready while unblocked.
 - A ticket filed because of a spec review, whether from its report or from a decision on it, is created as a sub-issue of the supertask it reviews: `gh issue create --parent <supertask>` (the supertask's number, or its URL when the ticket is filed in another repo), alongside any other edge it gets (a blocker, say). Plain `gh issue create` leaves it no one's sub-issue, and the supertask's sub-issues read all closed while the ticket is still open.
 - Relabel `needs-triage` / `ready-for-human` → `ready-for-agent` once the ticket is one seam (`docs/agents/ticket-scope.md`).
@@ -68,4 +77,4 @@ After each round, before the next:
 - Duplicates close as `not planned`, pointing at the survivor.
 - Asked to put a chain on turbo: grant every ticket in it `turboable` now, before any of their runs start (a later grant reads as no consent), and only on a project `registry.json` marks turbo. Grant each with `npm run grant -- owner/repo#n`, never a bare `gh issue edit --add-label`, so a grant made inside a run span can still count. A ticket already carrying `turboable` gets no new `labeled` event from a grant, so flag it to the developer rather than assuming the grant counts.
 
-Finish once every item in **Waiting on you** has been asked, applied, or deliberately left with the developer. Re-list the labels across all repos to confirm (`gh issue list` lags an edit by seconds; `gh issue view` per issue does not), then report what moved and what still needs the developer.
+Finish once every item in **Waiting on you** has been asked, applied, or deliberately left with the developer. Re-list the labels across all repos to confirm (`gh issue list` lags an edit by seconds; `gh issue view` per issue does not), then report what moved and what still needs the developer. The report lists the forced items under **Applied without asking**, one line each (`repo#n → action, because fact`), so the developer can overrule any by naming it.
