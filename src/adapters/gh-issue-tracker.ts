@@ -100,7 +100,7 @@ const LANDED_FETCH_LIMIT = 1000;
 
 /**
  * Room for the reply of any closed-issue read (`readClosedIssues`, so the recently-closed read too,
- * and each ticket's comments in the Landed read): bodies alone of {@link LANDED_FETCH_LIMIT}
+ * and each batch of tickets' comments in the Landed read): bodies alone of {@link LANDED_FETCH_LIMIT}
  * tickets, or one ticket's long comments, pass Node's 1 MiB default.
  */
 const CLOSED_ISSUE_READ_MAX_BUFFER = 64 * 1024 * 1024;
@@ -1813,30 +1813,56 @@ async function readClosedIssues<Extra>(
   };
 }
 
-/** How many tickets' comments are read at once. */
-const COMMENT_READ_CONCURRENCY = 10;
+/**
+ * How many tickets' comments one GraphQL query reads. The Landed read keeps up to
+ * {@link CLOSED_ISSUE_READ_LIMIT} tickets, so a project takes a handful of queries rather than one
+ * `gh` call per ticket: the board reads every project at once, and that many calls in flight
+ * together are slow and drop connections.
+ */
+const COMMENT_READ_BATCH = 50;
 
 /**
- * The comment bodies of each of `numbers`' issues in `repo`, by issue number. All or nothing: one
- * ticket whose comments cannot be read rejects the whole read, as every other read here does.
+ * How many of each ticket's comments are read, newest last. An announcement is a ticket's latest
+ * one, so a ticket with more comments than this loses only its oldest, which the read never wants.
+ */
+const COMMENTS_PER_TICKET = 100;
+
+/**
+ * The comment bodies of each of `numbers`' issues in `repo`, by issue number, oldest first. All or
+ * nothing: a query that fails rejects the whole read, as every other read here does. An issue the
+ * query cannot find (transferred or deleted since it was listed) reads as having no comments.
  */
 async function commentsOfEach(repo: RepoSlug, numbers: number[]): Promise<Map<number, string[]>> {
+  const [owner, name] = repo.split("/");
   const read = new Map<number, string[]>();
-  for (let start = 0; start < numbers.length; start += COMMENT_READ_CONCURRENCY) {
-    const batch = await Promise.all(
-      numbers.slice(start, start + COMMENT_READ_CONCURRENCY).map(async (number) => {
-        const { stdout } = await execFileAsync("gh", ["issue", "view", String(number), "--repo", repo, "--json", "comments"], {
-          maxBuffer: CLOSED_ISSUE_READ_MAX_BUFFER,
-        });
-        const where = `gh issue view ${number} --repo ${repo}`;
-        const parsed = parseJson(stdout, where);
-        if (typeof parsed !== "object" || parsed === null) {
-          throw new Error(`${where}: expected a JSON object.`);
-        }
-        return [number, parseCommentBodies((parsed as Record<string, unknown>).comments, where)] as const;
-      }),
+  for (let start = 0; start < numbers.length; start += COMMENT_READ_BATCH) {
+    const batch = numbers.slice(start, start + COMMENT_READ_BATCH);
+    const fields = batch
+      .map((number) => `i${number}: issue(number: ${number}) { comments(last: ${COMMENTS_PER_TICKET}) { nodes { body } } }`)
+      .join(" ");
+    const { stdout } = await execFileAsync(
+      "gh",
+      [
+        "api",
+        "graphql",
+        "-f",
+        `owner=${owner}`,
+        "-f",
+        `name=${name}`,
+        "-f",
+        `query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`,
+      ],
+      { maxBuffer: CLOSED_ISSUE_READ_MAX_BUFFER },
     );
-    for (const [number, bodies] of batch) read.set(number, bodies);
+    const where = `gh api graphql (comments of ${repo}#${batch[0]}…#${batch[batch.length - 1]})`;
+    const repository = (parseJson(stdout, where) as { data?: { repository?: Record<string, unknown> } } | null)?.data?.repository;
+    if (typeof repository !== "object" || repository === null) {
+      throw new Error(`${where}: expected data.repository to be an object.`);
+    }
+    for (const number of batch) {
+      const issue = repository[`i${number}`] as { comments?: { nodes?: unknown } } | null | undefined;
+      read.set(number, issue == null ? [] : parseCommentBodies(issue.comments?.nodes, `${where}, #${number}`));
+    }
   }
   return read;
 }

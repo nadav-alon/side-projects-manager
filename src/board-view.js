@@ -307,6 +307,17 @@ export function landedTail(snapshot, repos) {
 }
 
 /**
+ * One line per project `repos` shows (every project, absent) whose announcements could not be read,
+ * naming why: the Landed tab is missing that project's announcements, and the rest of the board is
+ * not.
+ */
+export function landedFailures(snapshot, repos) {
+  return snapshot.projects
+    .filter((project) => project.landedError !== undefined && (repos === undefined || repos.has(project.repo)))
+    .map((project) => project.repo + ": its announcements could not be read, so they are missing here: " + project.landedError);
+}
+
+/**
  * A Board column's heading with its card count, as "Done (3)". Done's count reads "200+" when the
  * closed read of a project `repos` shows (every project, absent) was cut off: its oldest cards are
  * missing by design, so the count says so rather than a warning.
