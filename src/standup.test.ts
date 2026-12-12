@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import { describe, it } from "node:test";
 
+import { documentStore } from "./adapters/document-store.ts";
 import { appName, commitSha, issueNumber, repoSlug, type RegisteredProject } from "./ports/index.ts";
 import { gatherStandup, renderStandup } from "./standup.ts";
 import { FakeIssueTracker } from "./testing/fake-issue-tracker.ts";
@@ -8,6 +10,7 @@ import { FakeRepoHost } from "./testing/fake-repo-host.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
 const ATLAS = repoSlug("nadav-alon/atlas");
+const HOUSEHOLD = repoSlug("nadav-alon/household");
 const FIRST = commitSha("1111111111111111111111111111111111111111");
 const SECOND = commitSha("2222222222222222222222222222222222222222");
 const NOW = new Date("2026-12-11T12:00:00Z");
@@ -216,5 +219,35 @@ describe("gatherStandup for a monorepo", () => {
       tooBig: false,
     });
     assert.deepEqual(pilot.uiChangesByApp?.["recipes"]?.["design-review"], { outcome: "same-as", kind: "ux-review" });
+  });
+});
+
+describe("the registered household", () => {
+  it("is a UI project with one review series per app, so standup gathers each app's UI changes", async () => {
+    const projects = await documentStore(path.join(import.meta.dirname, "..")).loadRegistry();
+    const household = projects.find((p) => p.repo === HOUSEHOLD);
+    assert.ok(household !== undefined);
+    assert.equal(household.ui, true);
+    assert.deepEqual(household.apps, [appName("catalogue"), appName("nutrition"), appName("recipes")]);
+
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(household.repo, FIRST);
+    repoHost.setComparison(household.repo, FIRST, { files: [{ path: "apps/recipes/a.tsx", patch: "x" }], cutOff: false });
+    const [entry] = await gatherStandup({ tracker: new FakeIssueTracker(), repoHost }, [household], NOW);
+
+    assert.ok(entry !== undefined && "waiting" in entry);
+    assert.equal(entry.uiChanges, undefined);
+    assert.deepEqual(entry.uiChangesByApp?.["recipes"]?.["ux-review"], {
+      outcome: "changes",
+      base: FIRST,
+      files: [{ path: "apps/recipes/a.tsx" }],
+      tooBig: false,
+    });
+    assert.deepEqual(entry.uiChangesByApp?.["catalogue"]?.["ux-review"], {
+      outcome: "changes",
+      base: FIRST,
+      files: [],
+      tooBig: false,
+    });
   });
 });
