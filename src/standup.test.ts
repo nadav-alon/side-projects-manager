@@ -223,18 +223,31 @@ describe("gatherStandup for a monorepo", () => {
 });
 
 describe("the registered household", () => {
-  it("is a UI project, so standup gathers its UI changes", async () => {
+  it("is a UI project with one review series per app, so standup gathers each app's UI changes", async () => {
     const projects = await documentStore(path.join(import.meta.dirname, "..")).loadRegistry();
     const household = projects.find((p) => p.repo === HOUSEHOLD);
     assert.ok(household !== undefined);
     assert.equal(household.ui, true);
+    assert.deepEqual(household.apps, [appName("catalogue"), appName("nutrition"), appName("recipes")]);
 
     const repoHost = new FakeRepoHost();
     repoHost.setFirstCommit(household.repo, FIRST);
-    repoHost.setComparison(household.repo, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
+    repoHost.setComparison(household.repo, FIRST, { files: [{ path: "apps/recipes/a.tsx", patch: "x" }], cutOff: false });
     const [entry] = await gatherStandup({ tracker: new FakeIssueTracker(), repoHost }, [household], NOW);
 
     assert.ok(entry !== undefined && "waiting" in entry);
-    assert.ok(entry.uiChanges !== undefined);
+    assert.equal(entry.uiChanges, undefined);
+    assert.deepEqual(entry.uiChangesByApp?.["recipes"]?.["ux-review"], {
+      outcome: "changes",
+      base: FIRST,
+      files: [{ path: "apps/recipes/a.tsx" }],
+      tooBig: false,
+    });
+    assert.deepEqual(entry.uiChangesByApp?.["catalogue"]?.["ux-review"], {
+      outcome: "changes",
+      base: FIRST,
+      files: [],
+      tooBig: false,
+    });
   });
 });
