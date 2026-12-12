@@ -43,6 +43,24 @@ describe("fileReviewFindings", () => {
     assert.deepEqual(tracker.handbacks, []);
   });
 
+  it("files a kit finding of a household review in household itself with pkg:ui", async () => {
+    const household = repoSlug("nadav-alon/household");
+    const review: Ticket = { repo: household, number: issueNumber(4), title: "UX review", uxReview: true };
+    const tracker = new FakeIssueTracker();
+    tracker.addEligibleTicket(household, { number: review.number, title: review.title });
+
+    await fileReviewFindings({ tracker, repoHost: new FakeRepoHost() }, review, { kind: "ux-review-finished", output: REPORT });
+
+    assert.deepEqual(
+      tracker.findingTickets.map((f) => f.ticket.repo),
+      [household, household],
+    );
+    const [project, kit] = tracker.findingTickets.map((f) => f.ticket);
+    assert.ok(project !== undefined && kit !== undefined);
+    assert.ok(!tracker.carriesLabel(project, "pkg:ui"));
+    assert.ok(tracker.carriesLabel(kit, "pkg:ui"));
+  });
+
   it("hands the ticket back as before when the report cannot be read", async () => {
     const { tracker, ports } = setup();
 

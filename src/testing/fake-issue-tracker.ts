@@ -1015,7 +1015,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   async createFindingTicket(
     repo: RepoSlug,
     review: Ticket,
-    finding: { title: string; body: string },
+    finding: { title: string; body: string; label?: string },
   ): Promise<Ticket> {
     if (this.findingTicketFailure !== undefined) {
       throw new Error(this.findingTicketFailure);
@@ -1026,7 +1026,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       { number: this.#nextNumber(repo, review.repo === repo ? review : undefined), title: finding.title },
       firstLabel,
     );
-    for (const label of restLabels) {
+    for (const label of [...restLabels, ...(finding.label === undefined ? [] : [finding.label])]) {
       this.addLabel(opened, label);
     }
     this.findingTickets.push({ review, ticket: opened, body: findingBody(review, finding.body) });

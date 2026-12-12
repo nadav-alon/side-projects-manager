@@ -1414,14 +1414,15 @@ export interface IssueTracker {
    * Opens one finding of the UX or design review `review` as a ticket of its
    * own in `repo` — the review's own repo, or `household-ui`'s for a finding
    * the report tagged for the kit — and answers with it. Born carrying
-   * `discoveredTicketLabels(false)`, needs-triage and enhancement: the
+   * `discoveredTicketLabels(false)`, needs-triage and enhancement, and
+   * `finding.label` when set: the
    * developer triages it like any other report. Its body is `finding.body`
    * followed by a line naming `review`, per `findingBody`.
    */
   createFindingTicket(
     repo: RepoSlug,
     review: Ticket,
-    finding: { title: string; body: string },
+    finding: { title: string; body: string; label?: string },
   ): Promise<Ticket>;
 
   /**

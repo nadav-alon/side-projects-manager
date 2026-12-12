@@ -87,7 +87,9 @@ Stop the app. Output the findings, each under its own heading
 - Repro: steps, including the viewport and theme;
 - What feels off: what is wrong there;
 - Suggested fix: the change.
-- Repo: `household-ui` only for a shared theme token or component; omit the line for this project.
+- Repo: `household-ui` only for a shared theme token or component, in the kit's own repo or in
+  `household`, whose `ui/` holds it (the loop files that one in `household` itself, labelled `pkg:ui`);
+  omit the line for this project.
 
 The loop reads each heading as one finding and files it as its own `needs-triage` ticket, then
 closes this ticket with a comment linking them: so a finding is complete on its own, and a report

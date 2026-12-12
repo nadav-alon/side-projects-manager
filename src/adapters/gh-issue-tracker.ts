@@ -641,12 +641,23 @@ export function ghIssueTracker(
     async createFindingTicket(
       repo: RepoSlug,
       review: Ticket,
-      finding: { title: string; body: string },
+      finding: { title: string; body: string; label?: string },
     ): Promise<Ticket> {
+      if (finding.label !== undefined) {
+        await execFileAsync("gh", [
+          "label",
+          "create",
+          finding.label,
+          "--repo",
+          repo,
+          "--description",
+          "Concerns a package of the repo",
+        ]).catch(() => undefined);
+      }
       const number = await createLabelledIssue(
         repo,
         finding.title,
-        discoveredTicketLabels(false),
+        [...discoveredTicketLabels(false), ...(finding.label === undefined ? [] : [finding.label])],
         findingBody(review, finding.body),
       );
       return { repo, number, title: finding.title };
