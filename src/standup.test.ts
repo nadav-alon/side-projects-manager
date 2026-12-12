@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { commitSha, issueNumber, repoSlug, type RegisteredProject } from "./ports/index.ts";
-import { gatherStandup } from "./standup.ts";
+import { gatherStandup, renderStandup } from "./standup.ts";
 import { FakeIssueTracker } from "./testing/fake-issue-tracker.ts";
 import { FakeRepoHost } from "./testing/fake-repo-host.ts";
 
@@ -63,6 +63,13 @@ describe("gatherStandup", () => {
     assert.ok(pilot !== undefined && "waiting" in pilot);
     assert.equal(pilot.uiChanges?.["ux-review"].outcome, "changes");
     assert.equal(pilot.uiChanges?.["design-review"].outcome, "open-review");
+  });
+
+  it("renders the standup as one line of JSON", () => {
+    const line = renderStandup([{ repo: PILOT, error: "x" }, { repo: ATLAS, error: "y" }]);
+
+    assert.equal(line.includes("\n"), false);
+    assert.equal(line.includes("  "), false);
   });
 
   it("skips a paused project", async () => {

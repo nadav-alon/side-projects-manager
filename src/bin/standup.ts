@@ -3,7 +3,7 @@ import { documentStore } from "../adapters/document-store.ts";
 import { ghIssueTracker } from "../adapters/gh-issue-tracker.ts";
 import { githubRepoHost } from "../adapters/github-repo-host.ts";
 import { errorMessage } from "../error-message.ts";
-import { gatherStandup } from "../standup.ts";
+import { gatherStandup, renderStandup } from "../standup.ts";
 
 /**
  * Prints what every registered project waits on the developer for, as one JSON
@@ -12,7 +12,7 @@ import { gatherStandup } from "../standup.ts";
 async function main(): Promise<void> {
   const projects = await documentStore().loadRegistry();
   const standup = await gatherStandup({ tracker: ghIssueTracker(), repoHost: githubRepoHost() }, projects, new Date());
-  console.log(JSON.stringify(standup, null, 2));
+  console.log(renderStandup(standup));
 }
 
 main().catch((error: unknown) => {

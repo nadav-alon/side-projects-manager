@@ -65,3 +65,8 @@ export async function gatherStandup(
       }),
   );
 }
+
+/** The standup as printed: one line of JSON, no indentation. */
+export function renderStandup(standup: readonly StandupProject[]): string {
+  return JSON.stringify(standup);
+}
