@@ -24,7 +24,11 @@ export function announcementJudgePrompt(subject: AnnouncementSubject): string {
     supertask
       ? "This ticket is a supertask, which always gets an announcement: describe what its sub-issues delivered together."
       : `Reply with the single word ${NO_ANNOUNCEMENT} instead when a user of the project would not notice the change (refactors, harness work, tests).`,
-    "Reply with the announcement text alone, no preamble and no markup.",
+    "Reply with the announcement text alone, no preamble, no commentary and no markup, in at most two lines.",
+    "You have no tools and no access to the repository, its issues or its releases: write from the text below alone, and never ask for access, approval or more information.",
+    ...(supertask
+      ? ["If the sub-issues are not listed below, describe the change from the supertask's own title and body."]
+      : []),
     "",
     `Ticket: ${subject.ticket.title}`,
     "",
@@ -56,7 +60,7 @@ export const agentAnnouncementJudge: AnnouncementJudge = {
     const reply = await new Promise<string>((resolve, reject) => {
       const child = execFile(
         AGENT,
-        ["--print", "--model", JUDGE_MODEL],
+        ["--print", "--model", JUDGE_MODEL, "--tools", ""],
         { maxBuffer: 1024 * 1024 },
         (error, stdout) => (error === null ? resolve(stdout) : reject(error)),
       );

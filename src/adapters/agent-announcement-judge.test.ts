@@ -16,6 +16,13 @@ describe("announcementJudgePrompt", () => {
     assert.match(prompt, /NONE/);
   });
 
+  it("forbids asking for tools or access, and has a supertask fall back on its own text", () => {
+    const prompt = announcementJudgePrompt({ ticket: { ...TICKET, supertask: true }, body: "" });
+
+    assert.match(prompt, /no tools and no access/);
+    assert.match(prompt, /own title and body/);
+  });
+
   it("never offers the way out on a supertask", () => {
     const prompt = announcementJudgePrompt({ ticket: { ...TICKET, supertask: true }, body: "" });
 
