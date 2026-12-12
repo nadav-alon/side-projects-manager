@@ -1024,6 +1024,26 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     return added;
   }
 
+  readonly #developerDecisions = new Map<string, Date[]>();
+
+  /** Has `ticket` carry a `Decision (developer, …)` comment posted at `at`. */
+  addDeveloperDecision(ticket: IssueReference, at: Date): void {
+    const key = ticketReference(ticket);
+    this.#developerDecisions.set(key, [...(this.#developerDecisions.get(key) ?? []), at]);
+  }
+
+  async hasDeveloperDecisionSince(ticket: IssueReference, since: Date): Promise<boolean> {
+    return (this.#developerDecisions.get(ticketReference(ticket)) ?? []).some(
+      (at) => at.getTime() >= since.getTime(),
+    );
+  }
+
+  /** Swaps `ready-for-human` for `ready-for-agent`, as the real tracker does. */
+  async returnHandedBack(ticket: IssueReference): Promise<void> {
+    this.removeLabel(ticket, READY_FOR_HUMAN_LABEL);
+    this.addLabel(ticket, READY_FOR_AGENT_LABEL);
+  }
+
   /** Sets when `ticket` last changed, the way an edit on the tracker moves it. */
   touch(ticket: IssueReference, at: Date): void {
     const entry = this.#find(ticket);

@@ -1,4 +1,5 @@
 import { errorMessage } from "./error-message.ts";
+import { returnAnsweredHandBacks, type AnsweredHandBackPorts } from "./answered-hand-back.ts";
 import type { InvocationState } from "./invocation-state.ts";
 import type {
   Clock,
@@ -14,10 +15,11 @@ import type {
 } from "./ports/index.ts";
 
 /** The verbs the sweep calls, narrowed to what it needs. */
-export interface TriageSweepPorts {
-  tracker: Pick<IssueTracker, "listNeedsTriage" | "moveOutOfTriage" | "comment" | "blockOnIfOpen">;
+export interface TriageSweepPorts extends AnsweredHandBackPorts {
+  tracker: AnsweredHandBackPorts["tracker"] &
+    Pick<IssueTracker, "listNeedsTriage" | "moveOutOfTriage" | "comment" | "blockOnIfOpen">;
   triageJudge: TriageJudge;
-  clock: Pick<Clock, "now">;
+  clock: Clock;
 }
 
 /** What the sweep did to a ticket: moved it to a destination, or linked a blocker. */
@@ -52,7 +54,8 @@ export interface TriageSweepOutcome {
  * in `state` with the `updatedAt` it had, so no later sweep judges it again
  * until it changes. A ticket the judge or the tracker failed on is not
  * recorded, so the next sweep tries it again. The sweep never closes a ticket
- * and never grants `turboable`: a person does. Never throws.
+ * and grants `turboable` only when it returns an answered hand-back on a turbo
+ * project (`returnAnsweredHandBacks`): otherwise a person does. Never throws.
  */
 export async function triageSweep(
   ports: TriageSweepPorts,
@@ -93,6 +96,10 @@ export async function triageSweep(
         outcome.error = errorMessage(error);
       }
     }
+    await returnAnsweredHandBacks(ports, repo, async (applied) => {
+      outcome.applied.push(applied);
+      await comment(ports, applied);
+    });
     if (forks.size > 0 || judged.size > 0) {
       state.recordTriageJudged(repo, forks);
     }

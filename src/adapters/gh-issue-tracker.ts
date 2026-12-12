@@ -779,6 +779,38 @@ export function ghIssueTracker(
       return true;
     },
 
+    async hasDeveloperDecisionSince(ticket: IssueReference, since: Date): Promise<boolean> {
+      const { stdout } = await execFileAsync("gh", [
+        "issue",
+        "view",
+        ...issueArgs(ticket),
+        "--json",
+        "comments",
+        "--jq",
+        `[.comments[] | select(.body | startswith("Decision (developer,")) | .createdAt] | map(select(. >= "${since.toISOString().slice(0, 19)}Z")) | length > 0`,
+      ]);
+      const answered = stdout.trim();
+      if (answered !== "true" && answered !== "false") {
+        throw new Error(
+          `gh issue view ${ticket.repo}#${ticket.number}: expected true or false, got ${JSON.stringify(answered)}`,
+        );
+      }
+      return answered === "true";
+    },
+
+    async returnHandedBack(ticket: IssueReference): Promise<void> {
+      await ensureLabel(ticket.repo, READY_FOR_AGENT_LABEL);
+      await execFileAsync("gh", [
+        "issue",
+        "edit",
+        ...issueArgs(ticket),
+        "--remove-label",
+        READY_FOR_HUMAN_LABEL,
+        "--add-label",
+        READY_FOR_AGENT_LABEL,
+      ]);
+    },
+
     async isWaitingOnDeveloper(ticket: IssueReference): Promise<boolean> {
       let stdout: string;
       try {
