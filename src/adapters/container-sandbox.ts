@@ -88,6 +88,8 @@ import { withCheckoutLock } from "./checkout-lock.ts";
 import { remoteDefaultBranch } from "./default-branch.ts";
 import { cliSettings, managerDenyRules } from "./manager-settings.ts";
 import { isErrorWithCode } from "./error-code.ts";
+import { usageFromStreamLine } from "./rate-limit-usage.ts";
+import { recordUsage } from "./usage-snapshot.ts";
 import { MANAGER_HOME } from "./manager-home.ts";
 import type { ImageTag } from "../ports/image-tag.ts";
 import { dockerCli, projectImages } from "./project-image.ts";
@@ -568,7 +570,7 @@ interface SandboxRoots {
  * passes one.
  */
 export function containerSandbox(
-  container: Container = dockerContainer,
+  container?: Container,
   pullRequestHead: PullRequestHead = ghPullRequestHead,
   home: string = MANAGER_HOME,
   onPoll?: () => void,
@@ -588,8 +590,9 @@ export function containerSandbox(
     { image, mounts }: { image: ImageTag; mounts?: readonly ReadOnlyMount[] },
     body: (container: ContainerInImage) => Promise<T>,
   ): Promise<T> {
+    const start = container ?? dockerContainerIn(home);
     return body((options) =>
-      container({ ...options, image, ...(mounts !== undefined && { mounts }) }),
+      start({ ...options, image, ...(mounts !== undefined && { mounts }) }),
     );
   }
 
@@ -2600,7 +2603,9 @@ async function requireMountsPresent(
  * normally — so a caller (`attempt`, and past it `withThrowawayClone`) never
  * deletes the clone out from under a container still bind-mounting it.
  */
-const dockerContainer: Container = async (options) => {
+const dockerContainerIn =
+  (home: string): Container =>
+  async (options) => {
   // Asked here rather than left to the agent, which would start, fail to sign
   // in, and exit non-zero exactly as one that gave up on the ticket does.
   if (!process.env["CLAUDE_CODE_OAUTH_TOKEN"]) {
@@ -2631,6 +2636,7 @@ const dockerContainer: Container = async (options) => {
       env,
       signal: options.signal,
       progress,
+      home,
     });
     return readAgentRun(stdout, stderr, managerDenyRules(options.kind, options.base));
   } catch (error: unknown) {
@@ -2690,6 +2696,7 @@ function runStreaming(
     env: NodeJS.ProcessEnv;
     signal: AbortSignal;
     progress: ProgressReader | undefined;
+    home: string;
   },
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
@@ -2706,10 +2713,21 @@ function runStreaming(
     let lastResult: string | undefined;
     let stderr = "";
 
+    // Recorded as each event arrives, so a run that fails or is killed still leaves what it saw. A
+    // snapshot that cannot be written never costs the run its outcome.
+    function noteUsage(line: string): void {
+      const usage = usageFromStreamLine(line);
+      try {
+        recordUsage(options.home, usage);
+      } catch (error: unknown) {
+        console.warn(`Could not record provider usage: ${errorMessage(error)}`);
+      }
+    }
     function boundedTail(text: string): string {
       return text.length > TRIM_AT ? text.slice(-STREAM_TAIL) : text;
     }
     function noteLine(line: string): void {
+      noteUsage(line);
       if (line.includes('"result"') && isEventOfType(parse(line), "result")) {
         lastResult = line;
       }

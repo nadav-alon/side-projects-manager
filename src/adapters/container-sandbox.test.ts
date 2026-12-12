@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -43,6 +44,7 @@ import {
   type Mount,
   type PullRequestHead,
 } from "./container-sandbox.ts";
+import { readUsageSnapshot } from "./usage-snapshot.ts";
 import {
   branch,
   checkout,
@@ -5330,6 +5332,40 @@ describe("containerSandbox with the real docker container", () => {
     return { result, directory, docker };
   }
 
+
+  describe("provider usage in the stream", () => {
+    const EVENT = readFileSync(new URL("./fixtures/rate-limit-event.jsonl", import.meta.url), "utf8").trim();
+    const RESULT = JSON.stringify({ type: "result", subtype: "success", result: "" });
+
+    async function runIn(t: TestContext, stream: string): Promise<{ home: string; outcome: RunOutcome }> {
+      withCredential(t);
+      const directory = await project();
+      await recordingDocker(t, dockerAnswering(stream));
+      const home = await tempHome("usage-run");
+      const outcome = await containerSandbox(undefined, undefined, home).run({
+        image: TEST_IMAGE,
+        ticket: TICKET,
+        checkout: directory,
+        spendCeiling: CEILING,
+      });
+      return { home, outcome };
+    }
+
+    it("leaves each reported window in usage.json", async (t) => {
+      const { home } = await runIn(t, `${EVENT}\n${RESULT}\n`);
+      const snapshot = readUsageSnapshot(home);
+      assert.equal(snapshot.fiveHour?.usedPercentage, 37);
+      assert.equal(snapshot.weekly?.resetsAt, 1797120000);
+      assert.equal(snapshot.weekly?.observedAt, Date.parse("2026-12-12T13:58:03.520Z"));
+    });
+
+    it("leaves usage.json alone when the stream has no rate_limit_event, and the outcome the same", async (t) => {
+      const withEvent = await runIn(t, `${EVENT}\n${RESULT}\n`);
+      const without = await runIn(t, `${RESULT}\n`);
+      assert.deepEqual(readUsageSnapshot(without.home), {});
+      assert.equal(without.outcome.kind, withEvent.outcome.kind);
+    });
+  });
   it("mounts the clone read-write, asks for print mode and JSON output, and hands over the spend ceiling", async (t) => {
     const { directory, docker } = await runWithDocker(
       t,
