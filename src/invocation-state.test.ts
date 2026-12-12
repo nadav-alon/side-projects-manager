@@ -167,6 +167,20 @@ describe("invocationState", () => {
     });
   });
 
+  describe("recordTriageJudged", () => {
+    it("keeps the judged forks through a later run's cost, and writes them with the next save", async () => {
+      const store = new FakeStore();
+      const invocation = invocationState({ store }, EMPTY_STATE, TODAY, noForeignFields);
+      const judged = new Map([[issueNumber(5), new Date("2026-01-01T08:00:00.000Z")]]);
+
+      invocation.recordTriageJudged(PILOT, judged);
+      invocation.recordRunCost(PILOT, { at: new Date("2026-01-01T09:00:00.000Z"), tokensUsed: tokenCount(1_000) });
+      await invocation.ticketSelected(TICKET_7, TODAY);
+
+      assert.deepEqual((await store.loadState()).projects.get(PILOT)?.triageJudged, judged);
+    });
+  });
+
   describe("recordRunStarted and recordRunEnded", () => {
     const RUN = {
       kind: "review" as const,

@@ -1,6 +1,8 @@
 import { errorMessage } from "./error-message.ts";
+import type { InvocationState } from "./invocation-state.ts";
 import type {
   Clock,
+  IssueNumber,
   IssueTracker,
   RepoSlug,
   Ticket,
@@ -36,14 +38,28 @@ export interface TriageSweepOutcome {
  * A triage sweep of one project: applies standup's forced items
  * (`.claude/skills/standup/SKILL.md`, §3) to its open `needs-triage` tickets,
  * the ones the judge answers with a single action. Each applied item gets a
- * `Decision (standup, <date>)` comment naming the fact that forced it. The
- * sweep never closes a ticket and never grants `turboable`: a person does.
- * Never throws.
+ * `Decision (standup, <date>)` comment naming the fact that forced it. Any
+ * other ticket is a fork: it stays `needs-triage`, untouched, and is recorded
+ * in `state` with the `updatedAt` it had, so no later sweep judges it again
+ * until it changes. A ticket the judge or the tracker failed on is not
+ * recorded, so the next sweep tries it again. The sweep never closes a ticket
+ * and never grants `turboable`: a person does. Never throws.
  */
-export async function triageSweep(ports: TriageSweepPorts, repo: RepoSlug): Promise<TriageSweepOutcome> {
+export async function triageSweep(
+  ports: TriageSweepPorts,
+  state: Pick<InvocationState, "projectStates" | "recordTriageJudged">,
+  repo: RepoSlug,
+): Promise<TriageSweepOutcome> {
   const outcome: TriageSweepOutcome = { repo, applied: [] };
   try {
+    const judged = state.projectStates().get(repo)?.triageJudged ?? new Map<IssueNumber, Date>();
+    const forks = new Map<IssueNumber, Date>();
     for (const candidate of await ports.tracker.listNeedsTriage(repo)) {
+      const before = judged.get(candidate.ticket.number);
+      if (before !== undefined && before.getTime() >= candidate.updatedAt.getTime()) {
+        forks.set(candidate.ticket.number, before);
+        continue;
+      }
       try {
         const verdict = await ports.triageJudge.judge({
           ticket: candidate.ticket,
@@ -52,13 +68,16 @@ export async function triageSweep(ports: TriageSweepPorts, repo: RepoSlug): Prom
           openBlockers: candidate.openBlockers,
         });
         const applied = await apply(ports, candidate, verdict);
-        if (applied !== undefined) {
+        if (applied === undefined) {
+          forks.set(candidate.ticket.number, candidate.updatedAt);
+        } else {
           outcome.applied.push(applied);
         }
       } catch (error: unknown) {
         outcome.error = errorMessage(error);
       }
     }
+    state.recordTriageJudged(repo, forks);
   } catch (error: unknown) {
     outcome.error = errorMessage(error);
   }

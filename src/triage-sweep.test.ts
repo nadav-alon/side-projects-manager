@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { issueNumber, repoSlug, type Ticket } from "./ports/index.ts";
-import { FakeClock, FakeIssueTracker, FakeTriageJudge } from "./testing/index.ts";
+import { invocationState } from "./invocation-state.ts";
+import { day } from "./ports/index.ts";
+import { FakeStore, FakeClock, FakeIssueTracker, FakeTriageJudge } from "./testing/index.ts";
 import { triageSweep } from "./triage-sweep.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
@@ -11,7 +13,9 @@ function world() {
   const tracker = new FakeIssueTracker();
   const triageJudge = new FakeTriageJudge();
   const clock = new FakeClock();
-  const sweep = () => triageSweep({ tracker, triageJudge, clock }, PILOT);
+  const store = new FakeStore();
+  const state = invocationState({ store }, { projects: new Map() }, day("2026-12-11"), () => ({}));
+  const sweep = () => triageSweep({ tracker, triageJudge, clock }, state, PILOT);
   const triage = (number: number, opts?: Parameters<FakeIssueTracker["addNeedsTriageTicket"]>[2]): Ticket =>
     tracker.addNeedsTriageTicket(PILOT, { number: issueNumber(number), title: `Ticket ${number}` }, opts);
   return { tracker, triageJudge, clock, sweep, triage };
@@ -74,6 +78,35 @@ describe("triageSweep", () => {
 
     assert.deepEqual(outcome.applied, []);
     assert.deepEqual(w.tracker.comments, []);
+  });
+
+  it("leaves a fork needs-triage, uncommented, and does not judge it again until it changes", async () => {
+    const w = world();
+    const ticket = w.triage(5, { updatedAt: new Date("2026-12-01T00:00:00Z") });
+
+    const first = await w.sweep();
+    const second = await w.sweep();
+    w.tracker.touch(ticket, new Date("2026-12-02T00:00:00Z"));
+    await w.sweep();
+
+    assert.deepEqual(w.tracker.labelsOf(ticket), ["needs-triage"]);
+    assert.deepEqual(w.tracker.comments, []);
+    assert.deepEqual([first.applied, second.applied], [[], []]);
+    assert.deepEqual(w.triageJudge.judged.map(({ ticket: t }) => t.number), [5, 5]);
+  });
+
+  it("judges again a ticket whose judging failed, and forgets one that left needs-triage", async () => {
+    const w = world();
+    w.triage(5);
+    const moved = w.triage(6);
+    w.triageJudge.failsOn(5);
+
+    const outcome = await w.sweep();
+    await w.tracker.moveOutOfTriage(moved, "ready-for-human");
+    await w.sweep();
+
+    assert.match(outcome.error ?? "", /failed on #5/);
+    assert.deepEqual(w.triageJudge.judged.map(({ ticket: t }) => t.number), [5, 6, 5]);
   });
 
   it("never grants turboable", async () => {

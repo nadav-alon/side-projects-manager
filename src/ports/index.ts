@@ -372,6 +372,7 @@ export {
   grantMatches,
   hasAnnouncedOn,
   withAnnouncementWatermark,
+  withTriageJudged,
   recordInfrastructureFailureSalvage,
   recordRunSpanEnded,
   recordGrant,
