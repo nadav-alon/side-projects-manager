@@ -700,6 +700,13 @@ export interface UiReviewTicketRecord {
   ticket: Ticket;
   createdAt: Date;
   closedAt?: Date;
+  /** The app the review names on its `App: <name>` line; absent for a single-app project's. */
+  app?: string;
+}
+
+/** The app a review ticket's body names on a line `App: <name>`, or `undefined` where it names none. */
+export function reviewApp(body: string): string | undefined {
+  return /^App:[ \t]*(\S+)[ \t]*$/m.exec(body)?.[1];
 }
 
 /**

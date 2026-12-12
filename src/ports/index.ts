@@ -99,6 +99,7 @@ export {
   modelLabelOf,
   openRebaseTicketFor,
   parentTicketIn,
+  reviewApp,
   reviewTitle,
   applyReviewTitle,
   applyReviewBody,

@@ -3829,3 +3829,25 @@ esac`,
     assert.equal(named.length, 200);
   });
 });
+
+describe("ghIssueTracker.listUiReviewTickets apps", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+
+  it("carries the app a review's body names on its App line", async (t) => {
+    await recordingGh(
+      t,
+      `echo '${JSON.stringify([
+        { number: 5, title: "Review", body: "App: recipes", labels: [{ name: "ux-review" }], state: "OPEN", createdAt: "2026-10-30T09:00:00Z", closedAt: "0001-01-01T00:00:00Z" },
+        { number: 3, title: "Earlier", body: "App: catalogue", labels: [{ name: "ux-review" }], state: "CLOSED", createdAt: "2026-10-01T08:00:00Z", closedAt: "2026-11-01T10:00:00Z" },
+        { number: 2, title: "Single", body: "No app here", labels: [{ name: "ux-review" }], state: "OPEN", createdAt: "2026-09-01T08:00:00Z", closedAt: "0001-01-01T00:00:00Z" },
+      ])}'`,
+    );
+
+    const reviews = await ghIssueTracker().listUiReviewTickets(PILOT, "ux-review");
+
+    assert.deepEqual(
+      reviews.map(({ app }) => app),
+      ["recipes", "catalogue", undefined],
+    );
+  });
+});
