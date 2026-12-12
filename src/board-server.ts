@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 
 import { boardSnapshot, type BoardPorts } from "./board.ts";
+import type { UsageSnapshot } from "./adapters/usage-snapshot.ts";
 import { errorMessage } from "./error-message.ts";
 
 /**
@@ -24,6 +25,7 @@ export const BOARD_PAGE = `<!doctype html>
     --notice-bg: #fff8c5; --notice-line: #d4a72c;
     --badge-info: #ddf4ff; --badge-warn: #ffebe9; --badge-ok: #dafbe1; --badge-chip: #fbefff;
     --shadow: #8c959f66;
+    --usage-warn: #9a6700; --usage-critical: #cf222e;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -32,6 +34,7 @@ export const BOARD_PAGE = `<!doctype html>
       --notice-bg: #3b2e00; --notice-line: #9e6a03;
       --badge-info: #12304f; --badge-warn: #4c1d1d; --badge-ok: #12361f; --badge-chip: #3a1f4a;
       --shadow: #010409cc;
+      --usage-warn: #d29922; --usage-critical: #ff7b72;
     }
   }
   body { font: 14px system-ui, sans-serif; margin: 0; background: var(--bg); color: var(--text); }
@@ -41,6 +44,11 @@ export const BOARD_PAGE = `<!doctype html>
   nav button[aria-selected="true"] { font-weight: 600; }
   nav button[aria-selected="true"]::after { transform: scaleX(1); }
   [hidden] { display: none !important; }
+  #usage { display: flex; gap: .75rem; font-variant-numeric: tabular-nums; }
+  .meter.muted { color: var(--dim); }
+  .meter.dimmed { opacity: .55; }
+  .meter.warn { color: var(--usage-warn); }
+  .meter.critical { color: var(--usage-critical); font-weight: 600; }
   #filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .5rem 1rem; }
   #projects { display: flex; flex-wrap: wrap; gap: .75rem; }
   #filters label { display: inline-flex; gap: .25rem; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; padding: .1rem .6rem; }
@@ -108,6 +116,7 @@ export const BOARD_PAGE = `<!doctype html>
   <button id="parked-toggle" aria-pressed="false" hidden></button>
   <button id="refresh"><span class="spin" aria-hidden="true">↻</span> Refresh</button>
   <span id="status"></span>
+  <span id="usage" aria-label="Provider usage"></span>
 </header>
 <main id="queue"><p>Loading…</p><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></main>
 <div id="filters" hidden><span id="projects"></span><span id="chip"></span></div>
@@ -117,7 +126,7 @@ export const BOARD_PAGE = `<!doctype html>
   <main id="columns" hidden></main>
 </div>
 <script type="module">
-import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, landedTail, columnHeading, queueNotice, projectColour, queueSections, landedDays, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
+import { loadShowParked, saveShowParked, visibleColumns, parkedToggleLabel, boardCards, filterCards, truncationNotices, landedTail, columnHeading, queueNotice, projectColour, usageMeters, queueSections, landedDays, readTime, supertaskProgress, supertasksOf } from "/board-view.js";
 
 const repos = new Set();
 let snapshot;
@@ -610,6 +619,33 @@ async function watchVersion() {
   }
 }
 
+// The usage meters read GET /api/usage every minute, not the board's GitHub data; between reads the countdown
+// ticks from the last snapshot. A hidden tab makes no request.
+const USAGE_MS = 60000;
+const TICK_MS = 15000;
+let usage;
+
+function renderUsage() {
+  if (usage === undefined) return;
+  document.getElementById("usage").replaceChildren(
+    ...usageMeters(usage, Date.now()).map((meter) => {
+      const node = element("span", meter.text + (meter.age ? " · " + meter.age : ""), "meter " + meter.level);
+      node.classList.toggle("muted", meter.muted);
+      node.classList.toggle("dimmed", meter.dimmed);
+      return node;
+    }),
+  );
+}
+
+async function fetchUsage() {
+  if (document.hidden) return;
+  try {
+    const response = await fetch("/api/usage", { cache: "no-store" });
+    if (response.ok) usage = await response.json();
+  } catch {}
+  renderUsage();
+}
+
 const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null");
 sessionStorage.removeItem(KEPT);
 if (kept) {
@@ -619,6 +655,10 @@ if (kept) {
 watchVersion();
 setInterval(watchVersion, VERSION_MS);
 document.addEventListener("visibilitychange", watchVersion);
+fetchUsage();
+setInterval(fetchUsage, USAGE_MS);
+setInterval(renderUsage, TICK_MS);
+document.addEventListener("visibilitychange", fetchUsage);
 load();
 </script>
 </body>
@@ -639,13 +679,20 @@ export function pageVersion(view: string): string {
 /** Hosts a browser on this machine reaches the board by; any other `Host` is refused, so a page elsewhere cannot rebind its own name to this server. */
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
+/** What the board server reads: the board's ports, and the usage snapshot `GET /api/usage` answers. */
+export interface BoardServerPorts extends BoardPorts {
+  /** The stored usage snapshot; empty when none has been recorded. */
+  usage(): UsageSnapshot;
+}
+
 /**
- * The board's HTTP server: `GET /` is the page shell, `GET /board-view.js` its logic and `GET /api/board` is
- * the JSON {@link boardSnapshot} assembles afresh on each request. Nothing
+ * The board's HTTP server: `GET /` is the page shell, `GET /board-view.js` its logic, `GET /api/board` is
+ * the JSON {@link boardSnapshot} assembles afresh on each request, and `GET /api/usage` answers the stored
+ * usage snapshot (empty when none is recorded). Nothing
  * else is served, and nothing it serves writes. Not yet listening — callers
  * bind it to the loopback address.
  */
-export function boardServer(ports: BoardPorts): Server {
+export function boardServer(ports: BoardServerPorts): Server {
   return createServer((request, response) => {
     const host = (request.headers.host ?? "").replace(/:\d+$/, "");
     if (!LOCAL_HOSTS.has(host)) {
@@ -669,6 +716,12 @@ export function boardServer(ports: BoardPorts): Server {
       response
         .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
         .end(JSON.stringify({ version: pageVersion(boardView()) }));
+      return;
+    }
+    if (path === "/api/usage") {
+      response
+        .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+        .end(JSON.stringify(ports.usage()));
       return;
     }
     if (path === "/api/board") {
