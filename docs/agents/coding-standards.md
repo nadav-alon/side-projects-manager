@@ -77,5 +77,7 @@ edit is a review finding. This covers that one file, not the documents it links 
 
 ## Vocabulary
 
-Names in source use the glossary in [`CONTEXT.md`](../../CONTEXT.md), including the synonyms it
-tells you to avoid. Where the glossary distinguishes two terms, source may not blur them.
+Names in source use the project's glossary, including the synonyms it tells you to avoid. The
+glossary is the root `CONTEXT.md`; in a multi-context project, which has a root `CONTEXT-MAP.md`
+instead, it is the `CONTEXT.md` of each context the map lists, and a name uses the glossary of the
+context it lives in. Where the glossary distinguishes two terms, source may not blur them.
