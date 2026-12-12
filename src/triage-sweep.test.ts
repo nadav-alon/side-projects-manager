@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { issueNumber, repoSlug, type Ticket } from "./ports/index.ts";
+import { FakeClock, FakeIssueTracker, FakeTriageJudge } from "./testing/index.ts";
+import { triageSweep } from "./triage-sweep.ts";
+
+const PILOT = repoSlug("nadav-alon/pilot");
+
+function world() {
+  const tracker = new FakeIssueTracker();
+  const triageJudge = new FakeTriageJudge();
+  const clock = new FakeClock();
+  const sweep = () => triageSweep({ tracker, triageJudge, clock }, PILOT);
+  const triage = (number: number, opts?: Parameters<FakeIssueTracker["addNeedsTriageTicket"]>[2]): Ticket =>
+    tracker.addNeedsTriageTicket(PILOT, { number: issueNumber(number), title: `Ticket ${number}` }, opts);
+  return { tracker, triageJudge, clock, sweep, triage };
+}
+
+describe("triageSweep", () => {
+  it("makes a forced one-seam ticket ready-for-agent, with a decision comment and an applied line", async () => {
+    const w = world();
+    const ticket = w.triage(7);
+    w.triageJudge.answers(7, { kind: "ready-for-agent", fact: "it names one seam and its acceptance criteria" });
+
+    const outcome = await w.sweep();
+
+    assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-agent"]);
+    const date = w.clock.now().toISOString().slice(0, 10);
+    assert.deepEqual(w.tracker.comments.map(({ comment }) => comment), [
+      `Decision (standup, ${date}): ready-for-agent, because it names one seam and its acceptance criteria.`,
+    ]);
+    assert.deepEqual(
+      outcome.applied.map(({ ticket: applied, action, fact }) => [applied.number, action, fact]),
+      [[7, "ready-for-agent", "it names one seam and its acceptance criteria"]],
+    );
+  });
+
+  it("never grants turboable", async () => {
+    const w = world();
+    const ticket = w.triage(7);
+    w.triageJudge.answers(7, { kind: "ready-for-agent", fact: "one seam" });
+
+    await w.sweep();
+
+    assert.ok(!w.tracker.labelsOf(ticket).includes("turboable"));
+  });
+});
