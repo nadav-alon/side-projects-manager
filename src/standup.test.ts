@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
 import path from "node:path";
+import { describe, it } from "node:test";
 
 import { documentStore } from "./adapters/document-store.ts";
 import { appName, commitSha, issueNumber, repoSlug, type RegisteredProject } from "./ports/index.ts";
@@ -10,6 +10,7 @@ import { FakeRepoHost } from "./testing/fake-repo-host.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
 const ATLAS = repoSlug("nadav-alon/atlas");
+const HOUSEHOLD = repoSlug("nadav-alon/household");
 const FIRST = commitSha("1111111111111111111111111111111111111111");
 const SECOND = commitSha("2222222222222222222222222222222222222222");
 const NOW = new Date("2026-12-11T12:00:00Z");
@@ -224,7 +225,7 @@ describe("gatherStandup for a monorepo", () => {
 describe("the registered household", () => {
   it("is a UI project, so standup gathers its UI changes", async () => {
     const projects = await documentStore(path.join(import.meta.dirname, "..")).loadRegistry();
-    const household = projects.find((p) => p.repo === "nadav-alon/household");
+    const household = projects.find((p) => p.repo === HOUSEHOLD);
     assert.ok(household !== undefined);
     assert.equal(household.ui, true);
 
