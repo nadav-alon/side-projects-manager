@@ -3292,6 +3292,28 @@ describe("githubRepoHost.readFile", () => {
   });
 });
 
+describe("githubRepoHost.readFileAt", () => {
+  const COMMIT = commitSha("1111111111111111111111111111111111111111");
+
+  it("answers the file's raw text at the commit", async (t) => {
+    const gh = await recordingGh(t, `echo '{"name":"pilot"}'`);
+
+    assert.equal(await githubRepoHost().readFileAt(PILOT, "package.json", COMMIT), '{"name":"pilot"}\n');
+    assert.deepEqual(callWith(await gh.calls(), "api"), [
+      "api",
+      "-H",
+      "Accept: application/vnd.github.raw+json",
+      `repos/${PILOT}/contents/package.json?ref=${COMMIT}`,
+    ]);
+  });
+
+  it("answers undefined where the commit had no such file", async (t) => {
+    await recordingGh(t, [`echo 'Not Found (HTTP 404)' >&2`, `exit 1`].join("\n"));
+
+    assert.equal(await githubRepoHost().readFileAt(PILOT, "package.json", COMMIT), undefined);
+  });
+});
+
 describe("githubRepoHost.hasNpmScript", () => {
   /** A `gh` that answers the package.json read with `stdout`. */
   const answering = (stdout: string) => `cat <<'JSON'\n${stdout}\nJSON`;

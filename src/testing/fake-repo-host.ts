@@ -278,6 +278,17 @@ export class FakeRepoHost implements RepoHost {
     return this.#files.get(`${repo}:${path}`);
   }
 
+  readonly #filesAt = new Map<string, string>();
+
+  /** Sets what `readFileAt` answers for `path` in `repo` at `commit`. No file, unless a test says otherwise. */
+  setFileAt(repo: RepoSlug, path: string, commit: CommitSha, text: string): void {
+    this.#filesAt.set(`${repo}@${commit}:${path}`, text);
+  }
+
+  async readFileAt(repo: RepoSlug, path: string, commit: CommitSha): Promise<string | undefined> {
+    return this.#filesAt.get(`${repo}@${commit}:${path}`);
+  }
+
   /** Every repo `enablePages` was asked to enable, in order. */
   readonly pagesEnabled: RepoSlug[] = [];
 

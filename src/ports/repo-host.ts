@@ -657,6 +657,12 @@ export interface RepoHost {
    */
   readFile(repo: RepoSlug, path: string): Promise<string | undefined>;
   /**
+   * The text of `path` in `repo` as it stood at `commit`, read from the host
+   * rather than a checkout, or `undefined` where there was no such file
+   * then. Rejects on any other failure.
+   */
+  readFileAt(repo: RepoSlug, path: string, commit: CommitSha): Promise<string | undefined>;
+  /**
    * Ensures a checkout of `repo` in the managed location, and returns it.
    * A clone already sitting there is reused rather than replaced, which is
    * what makes a missing clone self-healing and an existing one safe.
