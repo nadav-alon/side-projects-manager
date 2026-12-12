@@ -470,7 +470,9 @@ function parseRegistry(
     }
 
     const mounts = mountsField(entry, where);
+    const apps = appsField(entry, where);
     const extras = {
+      ...(apps !== undefined && { apps }),
       ...(manager === true && { manager: true as const }),
       ...(ui === true && { ui: true as const }),
       ...(mounts !== undefined && { mounts }),
@@ -487,6 +489,21 @@ function parseRegistry(
     }
     return { repo, paused, turbo, priority, ...extras };
   });
+}
+
+/**
+ * `"apps": ["catalogue", "recipes"]`: the names of a monorepo's apps. Undefined
+ * when omitted or empty.
+ */
+function appsField(entry: unknown, where: string): string[] | undefined {
+  const apps = fieldOf(entry, "apps", where);
+  if (apps === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(apps) || apps.some((app) => typeof app !== "string" || !/^[\w.-]+$/.test(app))) {
+    throw new Error(`${where}: "apps" must be a list of app folder names.`);
+  }
+  return apps.length === 0 ? undefined : (apps as string[]);
 }
 
 /**
@@ -1228,6 +1245,7 @@ function formatRegistry(projects: RegisteredProject[]): string {
     ...(project.priority !== undefined && { priority: project.priority }),
     ...(project.manager === true && { manager: true }),
     ...(project.ui === true && { ui: true }),
+    ...(project.apps !== undefined && { apps: project.apps }),
     ...(project.mounts !== undefined && { mounts: project.mounts }),
   }));
 

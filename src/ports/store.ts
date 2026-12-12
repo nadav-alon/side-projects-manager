@@ -57,6 +57,11 @@ export interface RegisteredProject {
    */
   ui?: true;
   /**
+   * The names of a monorepo's apps, each living at `apps/<name>`. Each has
+   * its own UX and design review series. Absent for a single-app project.
+   */
+  apps?: string[];
+  /**
    * Host directories every run, review and apply-review in this project sees,
    * read-only, at their container paths. Absent for a project that declares
    * none, which is most of them.
