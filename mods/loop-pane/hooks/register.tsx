@@ -59,14 +59,14 @@ const START_SCRIPT = [
 /**
  * Starts the board as the start script starts an invocation — env file sourced, from the checkout `$1` — detached, on
  * `BOARD_PORT` whatever the env file says, so the pane's link reaches it; its output goes to `board.log` in the manager home.
- * Under `--watch`, so a pull that changes the board's code restarts it.
+ * Through `board-dev.ts`, as `npm run board` runs it, so every pull that changes the board's code restarts it.
  */
 const BOARD_SCRIPT = [
   'set -a; . "$HOME/.side-projects-manager.env" || exit; set +a',
   `export BOARD_PORT=${BOARD_PORT}`,
   'cd "$1" || exit',
   'command -v node >/dev/null || { echo "node is not on PATH" >&2; exit 1; }',
-  '(setsid nohup node --watch --watch-preserve-output src/bin/board.ts >> "${SIDE_PROJECTS_MANAGER_HOME:-$1}/board.log" 2>&1 < /dev/null &)',
+  '(setsid nohup node src/bin/board-dev.ts >> "${SIDE_PROJECTS_MANAGER_HOME:-$1}/board.log" 2>&1 < /dev/null &)',
 ].join('\n')
 
 /** Whether the board answers: its logic file is the cheapest thing it serves. A refusal, a timeout or a failed fetch is down. */
