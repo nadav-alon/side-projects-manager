@@ -7,22 +7,22 @@ import type { AppliedTriage } from "./triage-sweep.ts";
 /** The verbs the step calls, narrowed to what it needs. */
 export interface AnsweredHandBackPorts {
   tracker: Pick<IssueTracker, "listOpenIssues" | "hasDeveloperDecisionSince" | "returnHandedBack" | "labelGranted">;
-  store: Pick<Store, "loadRecordedDiscoveries" | "dropDiscoveries" | "loadRegistry" | "loadState" | "saveState">;
+  store: Pick<Store, "loadRecordedDiscoveries" | "recordDiscoveries" | "dropDiscoveries" | "loadRegistry" | "loadState" | "saveState">;
   clock: Clock;
 }
 
 /**
  * Returns to `ready-for-agent` each handed-back ticket of `repo` whose
  * recorded correction or clarification a `Decision (developer, …)` comment
- * has answered since the discovery was filed, and drops its recorded
+ * has answered since the discovery was filed, and drops those recorded
  * discoveries. A prerequisite or a suggestion hands nothing back, so neither
- * counts. A ticket not open and `ready-for-human`, or whose listing was cut
- * off, is left for a sweep that can tell. On a turbo project it is granted
+ * counts, and neither is dropped. A ticket the listing does not show open and
+ * `ready-for-human`, cut off or not, is left for a sweep that can tell. On a turbo project it is granted
  * `turboable` first, as standup grants. Never throws: a ticket that fails
  * is warned about and tried again next sweep.
  *
- * Awaits `onApplied` with each ticket it returned, before its discoveries are
- * dropped.
+ * Awaits `onApplied` with each ticket it returned, after its discoveries are
+ * dropped, so a failing `onApplied` cannot strand them.
  */
 export async function returnAnsweredHandBacks(
   ports: AnsweredHandBackPorts,
@@ -30,10 +30,8 @@ export async function returnAnsweredHandBacks(
   onApplied: (applied: AppliedTriage) => Promise<void>,
 ): Promise<void> {
   try {
-    const recorded = (await ports.store.loadRecordedDiscoveries()).filter(
-      (discovery) =>
-        discovery.repo === repo && (discovery.kind === "correction" || discovery.kind === "clarification"),
-    );
+    const all = (await ports.store.loadRecordedDiscoveries()).filter((discovery) => discovery.repo === repo);
+    const recorded = all.filter(({ kind }) => kind === "correction" || kind === "clarification");
     if (recorded.length === 0) {
       return;
     }
@@ -61,12 +59,16 @@ export async function returnAnsweredHandBacks(
           await grantTurboable(ports, ports.tracker, issue.ticket);
         }
         await ports.tracker.returnHandedBack(issue.ticket);
+        // Only the answered ones: the store drops by ticket, so the rest are kept again.
+        await ports.store.dropDiscoveries([issue.ticket]);
+        await ports.store.recordDiscoveries(
+          all.filter((discovery) => ticketKey(discovery) === ticketKey(first) && !discoveries.includes(discovery)),
+        );
         await onApplied({
           ticket: issue.ticket,
           action: "ready-for-agent",
           fact: `a Decision (developer) comment answers its recorded ${first.kind}`,
         });
-        await ports.store.dropDiscoveries([issue.ticket]);
       } catch (error: unknown) {
         console.warn(`Could not return ${ticketReference(issue.ticket)} to ready-for-agent: ${errorMessage(error)}`);
       }

@@ -208,6 +208,44 @@ describe("triageSweep", () => {
       assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-human"]);
     });
 
+    it("drops only the answered discovery, keeping a prerequisite recorded on the same ticket", async () => {
+      const w = world();
+      const ticket = await handedBack(w, 5);
+      await w.store.recordDiscoveries([{ repo: PILOT, number: ticket.number, kind: "prerequisite", title: "Needs", filedAt: FILED }]);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED);
+
+      await w.sweep();
+
+      assert.deepEqual((await w.store.loadRecordedDiscoveries()).map(({ kind }) => kind), ["prerequisite"]);
+    });
+
+    it("drops the discovery even when the decision comment fails, and does nothing on a second sweep", async () => {
+      const w = world();
+      const ticket = await handedBack(w, 5);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED);
+      const failing = { labelGranted: (t: Ticket, l: Parameters<FakeIssueTracker["labelGranted"]>[1]) => w.tracker.labelGranted(t, l), listOpenIssues: (r: typeof PILOT) => w.tracker.listOpenIssues(r), hasDeveloperDecisionSince: (t: Ticket, s: Date) => w.tracker.hasDeveloperDecisionSince(t, s), returnHandedBack: (t: Ticket) => w.tracker.returnHandedBack(t), listNeedsTriage: (r: typeof PILOT) => w.tracker.listNeedsTriage(r), moveOutOfTriage: (t: Ticket, d: Parameters<FakeIssueTracker["moveOutOfTriage"]>[1]) => w.tracker.moveOutOfTriage(t, d), blockOnIfOpen: (t: Ticket, b: Parameters<FakeIssueTracker["blockOnIfOpen"]>[1]) => w.tracker.blockOnIfOpen(t, b), comment: () => Promise.reject(new Error("comment down")) };
+      const state = invocationState({ store: w.store }, { projects: new Map() }, day("2026-12-11"), () => ({}));
+
+      await triageSweep({ tracker: failing, triageJudge: w.triageJudge, clock: w.clock, store: w.store }, state, PILOT);
+      const second = await w.sweep();
+
+      assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-agent"]);
+      assert.deepEqual(await w.store.loadRecordedDiscoveries(), []);
+      assert.deepEqual(second.applied, []);
+    });
+
+    it("leaves a handed-back ticket that is no longer ready-for-human", async () => {
+      const w = world();
+      const ticket = await handedBack(w, 5);
+      await w.tracker.returnHandedBack(ticket);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED);
+
+      const outcome = await w.sweep();
+
+      assert.deepEqual(outcome.applied, []);
+      assert.equal((await w.store.loadRecordedDiscoveries()).length, 1);
+    });
+
     it("grants turboable first on a turbo project, and not on any other", async () => {
       const turbo = world();
       turbo.store.register(PILOT, { turbo: true });

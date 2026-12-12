@@ -54,7 +54,8 @@ export interface TriageSweepOutcome {
  * in `state` with the `updatedAt` it had, so no later sweep judges it again
  * until it changes. A ticket the judge or the tracker failed on is not
  * recorded, so the next sweep tries it again. The sweep never closes a ticket
- * and never grants `turboable`: a person does. Never throws.
+ * and grants `turboable` only when it returns an answered hand-back on a turbo
+ * project (`returnAnsweredHandBacks`): otherwise a person does. Never throws.
  */
 export async function triageSweep(
   ports: TriageSweepPorts,
