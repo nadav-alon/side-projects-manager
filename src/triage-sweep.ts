@@ -4,6 +4,7 @@ import type {
   IssueTracker,
   RepoSlug,
   Ticket,
+  TriageCandidate,
   TriageDestination,
   TriageJudge,
   TriageVerdict,
@@ -11,7 +12,7 @@ import type {
 
 /** The verbs the sweep calls, narrowed to what it needs. */
 export interface TriageSweepPorts {
-  tracker: Pick<IssueTracker, "listNeedsTriage" | "moveOutOfTriage" | "comment">;
+  tracker: Pick<IssueTracker, "listNeedsTriage" | "moveOutOfTriage" | "comment" | "blockOnIfOpen">;
   triageJudge: TriageJudge;
   clock: Pick<Clock, "now">;
 }
@@ -50,7 +51,7 @@ export async function triageSweep(ports: TriageSweepPorts, repo: RepoSlug): Prom
           comments: candidate.comments,
           openBlockers: candidate.openBlockers,
         });
-        const applied = await apply(ports, candidate.ticket, verdict);
+        const applied = await apply(ports, candidate, verdict);
         if (applied !== undefined) {
           outcome.applied.push(applied);
         }
@@ -67,14 +68,27 @@ export async function triageSweep(ports: TriageSweepPorts, repo: RepoSlug): Prom
 /** Applies `verdict` to `ticket`; what it applied, or `undefined` for a fork. */
 async function apply(
   ports: TriageSweepPorts,
-  ticket: Ticket,
+  candidate: TriageCandidate,
   verdict: TriageVerdict,
 ): Promise<AppliedTriage | undefined> {
   switch (verdict.kind) {
     case "ready-for-agent":
-      return moveTo(ports, ticket, "ready-for-agent", verdict.fact);
+      return moveTo(ports, candidate.ticket, "ready-for-agent", verdict.fact);
     case "ready-for-human":
-      return moveTo(ports, ticket, "ready-for-human", verdict.fact);
+      return moveTo(ports, candidate.ticket, "ready-for-human", verdict.fact);
+    case "blocked-by": {
+      // A blocker already linked, or no longer open, forces nothing.
+      const linked = verdict.blocker;
+      if (candidate.openBlockers.some(({ repo, number }) => repo === linked.repo && number === linked.number)) {
+        return undefined;
+      }
+      if (!(await ports.tracker.blockOnIfOpen(candidate.ticket, linked))) {
+        return undefined;
+      }
+      const action = `blocked by ${linked.repo}#${linked.number}`;
+      await comment(ports, candidate.ticket, action, verdict.fact);
+      return { ticket: candidate.ticket, action, fact: verdict.fact };
+    }
     default:
       return undefined;
   }

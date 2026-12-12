@@ -48,6 +48,34 @@ describe("triageSweep", () => {
     assert.deepEqual(outcome.applied.map(({ action }) => action), ["ready-for-human"]);
   });
 
+  it("links the blocker a ticket names without an edge, and leaves it needs-triage", async () => {
+    const w = world();
+    const blocker = w.triage(3);
+    const ticket = w.triage(9);
+    w.triageJudge.answers(9, { kind: "blocked-by", blocker, fact: "its body says it waits on #3" });
+
+    const outcome = await w.sweep();
+
+    const [candidate] = (await w.tracker.listNeedsTriage(PILOT)).filter(({ ticket: t }) => t.number === 9);
+    assert.deepEqual(candidate?.openBlockers, [{ repo: PILOT, number: 3 }]);
+    assert.deepEqual(w.tracker.labelsOf(ticket), ["needs-triage"]);
+    assert.match(w.tracker.comments[0]?.comment ?? "", /: blocked by nadav-alon\/pilot#3, because its body says it waits on #3\.$/);
+    assert.deepEqual(outcome.applied.map(({ action }) => action), ["blocked by nadav-alon/pilot#3"]);
+  });
+
+  it("applies no edge to a blocker that is closed or already linked", async () => {
+    const w = world();
+    const closed = w.triage(3);
+    w.tracker.closeOutOfBand(closed);
+    w.triage(9);
+    w.triageJudge.answers(9, { kind: "blocked-by", blocker: closed, fact: "x" });
+
+    const outcome = await w.sweep();
+
+    assert.deepEqual(outcome.applied, []);
+    assert.deepEqual(w.tracker.comments, []);
+  });
+
   it("never grants turboable", async () => {
     const w = world();
     const ticket = w.triage(7);
