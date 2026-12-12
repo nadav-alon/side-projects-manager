@@ -543,6 +543,20 @@ judged once; a ticket the judge failed on holds it at that ticket's close time, 
 again. A project with no watermark starts 30 days back, which is the backfill.
 _Avoid_: announcement backfill, release note sweep
 
+**Triage sweep**:
+A standing pass over every non-paused project, once per invocation, alongside the other sweeps. It
+applies the forced items of standup's rapid fire (`.claude/skills/standup/SKILL.md`, §3) to the
+project's open `needs-triage` tickets while the developer is away: one seam with its acceptance
+criteria written and no question left open → `ready-for-agent`; work only a person can do →
+`ready-for-human`; a blocker the ticket names without the `blocked_by` edge → the edge. A cheap
+model (haiku, the `TriageJudge`) reads the ticket and its comments and answers one action or a
+fork; code applies the action. Every other ticket is a fork: it stays `needs-triage`, untouched,
+and is not judged again until its `updatedAt` changes, which State records per project. Each
+applied item gets a `Decision (standup, <date>)` comment naming the fact that forced it, and is
+listed in that invocation's summary under **Applied without asking**. It never closes a ticket and
+never grants `turboable`: a person does (ADR 0009).
+_Avoid_: auto-triage, triage run
+
 **Ready discovery**:
 A discovery its filer declares leaves no decision to the developer, so it skips triage: a
 prerequisite or a suggestion, born `ready-for-agent` and `size:S` instead of `needs-triage`, the
