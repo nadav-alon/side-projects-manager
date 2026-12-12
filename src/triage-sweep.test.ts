@@ -113,7 +113,7 @@ describe("triageSweep", () => {
     const w = world();
     const ticket = w.triage(7);
     w.triageJudge.answers(7, { kind: "ready-for-agent", fact: "one seam" });
-    const failing = { listOpenIssues: (r: typeof PILOT) => w.tracker.listOpenIssues(r), hasDeveloperDecisionSince: (t: Ticket, s: Date) => w.tracker.hasDeveloperDecisionSince(t, s), returnHandedBack: (t: Ticket) => w.tracker.returnHandedBack(t), listNeedsTriage: (r: typeof PILOT) => w.tracker.listNeedsTriage(r), moveOutOfTriage: (t: Ticket, d: Parameters<FakeIssueTracker["moveOutOfTriage"]>[1]) => w.tracker.moveOutOfTriage(t, d), blockOnIfOpen: (t: Ticket, b: Parameters<FakeIssueTracker["blockOnIfOpen"]>[1]) => w.tracker.blockOnIfOpen(t, b), comment: () => Promise.reject(new Error("comment down")) };
+    const failing = { labelGranted: (t: Ticket, l: Parameters<FakeIssueTracker["labelGranted"]>[1]) => w.tracker.labelGranted(t, l), listOpenIssues: (r: typeof PILOT) => w.tracker.listOpenIssues(r), hasDeveloperDecisionSince: (t: Ticket, s: Date) => w.tracker.hasDeveloperDecisionSince(t, s), returnHandedBack: (t: Ticket) => w.tracker.returnHandedBack(t), listNeedsTriage: (r: typeof PILOT) => w.tracker.listNeedsTriage(r), moveOutOfTriage: (t: Ticket, d: Parameters<FakeIssueTracker["moveOutOfTriage"]>[1]) => w.tracker.moveOutOfTriage(t, d), blockOnIfOpen: (t: Ticket, b: Parameters<FakeIssueTracker["blockOnIfOpen"]>[1]) => w.tracker.blockOnIfOpen(t, b), comment: () => Promise.reject(new Error("comment down")) };
     const state = invocationState({ store: new FakeStore() }, { projects: new Map() }, day("2026-12-11"), () => ({}));
 
     const outcome = await triageSweep({ tracker: failing, triageJudge: w.triageJudge, clock: w.clock, store: w.store }, state, PILOT);
@@ -206,6 +206,23 @@ describe("triageSweep", () => {
       await w.sweep();
 
       assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-human"]);
+    });
+
+    it("grants turboable first on a turbo project, and not on any other", async () => {
+      const turbo = world();
+      turbo.store.register(PILOT, { turbo: true });
+      const granted = await handedBack(turbo, 5);
+      turbo.tracker.addDeveloperDecision(granted, ANSWERED);
+      const plain = world();
+      plain.store.register(PILOT);
+      const ungranted = await handedBack(plain, 5);
+      plain.tracker.addDeveloperDecision(ungranted, ANSWERED);
+
+      await turbo.sweep();
+      await plain.sweep();
+
+      assert.deepEqual(turbo.tracker.labelsOf(granted), ["ready-for-agent", "turboable"]);
+      assert.deepEqual(plain.tracker.labelsOf(ungranted), ["ready-for-agent"]);
     });
   });
 });

@@ -554,7 +554,10 @@ fork; code applies the action. Every other ticket is a fork: it stays `needs-tri
 and is not judged again until its `updatedAt` changes, which State records per project. Each
 applied item gets a `Decision (standup, <date>)` comment naming the fact that forced it, and is
 listed in that invocation's summary under **Applied without asking**. It never closes a ticket and
-never grants `turboable`: a person does (ADR 0009).
+never grants `turboable` to a needs-triage ticket: a person does (ADR 0009). It also returns to
+`ready-for-agent` a handed-back ticket whose recorded correction or clarification a later
+`Decision (developer, …)` comment answers, dropping the recorded discovery and granting `turboable`
+as standup does on a turbo project.
 _Avoid_: auto-triage, triage run
 
 **Ready discovery**:

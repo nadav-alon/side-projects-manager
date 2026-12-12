@@ -19,7 +19,7 @@ export interface TriageSweepPorts extends AnsweredHandBackPorts {
   tracker: AnsweredHandBackPorts["tracker"] &
     Pick<IssueTracker, "listNeedsTriage" | "moveOutOfTriage" | "comment" | "blockOnIfOpen">;
   triageJudge: TriageJudge;
-  clock: Pick<Clock, "now">;
+  clock: Clock;
 }
 
 /** What the sweep did to a ticket: moved it to a destination, or linked a blocker. */
