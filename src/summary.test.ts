@@ -3703,7 +3703,7 @@ describe("triageSweepReport", () => {
         repo: PILOT,
         applied: [
           { ticket: { repo: PILOT, number: issueNumber(7), title: "T" }, action: "ready-for-agent", fact: "it names one seam" },
-          { ticket: { repo: PILOT, number: issueNumber(9), title: "T" }, action: "blocked by nadav-alon/pilot#3", fact: "its body waits on #3" },
+          { ticket: { repo: PILOT, number: issueNumber(9), title: "T" }, action: { blockedBy: { repo: PILOT, number: issueNumber(3) } }, fact: "its body waits on #3" },
         ],
       },
     ]);

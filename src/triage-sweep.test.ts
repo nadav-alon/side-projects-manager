@@ -5,7 +5,7 @@ import { issueNumber, repoSlug, type Ticket } from "./ports/index.ts";
 import { invocationState } from "./invocation-state.ts";
 import { day } from "./ports/index.ts";
 import { FakeStore, FakeClock, FakeIssueTracker, FakeTriageJudge } from "./testing/index.ts";
-import { triageSweep } from "./triage-sweep.ts";
+import { triageActionText, triageSweep } from "./triage-sweep.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
 
@@ -64,7 +64,7 @@ describe("triageSweep", () => {
     assert.deepEqual(candidate?.openBlockers, [{ repo: PILOT, number: 3 }]);
     assert.deepEqual(w.tracker.labelsOf(ticket), ["needs-triage"]);
     assert.match(w.tracker.comments[0]?.comment ?? "", /: blocked by nadav-alon\/pilot#3, because its body says it waits on #3\.$/);
-    assert.deepEqual(outcome.applied.map(({ action }) => action), ["blocked by nadav-alon/pilot#3"]);
+    assert.deepEqual(outcome.applied.map(({ action }) => triageActionText(action)), ["blocked by nadav-alon/pilot#3"]);
   });
 
   it("applies no edge to a blocker that is closed or already linked", async () => {
@@ -107,6 +107,49 @@ describe("triageSweep", () => {
 
     assert.match(outcome.error ?? "", /failed on #5/);
     assert.deepEqual(w.triageJudge.judged.map(({ ticket: t }) => t.number), [5, 6, 5]);
+  });
+
+  it("still reports a move whose decision comment failed", async () => {
+    const w = world();
+    const ticket = w.triage(7);
+    w.triageJudge.answers(7, { kind: "ready-for-agent", fact: "one seam" });
+    const failing = { ...w.tracker, listNeedsTriage: (r: typeof PILOT) => w.tracker.listNeedsTriage(r), moveOutOfTriage: (t: Ticket, d: Parameters<FakeIssueTracker["moveOutOfTriage"]>[1]) => w.tracker.moveOutOfTriage(t, d), blockOnIfOpen: (t: Ticket, b: Parameters<FakeIssueTracker["blockOnIfOpen"]>[1]) => w.tracker.blockOnIfOpen(t, b), comment: () => Promise.reject(new Error("comment down")) };
+    const state = invocationState({ store: new FakeStore() }, { projects: new Map() }, day("2026-12-11"), () => ({}));
+
+    const outcome = await triageSweep({ tracker: failing, triageJudge: w.triageJudge, clock: w.clock }, state, PILOT);
+
+    assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-agent"]);
+    assert.deepEqual(outcome.applied.map(({ action }) => action), ["ready-for-agent"]);
+    assert.match(outcome.error ?? "", /comment down/);
+  });
+
+  it("judges a ticket it just blocked only once, and never forces a blocked ticket ready", async () => {
+    const w = world();
+    const blocker = w.triage(3);
+    const ticket = w.triage(9);
+    w.triageJudge.answers(9, { kind: "blocked-by", blocker, fact: "it waits on #3" });
+    await w.sweep();
+    w.tracker.touch(ticket, new Date(w.clock.now().getTime() - 1000));
+    w.triageJudge.answers(9, { kind: "ready-for-agent", fact: "one seam" });
+
+    const second = await w.sweep();
+
+    assert.equal(w.triageJudge.judged.filter(({ ticket: t }) => t.number === 9).length, 1);
+    assert.deepEqual(second.applied, []);
+    assert.deepEqual(w.tracker.labelsOf(ticket), ["needs-triage"]);
+  });
+
+  it("treats a ticket named as its own blocker as a fork", async () => {
+    const w = world();
+    const ticket = w.triage(9);
+    w.triageJudge.answers(9, { kind: "blocked-by", blocker: ticket, fact: "depends on #9" });
+
+    const outcome = await w.sweep();
+    await w.sweep();
+
+    assert.deepEqual(outcome.applied, []);
+    assert.equal(outcome.error, undefined);
+    assert.equal(w.triageJudge.judged.length, 1);
   });
 
   it("never grants turboable", async () => {

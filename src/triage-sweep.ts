@@ -3,6 +3,7 @@ import type { InvocationState } from "./invocation-state.ts";
 import type {
   Clock,
   IssueNumber,
+  IssueReference,
   IssueTracker,
   RepoSlug,
   Ticket,
@@ -19,10 +20,18 @@ export interface TriageSweepPorts {
   clock: Pick<Clock, "now">;
 }
 
+/** What the sweep did to a ticket: moved it to a destination, or linked a blocker. */
+export type TriageAction = TriageDestination | { blockedBy: IssueReference };
+
+/** `action` as the Decision comment and the loop summary both word it. */
+export function triageActionText(action: TriageAction): string {
+  return typeof action === "string" ? action : `blocked by ${action.blockedBy.repo}#${action.blockedBy.number}`;
+}
+
 /** One forced item the sweep applied: what was done to the ticket, and the fact that forced it. */
 export interface AppliedTriage {
   ticket: Ticket;
-  action: string;
+  action: TriageAction;
   fact: string;
 }
 
@@ -71,7 +80,14 @@ export async function triageSweep(
         if (applied === undefined) {
           forks.set(candidate.ticket.number, candidate.updatedAt);
         } else {
+          // Recorded before the comment, so a comment that fails still leaves
+          // the move in the summary standup reads.
           outcome.applied.push(applied);
+          if (typeof applied.action !== "string") {
+            // The edge and the comment bump `updatedAt`: judged once from here.
+            forks.set(candidate.ticket.number, ports.clock.now());
+          }
+          await comment(ports, applied);
         }
       } catch (error: unknown) {
         outcome.error = errorMessage(error);
@@ -86,36 +102,45 @@ export async function triageSweep(
   return outcome;
 }
 
-/** Applies `verdict` to `ticket`; what it applied, or `undefined` for a fork. */
+/**
+ * Applies `verdict` to `candidate`, without the decision comment; what it
+ * applied, or `undefined` for a fork. A ticket with an open blocker is never
+ * forced ready, and one cannot be its own blocker.
+ */
 async function apply(
   ports: TriageSweepPorts,
   candidate: TriageCandidate,
   verdict: TriageVerdict,
 ): Promise<AppliedTriage | undefined> {
+  const { ticket } = candidate;
   switch (verdict.kind) {
     case "ready-for-agent":
-      return moveTo(ports, candidate.ticket, "ready-for-agent", verdict.fact);
+      if (candidate.openBlockers.length > 0) {
+        return undefined;
+      }
+      return moveTo(ports, ticket, "ready-for-agent", verdict.fact);
     case "ready-for-human":
-      return moveTo(ports, candidate.ticket, "ready-for-human", verdict.fact);
+      return moveTo(ports, ticket, "ready-for-human", verdict.fact);
     case "blocked-by": {
       // A blocker already linked, or no longer open, forces nothing.
       const linked = verdict.blocker;
+      if (linked.repo === ticket.repo && linked.number === ticket.number) {
+        return undefined;
+      }
       if (candidate.openBlockers.some(({ repo, number }) => repo === linked.repo && number === linked.number)) {
         return undefined;
       }
-      if (!(await ports.tracker.blockOnIfOpen(candidate.ticket, linked))) {
+      if (!(await ports.tracker.blockOnIfOpen(ticket, linked))) {
         return undefined;
       }
-      const action = `blocked by ${linked.repo}#${linked.number}`;
-      await comment(ports, candidate.ticket, action, verdict.fact);
-      return { ticket: candidate.ticket, action, fact: verdict.fact };
+      return { ticket, action: { blockedBy: { repo: linked.repo, number: linked.number } }, fact: verdict.fact };
     }
     default:
       return undefined;
   }
 }
 
-/** Moves `ticket` out of `needs-triage` into `destination`, then records why. */
+/** Moves `ticket` out of `needs-triage` into `destination`. */
 async function moveTo(
   ports: TriageSweepPorts,
   ticket: Ticket,
@@ -123,20 +148,14 @@ async function moveTo(
   fact: string,
 ): Promise<AppliedTriage> {
   await ports.tracker.moveOutOfTriage(ticket, destination);
-  await comment(ports, ticket, destination, fact);
   return { ticket, action: destination, fact };
 }
 
 /** Posts the decision comment, in the form standup writes it. */
-async function comment(
-  ports: TriageSweepPorts,
-  ticket: Ticket,
-  action: string,
-  fact: string,
-): Promise<void> {
+async function comment(ports: TriageSweepPorts, { ticket, action, fact }: AppliedTriage): Promise<void> {
   const date = ports.clock.now().toISOString().slice(0, 10);
   await ports.tracker.comment(
     ticket,
-    `Decision (standup, ${date}): ${action}, because ${fact}.`,
+    `Decision (standup, ${date}): ${triageActionText(action)}, because ${fact}.`,
   );
 }

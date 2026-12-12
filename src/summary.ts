@@ -8,7 +8,7 @@ import type {
 } from "./conflict-sweep.ts";
 import { isBlockingDiscoveryKind, opensBlockingTicket } from "./discovery-routing.ts";
 import type { PackageBumpOutcome } from "./package-bump-sweep.ts";
-import type { TriageSweepOutcome } from "./triage-sweep.ts";
+import { triageActionText, type TriageSweepOutcome } from "./triage-sweep.ts";
 import type { DiscoveryReport, DiscoveryRouting } from "./discovery-routing.ts";
 import { errorMessage } from "./error-message.ts";
 import { uniformFilesTouchedPhrase } from "./failure-reason.ts";
@@ -1284,7 +1284,7 @@ export function packageBumpSweepReport(outcomes: PackageBumpOutcome[]): SweepRep
  */
 export function triageSweepReport(outcomes: TriageSweepOutcome[]): SweepReport {
   const lines = outcomes.flatMap(({ applied }) =>
-    applied.map(({ ticket, action, fact }) => `- ${ticket.repo}#${ticket.number} → ${action}, because ${fact}`),
+    applied.map(({ ticket, action, fact }) => `- ${ticket.repo}#${ticket.number} → ${triageActionText(action)}, because ${fact}`),
   );
   return lines.length === 0 ? {} : { section: ["## Applied without asking", ...lines].join("\n") };
 }
