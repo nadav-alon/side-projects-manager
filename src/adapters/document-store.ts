@@ -1152,6 +1152,7 @@ function parseProjectStates(
 
     const lastWorkedAt = fieldOf(entry, "lastWorkedAt", where);
     const announcementWatermark = fieldOf(entry, "announcementWatermark", where);
+    const triageJudged = fieldOf(entry, "triageJudged", where);
     const runs = fieldOf(entry, "runs", where) ?? [];
     if (!Array.isArray(runs)) {
       throw new Error(`${where}: "runs" must be a list of runs.`);
@@ -1164,11 +1165,28 @@ function parseProjectStates(
       ...(announcementWatermark !== undefined && {
         announcementWatermark: parseInstant(announcementWatermark, `${where}: "announcementWatermark"`),
       }),
+      ...(triageJudged !== undefined && { triageJudged: parseTriageJudged(triageJudged, `${where}: "triageJudged"`) }),
       runs: runs.map((run, index) => parseRun(run, `${where}: run ${index + 1}`)),
     });
   }
 
   return state;
+}
+
+/** The judged forks as the document keeps them: ticket number to the instant it last changed. */
+function parseTriageJudged(value: unknown, where: string): Map<IssueNumber, Date> {
+  if (!isRecord(value)) {
+    throw new Error(`${where}: must map a ticket number to an instant.`);
+  }
+  return new Map(
+    Object.entries(value).map(([key, at]) => {
+      const number = Number(key);
+      if (!isIssueNumber(number)) {
+        throw new Error(`${where}: ${JSON.stringify(key)} is not a ticket number.`);
+      }
+      return [number, parseInstant(at, `${where}: ${key}`)];
+    }),
+  );
 }
 
 function parseRun(run: unknown, where: string): RunCost {
@@ -1268,6 +1286,11 @@ function formatState(state: State): string {
         }),
         ...(project.announcementWatermark !== undefined && {
           announcementWatermark: project.announcementWatermark.toISOString(),
+        }),
+        ...(project.triageJudged !== undefined && {
+          triageJudged: Object.fromEntries(
+            [...project.triageJudged].map(([number, at]) => [number, at.toISOString()]),
+          ),
         }),
         runs: project.runs.map((run) => ({
           at: run.at.toISOString(),

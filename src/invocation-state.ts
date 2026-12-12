@@ -37,6 +37,7 @@ import {
   ticketKey,
   unrecordWorked,
   withAnnouncementWatermark,
+  withTriageJudged,
   withoutPendingMerge,
 } from "./ports/index.ts";
 import { freesTicketToday, type Iteration } from "./iteration-outcome.ts";
@@ -152,6 +153,12 @@ export interface InvocationState {
    * run's cost, and written with the invocation's next save.
    */
   recordAnnouncementWatermark(repo: RepoSlug, at: Date): void;
+
+  /**
+   * Replaces `repo`'s judged triage forks with `judged`. Kept in memory like
+   * a run's cost, and written with the invocation's next save.
+   */
+  recordTriageJudged(repo: RepoSlug, judged: ReadonlyMap<IssueNumber, Date>): void;
 
   /**
    * Adds `run` to this invocation's own record on the journal — CONTEXT.md's
@@ -402,6 +409,9 @@ export function invocationState(
     },
     recordAnnouncementWatermark: (repo, at) => {
       projects.set(repo, withAnnouncementWatermark(projects.get(repo), at));
+    },
+    recordTriageJudged: (repo, judged) => {
+      projects.set(repo, withTriageJudged(projects.get(repo), judged));
     },
     recordRunStarted: (run) => {
       if (current === undefined) {

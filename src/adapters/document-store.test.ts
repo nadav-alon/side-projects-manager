@@ -2591,3 +2591,14 @@ describe("forgetting recorded discoveries", () => {
     assert.deepEqual(await store.loadRecordedDiscoveries(), [discovery(8, "b")]);
   });
 });
+
+describe("documentStore judged triage forks", () => {
+  it("round-trips a project's judged triage forks", async () => {
+    const store = documentStore(await home());
+    const triageJudged = new Map([[issueNumber(5), YESTERDAY]]);
+
+    await store.saveState({ projects: new Map([[PILOT, { triageJudged, runs: [] }]]) });
+
+    assert.deepEqual((await store.loadState()).projects.get(PILOT), { triageJudged, runs: [] });
+  });
+});

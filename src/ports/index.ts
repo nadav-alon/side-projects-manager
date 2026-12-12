@@ -138,6 +138,8 @@ export type {
   LandedAnnouncements,
   AnnouncementCandidate,
   ClosedForAnnouncement,
+  TriageCandidate,
+  TriageDestination,
   PullRequestBinding,
   PullRequestTicket,
   RebaseTicket,
@@ -185,6 +187,7 @@ export type { EffortLevel } from "./effort-level.ts";
 export { MODEL_NAME_SHAPE, isModelName, modelName } from "./model-name.ts";
 export type { ModelName } from "./model-name.ts";
 export type { AnnouncementJudge, AnnouncementSubject } from "./announcement-judge.ts";
+export type { TriageJudge, TriageSubject, TriageVerdict } from "./triage-judge.ts";
 export { ANNOUNCEMENT_MARKER, announcement, announcementComment, announcementIn, isAnnouncement, latestAnnouncementIn } from "./announcement.ts";
 export type { Announcement } from "./announcement.ts";
 export { isNits, nits } from "./nits.ts";
@@ -369,6 +372,7 @@ export {
   grantMatches,
   hasAnnouncedOn,
   withAnnouncementWatermark,
+  withTriageJudged,
   recordInfrastructureFailureSalvage,
   recordRunSpanEnded,
   recordGrant,

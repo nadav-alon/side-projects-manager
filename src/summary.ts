@@ -8,6 +8,7 @@ import type {
 } from "./conflict-sweep.ts";
 import { isBlockingDiscoveryKind, opensBlockingTicket } from "./discovery-routing.ts";
 import type { PackageBumpOutcome } from "./package-bump-sweep.ts";
+import { triageActionText, type TriageSweepOutcome } from "./triage-sweep.ts";
 import type { DiscoveryReport, DiscoveryRouting } from "./discovery-routing.ts";
 import { errorMessage } from "./error-message.ts";
 import { uniformFilesTouchedPhrase } from "./failure-reason.ts";
@@ -1274,6 +1275,18 @@ export function packageBumpSweepReport(outcomes: PackageBumpOutcome[]): SweepRep
   const aside = packageBumpAside(outcomes);
   const section = packageBumpSection(outcomes);
   return asideAndSection(aside, section);
+}
+
+/**
+ * The report of the triage sweep over every project it swept: one section
+ * listing what it applied without asking, as `repo#n → action, because fact`
+ * — what standup's gather reads. Nothing applied reports nothing.
+ */
+export function triageSweepReport(outcomes: TriageSweepOutcome[]): SweepReport {
+  const lines = outcomes.flatMap(({ applied }) =>
+    applied.map(({ ticket, action, fact }) => `- ${ticket.repo}#${ticket.number} → ${triageActionText(action)}, because ${fact}`),
+  );
+  return lines.length === 0 ? {} : { section: ["## Applied without asking", ...lines].join("\n") };
 }
 
 /** The report of the failing-workflow read: one waiting bullet per failing workflow. */

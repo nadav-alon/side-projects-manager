@@ -814,6 +814,23 @@ export interface ClosedForAnnouncement {
 }
 
 /**
+ * One open ticket carrying `needs-triage`, as the triage sweep reads it: the
+ * ticket, its body, every comment on it (oldest first), the open blockers it
+ * already has an edge to, and when it last changed — which a comment, a
+ * label or an edit all move.
+ */
+export interface TriageCandidate {
+  ticket: Ticket;
+  body: string;
+  comments: readonly string[];
+  openBlockers: readonly IssueReference[];
+  updatedAt: Date;
+}
+
+/** The two labels a triage sweep moves a ticket to out of `needs-triage`. */
+export type TriageDestination = "ready-for-agent" | "ready-for-human";
+
+/**
  * Every issue closed within a window, newest first, and whether the read was
  * cut off — more closed in the window than one read keeps, so `issues` holds
  * only the newest of them.
@@ -1186,6 +1203,18 @@ export interface IssueTracker {
    */
   listClosedForAnnouncement(repo: RepoSlug, since: Date): Promise<ClosedForAnnouncement>;
   /**
+   * The open issues of `repo` carrying `needs-triage`, newest first and no
+   * more than the adapter's own limit. What the triage sweep
+   * (`triage-sweep.ts`) judges from; none is a normal answer.
+   */
+  listNeedsTriage(repo: RepoSlug): Promise<TriageCandidate[]>;
+  /**
+   * Moves `ticket` out of `needs-triage` into `destination`: takes the one
+   * label off and puts the other on, and touches nothing else — never a
+   * grant, which only a developer gives.
+   */
+  moveOutOfTriage(ticket: IssueReference, destination: TriageDestination): Promise<void>;
+  /**
    * Every sub-issue of `ticket`, open or closed alike — see {@link SubIssue}.
    *
    * What the spec review sweep (`spec-review-sweep.ts`) reads a supertask
@@ -1467,6 +1496,20 @@ export interface IssueTracker {
    * another project's — a prerequisite discovery may name either.
    */
   blockOnIfOpen(ticket: Ticket, prerequisite: IssueReference): Promise<boolean>;
+
+  /**
+   * Whether a comment on `ticket` opens with `Decision (developer,` and was
+   * posted at or after `since`: the developer has answered since then. A read
+   * that fails throws, since it says nothing about the ticket.
+   */
+  hasDeveloperDecisionSince(ticket: IssueReference, since: Date): Promise<boolean>;
+
+  /**
+   * Puts a handed-back `ticket` back in the queue: takes `ready-for-human`
+   * off it and puts `ready-for-agent` on, and touches nothing else — never a
+   * grant, which only a developer gives.
+   */
+  returnHandedBack(ticket: IssueReference): Promise<void>;
 
   /**
    * Whether `ticket` is open and carries `ready-for-human`: still waiting on
