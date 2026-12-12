@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { commitSha, issueNumber, repoSlug } from "./ports/index.ts";
+import { appName, commitSha, issueNumber, repoSlug } from "./ports/index.ts";
 import { FakeIssueTracker } from "./testing/fake-issue-tracker.ts";
 import { FakeRepoHost } from "./testing/fake-repo-host.ts";
 import { gatherUiChanges, type UiChanges } from "./ui-changes.ts";
@@ -11,6 +11,15 @@ const PILOT = repoSlug("nadav-alon/pilot");
 const FIRST = commitSha("1111111111111111111111111111111111111111");
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-12-11T12:00:00Z");
+
+const pinPatch = (from: string | null, to: string | null): string =>
+  [
+    "@@ -5,3 +5,3 @@",
+    '   "dependencies": {',
+    ...(from === null ? [] : [`-    "household-ui": "github:nadav-alon/household-ui#${from}",`]),
+    ...(to === null ? [] : [`+    "household-ui": "github:nadav-alon/household-ui#${to}",`]),
+    "   }",
+  ].join("\n");
 
 /** The gather where no review is open, narrowed to the changes it found. */
 async function changes(
@@ -37,15 +46,6 @@ describe("gatherUiChanges", () => {
       { path: "a.tsx", status: "modified", additions: 3, deletions: 2 },
     ]);
   });
-
-  const pinPatch = (from: string | null, to: string | null): string =>
-    [
-      "@@ -5,3 +5,3 @@",
-      '   "dependencies": {',
-      ...(from === null ? [] : [`-    "household-ui": "github:nadav-alon/household-ui#${from}",`]),
-      ...(to === null ? [] : [`+    "household-ui": "github:nadav-alon/household-ui#${to}",`]),
-      "   }",
-    ].join("\n");
 
   /** The gather where the only change is a root package.json carrying `patch`. */
   async function gatheredWithManifest(patch: string | undefined, cutOff = false): Promise<UiChanges> {
@@ -322,5 +322,96 @@ describe("gatherUiChanges", () => {
     repoHost.setFirstCommit(PILOT, FIRST);
 
     assert.equal((await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW)).outcome, "changes");
+  });
+});
+
+describe("gatherUiChanges per app", () => {
+  const SECOND = commitSha("2222222222222222222222222222222222222222");
+  const ui = (path: string) => ({ path, patch: "x" });
+
+  it("still offers recipes while a catalogue review is open", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const open = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Catalogue" });
+    tracker.forAppOutOfBand(open, appName("catalogue"));
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [ui("apps/catalogue/a.tsx"), ui("apps/recipes/b.tsx"), ui("ui/kit.css"), ui("apps/nutrition/c.tsx")],
+      cutOff: false,
+    });
+    const ports = { tracker, repoHost };
+
+    assert.equal((await gatherUiChanges(ports, PILOT, "ux-review", NOW, appName("catalogue"))).outcome, "open-review");
+    const recipes = await gatherUiChanges(ports, PILOT, "ux-review", NOW, appName("recipes"));
+    assert.equal(recipes.outcome, "changes");
+    assert.deepEqual(recipes.outcome === "changes" && recipes.files.map(({ path }) => path), [
+      "apps/recipes/b.tsx",
+      "ui/kit.css",
+    ]);
+  });
+
+  it("leaves another app's base where it was when a review closes", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const closed = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Catalogue" });
+    tracker.forAppOutOfBand(closed, appName("catalogue"));
+    tracker.createdOutOfBand(closed, new Date("2026-09-01T00:00:00Z"));
+    tracker.closeOutOfBand(closed, new Date("2026-10-01T00:00:00Z"));
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.addDefaultBranchCommit(PILOT, new Date("2026-10-01T00:00:00Z"), SECOND);
+    repoHost.setComparison(PILOT, FIRST, { files: [ui("apps/recipes/b.tsx")], cutOff: false });
+    repoHost.setComparison(PILOT, SECOND, { files: [], cutOff: false });
+    const ports = { tracker, repoHost };
+
+    const recipes = await gatherUiChanges(ports, PILOT, "ux-review", NOW, appName("recipes"));
+    const catalogue = await gatherUiChanges(ports, PILOT, "ux-review", NOW, appName("catalogue"));
+
+    assert.equal(recipes.outcome === "changes" && recipes.base, FIRST);
+    assert.equal(catalogue.outcome === "changes" && catalogue.base, SECOND);
+  });
+
+  it("counts a review naming no app for no app's series", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const unnamed = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Old" });
+    tracker.createdOutOfBand(unnamed, new Date(NOW.getTime() - DAY));
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [ui("apps/recipes/b.tsx")], cutOff: false });
+
+    const recipes = await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW, appName("recipes"));
+
+    assert.equal(recipes.outcome, "changes");
+    assert.equal(recipes.outcome === "changes" && recipes.base, FIRST);
+  });
+
+  it("hands the household-ui pin change to every app, even with no UI file of its own", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [{ path: "package.json", status: "modified", patch: pinPatch("v1.2.0", "v1.3.0") }],
+      cutOff: false,
+    });
+
+    for (const name of ["catalogue", "recipes"]) {
+      const gathered = await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW, appName(name));
+      assert.equal(gathered.outcome === "changes" && gathered.files.length, 0, name);
+      assert.deepEqual(gathered.outcome === "changes" && gathered.pin, { from: "v1.2.0", to: "v1.3.0" }, name);
+    }
+  });
+
+  it("keeps the 7-day gap per app", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const recent = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Catalogue" });
+    tracker.forAppOutOfBand(recent, appName("catalogue"));
+    tracker.createdOutOfBand(recent, new Date(NOW.getTime() - DAY));
+    tracker.closeOutOfBand(recent, new Date(NOW.getTime() - DAY));
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [], cutOff: false });
+    const ports = { tracker, repoHost };
+
+    assert.equal((await gatherUiChanges(ports, PILOT, "ux-review", NOW, appName("catalogue"))).outcome, "recent-review");
+    assert.equal((await gatherUiChanges(ports, PILOT, "ux-review", NOW, appName("recipes"))).outcome, "changes");
   });
 });

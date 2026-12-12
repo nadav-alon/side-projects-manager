@@ -64,6 +64,7 @@ import {
   isRepoSlug,
   isTicketPriority,
   modelLabelOf,
+  reviewApp,
   reviewTitle,
   applyReviewTitle,
   applyReviewBody,
@@ -1552,24 +1553,23 @@ function uiReviewTicketsIn(stdout: string, repo: RepoSlug, kind: UiReviewKind): 
     if (Number.isNaN(created.getTime())) {
       throw new Error(`${at}: "createdAt" was not a date: ${JSON.stringify(createdAt)}`);
     }
+    const reviewBody = expectField(body, "string", "body", at);
+    const app = reviewApp(reviewBody);
     const ticket: Ticket = {
       repo,
       number: expectIssueNumber(number, "number", at),
       title: expectField(title, "string", "title", at),
-      ...labelDerivedTicketFields(
-        expectField(body, "string", "body", at),
-        parseLabels(labels, at),
-      ),
+      ...labelDerivedTicketFields(reviewBody, parseLabels(labels, at)),
     };
     switch (expectField(state, "string", "state", at)) {
       case "OPEN":
-        return { ticket, createdAt: created };
+        return { ticket, createdAt: created, ...(app !== undefined && { app }) };
       case "CLOSED": {
         const closed = new Date(expectField(closedAt, "string", "closedAt", at));
         if (Number.isNaN(closed.getTime())) {
           throw new Error(`${at}: "closedAt" was not a date: ${JSON.stringify(closedAt)}`);
         }
-        return { ticket, createdAt: created, closedAt: closed };
+        return { ticket, createdAt: created, closedAt: closed, ...(app !== undefined && { app }) };
       }
       default:
         throw new Error(`${at}: "state" was neither "OPEN" nor "CLOSED": ${JSON.stringify(state)}`);

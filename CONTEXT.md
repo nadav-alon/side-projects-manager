@@ -218,6 +218,16 @@ The hand-edited document of developer intent: which projects exist, which are pa
 turbo, which has explicit priority. `registry.json` in the manager home.
 _Avoid_: config, settings, projects file
 
+**Review series**:
+One run of UX review or design review tickets, whose last closed review sets the base the next
+one counts UI changes from, whose open review blocks another, and whose latest filing starts a
+7-day gap. A single-app project has one series per kind. A monorepo project's registry entry lists
+its `apps`, and each app has a series of its own per kind: a review names its app on an
+`App: <name>` line, and an app's review closing does not move another app's base. A review
+naming no app counts for no app's series. The household-ui pin change is the repo's, offered with
+every app's changes.
+_Avoid_: review cycle, review stream
+
 **State**:
 The machine-written document alongside the registry: when each project was last worked, what past
 runs cost, and which tickets were worked today. Separate from the registry because it has a

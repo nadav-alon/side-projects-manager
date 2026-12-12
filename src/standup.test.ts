@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { commitSha, issueNumber, repoSlug, type RegisteredProject } from "./ports/index.ts";
+import { appName, commitSha, issueNumber, repoSlug, type RegisteredProject } from "./ports/index.ts";
 import { gatherStandup, renderStandup } from "./standup.ts";
 import { FakeIssueTracker } from "./testing/fake-issue-tracker.ts";
 import { FakeRepoHost } from "./testing/fake-repo-host.ts";
@@ -181,5 +181,40 @@ describe("gatherStandup", () => {
     ], NOW);
 
     assert.deepEqual(standup, [{ repo: PILOT, error: "no commits" }]);
+  });
+});
+
+describe("gatherStandup for a monorepo", () => {
+  it("gathers each app's series on its own, per kind", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const open = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Catalogue" });
+    tracker.forAppOutOfBand(open, appName("catalogue"));
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [
+        { path: "apps/catalogue/a.tsx", patch: "x" },
+        { path: "apps/recipes/b.tsx", patch: "x" },
+      ],
+      cutOff: false,
+    });
+
+    const [pilot] = await gatherStandup(
+      { tracker, repoHost },
+      [project(PILOT, { ui: true, apps: [appName("catalogue"), appName("recipes")] })],
+      NOW,
+    );
+
+    assert.ok(pilot !== undefined && "waiting" in pilot);
+    assert.equal(pilot.uiChanges, undefined);
+    assert.deepEqual(Object.keys(pilot.uiChangesByApp ?? {}), ["catalogue", "recipes"]);
+    assert.equal(pilot.uiChangesByApp?.["catalogue"]?.["ux-review"].outcome, "open-review");
+    assert.deepEqual(pilot.uiChangesByApp?.["recipes"]?.["ux-review"], {
+      outcome: "changes",
+      base: FIRST,
+      files: [{ path: "apps/recipes/b.tsx" }],
+      tooBig: false,
+    });
+    assert.deepEqual(pilot.uiChangesByApp?.["recipes"]?.["design-review"], { outcome: "same-as", kind: "ux-review" });
   });
 });

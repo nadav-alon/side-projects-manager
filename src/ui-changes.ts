@@ -1,4 +1,5 @@
 import type {
+  AppName,
   CommitSha,
   ComparedFile,
   IssueTracker,
@@ -22,6 +23,14 @@ const UI_EXTENSIONS = [".tsx", ".css", ".html"] as const;
 
 /** The manifest whose diff or text carries the household-ui pin. */
 const MANIFEST = "package.json";
+
+/** The folder of a monorepo's shared UI kit, whose files count toward every app. */
+const KIT_FOLDER = "ui/";
+
+/** The folder an app lives in, under a monorepo's `apps/`. */
+function appFolder(app: AppName): string {
+  return `apps/${app}/`;
+}
 
 /** The household-ui kit's repo name, the `<package>` of its pin, and its owner. */
 const KIT = "household-ui";
@@ -92,11 +101,22 @@ const REVIEW_INTERVAL_MS = milliseconds(7 * 24 * 60 * 60 * 1000);
 /**
  * Gathers the UI changes in `repo` since its last review of `kind`: the
  * default branch's commit at the instant the closed review with the largest
- * `closedAt` closed, or the repo's first commit where none closed.
+ * `closedAt` closed, or the repo's first commit where none closed. A
+ * monorepo's apps each have a series of their own: given an `app`, "its
+ * reviews" are only those naming it, and the repo-wide reading above holds for
+ * that app alone, so another app's review closing never moves this app's base.
  *
  * An open review wins; then a review of the kind filed less than
  * {@link REVIEW_INTERVAL_MS} before `now`, open or closed, comes back as `recent-review` with no compare
  * made.
+ *
+ * Given an `app`, only the reviews whose `App:` line names it count, and only
+ * the UI files under its folder (`apps/<app>/`) or the kit's (`ui/`) are
+ * listed. A review whose body names no app (see {@link reviewApp}) counts for
+ * no app's series: it neither blocks, sets a base nor starts the 7-day gap.
+ * The household-ui pin change is the repo's, not an app's: it comes back with
+ * every app's changes, even where the app has no UI file. Without an `app`,
+ * the repo is one series and every review counts.
  *
  * The caller supplies a project that declares `ui: true`; this reads no
  * registry.
@@ -106,8 +126,11 @@ export async function gatherUiChanges(
   repo: RepoSlug,
   kind: UiReviewKind,
   now: Date,
+  app?: AppName,
 ): Promise<UiChanges | OpenReview | RecentReview> {
-  const reviews = await ports.tracker.listUiReviewTickets(repo, kind);
+  const reviews = (await ports.tracker.listUiReviewTickets(repo, kind)).filter(
+    (review) => app === undefined || review.app === app,
+  );
   const open = reviews.find(({ closedAt }) => closedAt === undefined);
   if (open !== undefined) {
     return { outcome: "open-review", review: open.ticket };
@@ -126,7 +149,9 @@ export async function gatherUiChanges(
     (lastClosedAt && (await ports.repoHost.readDefaultBranchCommitAt(repo, lastClosedAt))) ??
     (await ports.repoHost.readFirstCommit(repo));
   const { files, cutOff } = await ports.repoHost.compareFilesSince(repo, base);
-  const isUi = (path: string): boolean => UI_EXTENSIONS.some((extension) => path.endsWith(extension));
+  const isUi = (path: string): boolean =>
+    UI_EXTENSIONS.some((extension) => path.endsWith(extension)) &&
+    (app === undefined || path.startsWith(appFolder(app)) || path.startsWith(KIT_FOLDER));
   // A file renamed out of a UI name counts too: the UI lost a file.
   const listed: UiFile[] = [];
   let tooBig = cutOff;
