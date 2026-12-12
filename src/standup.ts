@@ -25,13 +25,14 @@ export type StandupProject =
       repo: RepoSlug;
       waiting: ProjectWaiting;
       /** Per review kind; present only for a project that declares `ui: true`. */
-      uiChanges?: { "ux-review": StandupKind; "design-review": StandupKind | SameAs };
+      uiChanges?: { [UX_REVIEW_LABEL]: StandupKind; [DESIGN_REVIEW_LABEL]: StandupKind | SameAs };
     }
   | { repo: RepoSlug; error: string };
 
 /**
  * Gathers the waiting list, and for a UI project the UI changes per review
- * kind, over every unpaused registered project. A project whose read fails is
+ * kind (the design-review entry a `same-as` pointer where it shares the UX
+ * kind's base), over every unpaused registered project. A project whose read fails is
  * reported with its error rather than failing the rest. Pure data, as JSON-safe
  * as the gatherers return it.
  */
@@ -54,9 +55,10 @@ export async function gatherStandup(
             gatherUiChanges(ports, project.repo, DESIGN_REVIEW_LABEL, now),
           ]);
           const sharesBase = ux.outcome === "changes" && design.outcome === "changes" && ux.base === design.base;
+          const sameAs: SameAs = { outcome: "same-as", kind: UX_REVIEW_LABEL };
           const uiChanges = {
             [UX_REVIEW_LABEL]: ux,
-            [DESIGN_REVIEW_LABEL]: sharesBase ? ({ outcome: "same-as", kind: UX_REVIEW_LABEL } as const) : design,
+            [DESIGN_REVIEW_LABEL]: sharesBase ? sameAs : design,
           };
           return { repo: project.repo, waiting, uiChanges };
         } catch (error) {
