@@ -819,7 +819,8 @@ skill. It reports; it never commits, and a discovery is the one way it opens or 
 of its own — filed against the ticket itself, since it names no supertask. It ends in filing, not
 hand-back: the loop reads each finding of its report (a `### Finding <n>: <title>` heading) and
 files it as its own needs-triage ticket in the repo the fix belongs in — the project, or
-`household-ui` for a kit finding — naming the review ticket, then closes the review ticket with a
+`household-ui` for a kit finding (in `household` itself, labelled `pkg:ui`, where the review is of
+`household`, whose `ui/` holds the kit) — naming the review ticket, then closes the review ticket with a
 comment linking every one. A report the loop cannot read a finding from is handed back as a spec
 review ticket's is, its report the comment and the ticket moving to ready-for-human. It takes its estimate from its own size label, charges the unsized default where it
 carries none, and may carry `turboable`, which standup grants it on a turbo project. Its default model in `models.json` is `fable`.
@@ -836,7 +837,7 @@ throwaway clone credentialled with `GH_REVIEW_TOKEN`, never fetched back, Playwr
 invoke the `design-review` skill instead, which walks the app through its `ux` script and stops with
 a hand-back when the project has none. Each finding names the screen, repro, what is off, the Material 3
 rule or value it breaks (or flags a judgement call M3 does not settle), a suggested fix, and the repo
-the fix belongs in. It reports; it never commits, and the loop files each finding as a needs-triage
+the fix belongs in (a kit finding goes where a UX review ticket's does). It reports; it never commits, and the loop files each finding as a needs-triage
 ticket for the developer to triage. It ends as a UX review ticket does — filed, then closed, or
 handed back when its report cannot be read — takes its estimate
 from its own size label, and may carry `turboable`, which standup grants it on a turbo project. Its default model in `models.json` is `fable`.

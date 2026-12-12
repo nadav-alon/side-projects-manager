@@ -1,7 +1,7 @@
 import { errorMessage } from "./error-message.ts";
 import { handBack } from "./hand-back.ts";
 import type { HandBackEnding, HandBackPorts, HandBackRecord } from "./hand-back.ts";
-import type { RepoSlug, Ticket } from "./ports/index.ts";
+import type { FindingTicketRequest, RepoSlug, Ticket } from "./ports/index.ts";
 import { NEEDS_TRIAGE_LABEL, repoOwner, repoSlug, sameRepo, ticketReference } from "./ports/index.ts";
 import { KIT_REPO, parseFindings } from "./review-findings.ts";
 import type { ReviewFinding } from "./review-findings.ts";
@@ -38,7 +38,8 @@ export async function fileReviewFindings(
   const filed: Ticket[] = [];
   try {
     for (const finding of findings) {
-      filed.push(await ports.tracker.createFindingTicket(repoFor(ticket, finding), ticket, filingOf(ticket, finding)));
+      const { repo, request } = filingOf(ticket, finding);
+      filed.push(await ports.tracker.createFindingTicket(repo, ticket, request));
     }
     await ports.tracker.closeFiledReviewTicket(ticket, closingComment(ending.kind, filed));
     return { handedBack: { outcome: "handed-back" }, filed };
@@ -50,27 +51,30 @@ export async function fileReviewFindings(
   }
 }
 
-/** The repo that holds the kit in its own `ui/` directory: a kit finding there is filed in the reviewed repo itself. */
+/**
+ * The repo that holds the kit in its own `ui/` directory, whatever the owner
+ * of the review: a kit finding of a review of this exact repo is filed in it,
+ * where any other repo's goes to `<its owner>/household-ui`.
+ */
 const KIT_HOLDER = repoSlug("nadav-alon/household");
 
 /** The label a kit finding carries in the repo that holds the kit. */
 const KIT_PACKAGE_LABEL = "pkg:ui";
 
-function holdsKit(review: Ticket): boolean {
-  return sameRepo(review.repo, KIT_HOLDER);
+/** Where a finding is filed, and what it is filed as. */
+interface Filing {
+  repo: RepoSlug;
+  request: FindingTicketRequest;
 }
 
-function repoFor(review: Ticket, finding: ReviewFinding): RepoSlug {
-  return finding.belongsIn === KIT_REPO && !holdsKit(review)
-    ? repoSlug(`${repoOwner(review.repo)}/${KIT_REPO}`)
-    : review.repo;
-}
-
-function filingOf(review: Ticket, finding: ReviewFinding): { title: string; body: string; label?: string } {
+function filingOf(review: Ticket, finding: ReviewFinding): Filing {
   const { title, body } = finding;
-  return finding.belongsIn === KIT_REPO && holdsKit(review)
-    ? { title, body, label: KIT_PACKAGE_LABEL }
-    : { title, body };
+  if (finding.belongsIn !== KIT_REPO) {
+    return { repo: review.repo, request: { title, body } };
+  }
+  return sameRepo(review.repo, KIT_HOLDER)
+    ? { repo: review.repo, request: { title, body, label: KIT_PACKAGE_LABEL } }
+    : { repo: repoSlug(`${repoOwner(review.repo)}/${KIT_REPO}`), request: { title, body } };
 }
 
 function listing(filed: readonly Ticket[]): string {

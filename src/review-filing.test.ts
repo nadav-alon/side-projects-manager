@@ -40,6 +40,7 @@ describe("fileReviewFindings", () => {
       assert.ok(tracker.closedFiledReviewTickets[0]?.comment.includes(`${ticket.repo}#${ticket.number}`));
     }
     assert.equal(result.filed?.length, 2);
+    assert.ok(tracker.findingTickets.every((f) => !tracker.carriesLabel(f.ticket, "pkg:ui")));
     assert.deepEqual(tracker.handbacks, []);
   });
 

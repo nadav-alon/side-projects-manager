@@ -63,3 +63,12 @@ export const LABEL_DESCRIPTIONS = {
 export const PROJECT_LABELS: readonly ProjectLabel[] = Object.entries(
   LABEL_DESCRIPTIONS,
 ).map(([name, description]) => ({ name, description }));
+
+/**
+ * Labels the issue tracker applies itself that `new-project` does not scaffold,
+ * because only some repos carry the thing they name: created lazily, like the
+ * entries of `LABEL_DESCRIPTIONS`, and kept out of `PROJECT_LABELS`.
+ */
+export const TRACKER_LABEL_DESCRIPTIONS = {
+  "pkg:ui": "Concerns the ui package of the repo",
+} as const;
