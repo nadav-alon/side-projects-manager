@@ -98,6 +98,9 @@ const CLOSED_ISSUE_READ_LIMIT = 200;
  */
 const LANDED_FETCH_LIMIT = 1000;
 
+/** Room for the reply of a closed-issue read: bodies alone of {@link LANDED_FETCH_LIMIT} tickets pass Node's 1 MiB default. */
+const CLOSED_ISSUE_READ_MAX_BUFFER = 64 * 1024 * 1024;
+
 /** How many issues of one UI review kind, open and closed, a read lists at most. */
 const UI_REVIEW_TICKET_READ_LIMIT = 300;
 
@@ -200,11 +203,12 @@ export function ghIssueTracker(
       const { listed, truncated } = await readClosedIssues(
         repo,
         `closed:>=${since.toISOString()} reason:completed sort:closed-desc`,
-        ",stateReason,comments",
+        // No comments here: with up to LANDED_FETCH_LIMIT tickets they make the reply too big for
+        // one read. They are fetched below, only for the tickets the filter keeps.
+        ",stateReason",
         (fields, at) => ({
           closedAt: parseClosedAt(fields.closedAt, at),
           completed: fields.stateReason === "COMPLETED",
-          comments: parseCommentBodies(fields.comments, at),
         }),
         {
           // A pull request ticket and a spec review ticket never carry an announcement. They are
@@ -216,8 +220,12 @@ export function ghIssueTracker(
           fetchLimit: LANDED_FETCH_LIMIT,
         },
       );
-      const announcements = listed.flatMap(({ issue: { body, blockedBy: _blockedBy, parent: _parent, labels, ...issue }, extra }) => {
-        const text = latestAnnouncementIn(extra.comments);
+      const withComments = await commentsOfEach(
+        repo,
+        listed.map(({ issue }) => issue.number),
+      );
+      const announcements = listed.flatMap(({ issue: { body, blockedBy: _blockedBy, parent: _parent, labels, ...issue }, extra }, index) => {
+        const text = latestAnnouncementIn(withComments[index] ?? []);
         return extra.completed && text !== undefined
           ? [{
               ticket: { repo, ...issue, ...labelDerivedTicketFields(body, labels) },
@@ -1789,7 +1797,7 @@ async function readClosedIssues<Extra>(
     String(fetchLimit + 1),
     "--json",
     `number,title,body,blockedBy,parent,labels,closedAt${moreFields}`,
-  ]);
+  ], { maxBuffer: CLOSED_ISSUE_READ_MAX_BUFFER });
   const where = `gh issue list --repo ${repo}`;
   const fetched = parseIssueList(parseJson(stdout, where), where, extraOf);
   const kept = keep === undefined ? fetched : fetched.filter(({ issue }) => keep(issue));
@@ -1797,6 +1805,29 @@ async function readClosedIssues<Extra>(
     listed: kept.slice(0, CLOSED_ISSUE_READ_LIMIT),
     truncated: kept.length > CLOSED_ISSUE_READ_LIMIT || fetched.length > fetchLimit,
   };
+}
+
+/** How many tickets' comments are read at once. */
+const COMMENT_READ_CONCURRENCY = 10;
+
+/** The comment bodies of each of `numbers`' issues in `repo`, in the order of `numbers`. */
+async function commentsOfEach(repo: RepoSlug, numbers: number[]): Promise<string[][]> {
+  const read: string[][] = [];
+  for (let start = 0; start < numbers.length; start += COMMENT_READ_CONCURRENCY) {
+    const batch = await Promise.all(
+      numbers.slice(start, start + COMMENT_READ_CONCURRENCY).map(async (number) => {
+        const { stdout } = await execFileAsync("gh", ["issue", "view", String(number), "--repo", repo, "--json", "comments"]);
+        const where = `gh issue view ${number} --repo ${repo}`;
+        const parsed = parseJson(stdout, where);
+        if (typeof parsed !== "object" || parsed === null) {
+          throw new Error(`${where}: expected a JSON object.`);
+        }
+        return parseCommentBodies((parsed as Record<string, unknown>).comments, where);
+      }),
+    );
+    read.push(...batch);
+  }
+  return read;
 }
 
 function parseClosedAt(value: unknown, at: string): Date {
