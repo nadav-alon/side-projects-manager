@@ -7,7 +7,9 @@
     },
     {
       "repo": "nadav-alon/household",
-      "turbo": true
+      "turbo": true,
+      "ui": true,
+      "apps": ["catalogue", "nutrition", "recipes"]
     },
     {
       "repo": "nadav-alon/ltlf-external-knowledge",
