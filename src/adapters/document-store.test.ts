@@ -154,6 +154,26 @@ describe("the registry document", () => {
     assert.deepEqual(await store.loadRegistry(), projects);
   });
 
+  it("reads and keeps the apps of a monorepo project, and rejects a bad one", async () => {
+    const dir = await home({
+      registry: JSON.stringify({ projects: [{ repo: PILOT, ui: true, apps: ["catalogue", "recipes"] }] }),
+    });
+    const store = documentStore(dir);
+
+    const loaded = await store.loadRegistry();
+    assert.deepEqual(loaded[0]?.apps, ["catalogue", "recipes"]);
+    await store.saveRegistry(loaded);
+    assert.deepEqual(await store.loadRegistry(), loaded);
+
+    const bad = documentStore(await home({ registry: JSON.stringify({ projects: [{ repo: PILOT, apps: ["../x"] }] }) }));
+    await assert.rejects(bad.loadRegistry(), /"apps"/);
+
+    for (const name of [".", "..", "-x", "a b", ""]) {
+      const store = documentStore(await home({ registry: JSON.stringify({ projects: [{ repo: PILOT, apps: [name] }] }) }));
+      await assert.rejects(store.loadRegistry(), /"apps"/, JSON.stringify(name));
+    }
+  });
+
   it("reads paused and an explicit priority", async () => {
     const store = documentStore(
       await home({

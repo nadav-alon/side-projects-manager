@@ -1,7 +1,9 @@
 import type {
+  AppName,
   ApplyReviewTicket,
   BumpTicketText,
   DiscoveredTicketRequest,
+  FindingTicketRequest,
   DiscoveredTicketSummary,
   HandBackOutcome,
   IssueNumber,
@@ -50,6 +52,7 @@ import {
   DESIGN_REVIEW_LABEL,
   carriesSupertaskLabel,
   findingBody,
+  findingTicketLabels,
   discoveredBody,
   discoveredTicketLabels,
   issueNumber,
@@ -188,6 +191,8 @@ interface Stored {
   comments?: string[];
   /** When the issue was filed: the epoch, long ago, unless a test said otherwise. */
   createdAt: Date;
+  /** The app a review's `App:` line names, where a test said so. */
+  app?: AppName;
 }
 
 /**
@@ -421,6 +426,14 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     const entry = this.#find(ticket);
     if (entry !== undefined) {
       entry.createdAt = at;
+    }
+  }
+
+  /** Makes `ticket` a review of `app`, as its body's `App: <name>` line would. */
+  forAppOutOfBand(ticket: Ticket, app: AppName): void {
+    const entry = this.#find(ticket);
+    if (entry !== undefined) {
+      entry.app = app;
     }
   }
 
@@ -723,6 +736,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
         ticket: this.#ticketOf(entry),
         createdAt: entry.createdAt,
         ...(entry.closed === true && entry.closedAt !== undefined && { closedAt: entry.closedAt }),
+        ...(entry.app !== undefined && { app: entry.app }),
       }));
   }
 
@@ -1011,16 +1025,16 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     this.addLabel(ticket, label);
   }
 
-  /** Opens a finding ticket in `repo` carrying `discoveredTicketLabels(false)`, keeping what it was told. */
+  /** Opens a finding ticket in `repo` carrying `findingTicketLabels(finding)`, keeping what it was told. */
   async createFindingTicket(
     repo: RepoSlug,
     review: Ticket,
-    finding: { title: string; body: string },
+    finding: FindingTicketRequest,
   ): Promise<Ticket> {
     if (this.findingTicketFailure !== undefined) {
       throw new Error(this.findingTicketFailure);
     }
-    const [firstLabel, ...restLabels] = discoveredTicketLabels(false);
+    const [firstLabel, ...restLabels] = findingTicketLabels(finding);
     const opened = this.#add(
       repo,
       { number: this.#nextNumber(repo, review.repo === repo ? review : undefined), title: finding.title },

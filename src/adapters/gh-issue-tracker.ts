@@ -8,6 +8,7 @@ import type {
   LandedAnnouncements,
   ClosedForAnnouncement,
   DiscoveredTicketRequest,
+  FindingTicketRequest,
   DiscoveredTicketSummary,
   HandBackOutcome,
   IssueNumber,
@@ -31,7 +32,7 @@ import type {
   TicketPriority,
   GrantConsent,
 } from "../ports/index.ts";
-import { LABEL_DESCRIPTIONS } from "../project-labels.ts";
+import { LABEL_DESCRIPTIONS, TRACKER_LABEL_DESCRIPTIONS } from "../project-labels.ts";
 import {
   ANNOUNCEMENT_MARKER,
   BUMP_TICKET_LABELS,
@@ -54,6 +55,7 @@ import {
   carriesDesignReviewLabel,
   carriesSupertaskLabel,
   findingBody,
+  findingTicketLabels,
   discoveredBody,
   discoveredTicketLabels,
   isIssueNumber,
@@ -62,6 +64,7 @@ import {
   isRepoSlug,
   isTicketPriority,
   modelLabelOf,
+  reviewApp,
   reviewTitle,
   applyReviewTitle,
   applyReviewBody,
@@ -641,12 +644,12 @@ export function ghIssueTracker(
     async createFindingTicket(
       repo: RepoSlug,
       review: Ticket,
-      finding: { title: string; body: string },
+      finding: FindingTicketRequest,
     ): Promise<Ticket> {
       const number = await createLabelledIssue(
         repo,
         finding.title,
-        discoveredTicketLabels(false),
+        findingTicketLabels(finding),
         findingBody(review, finding.body),
       );
       return { repo, number, title: finding.title };
@@ -960,8 +963,8 @@ async function issueIsOpen(reference: IssueReference): Promise<boolean> {
 /**
  * Opens an issue in `repo` carrying `labels`, each ensured to exist first,
  * and answers its number. Every label a caller names is already a key of
- * `LABEL_DESCRIPTIONS`; the cast trades that for one place both this tracker
- * and the fake build the set from.
+ * `LABEL_DESCRIPTIONS` or `TRACKER_LABEL_DESCRIPTIONS`; the cast trades that
+ * for one place both this tracker and the fake build the set from.
  */
 async function createLabelledIssue(
   repo: RepoSlug,
@@ -969,7 +972,7 @@ async function createLabelledIssue(
   labelNames: readonly string[],
   body: string,
 ): Promise<IssueNumber> {
-  const labels = labelNames as unknown as Array<keyof typeof LABEL_DESCRIPTIONS>;
+  const labels = labelNames as unknown as TrackerLabel[];
   for (const label of labels) {
     await ensureLabel(repo, label);
   }
@@ -987,9 +990,18 @@ async function createLabelledIssue(
   return issueNumberIn(stdout, repo);
 }
 
+/** A label the tracker creates on demand: one `new-project` scaffolds, or one only the tracker applies. */
+type TrackerLabel = keyof typeof LABEL_DESCRIPTIONS | keyof typeof TRACKER_LABEL_DESCRIPTIONS;
+
+function labelDescription(label: TrackerLabel): string {
+  return label in LABEL_DESCRIPTIONS
+    ? LABEL_DESCRIPTIONS[label as keyof typeof LABEL_DESCRIPTIONS]
+    : TRACKER_LABEL_DESCRIPTIONS[label as keyof typeof TRACKER_LABEL_DESCRIPTIONS];
+}
+
 async function ensureLabel(
   repo: RepoSlug,
-  label: keyof typeof LABEL_DESCRIPTIONS,
+  label: TrackerLabel,
 ): Promise<void> {
   await execFileAsync("gh", [
     "label",
@@ -998,7 +1010,7 @@ async function ensureLabel(
     "--repo",
     repo,
     "--description",
-    LABEL_DESCRIPTIONS[label],
+    labelDescription(label),
   ]).catch(() => undefined);
 }
 
@@ -1541,24 +1553,23 @@ function uiReviewTicketsIn(stdout: string, repo: RepoSlug, kind: UiReviewKind): 
     if (Number.isNaN(created.getTime())) {
       throw new Error(`${at}: "createdAt" was not a date: ${JSON.stringify(createdAt)}`);
     }
+    const reviewBody = expectField(body, "string", "body", at);
+    const app = reviewApp(reviewBody);
     const ticket: Ticket = {
       repo,
       number: expectIssueNumber(number, "number", at),
       title: expectField(title, "string", "title", at),
-      ...labelDerivedTicketFields(
-        expectField(body, "string", "body", at),
-        parseLabels(labels, at),
-      ),
+      ...labelDerivedTicketFields(reviewBody, parseLabels(labels, at)),
     };
     switch (expectField(state, "string", "state", at)) {
       case "OPEN":
-        return { ticket, createdAt: created };
+        return { ticket, createdAt: created, ...(app !== undefined && { app }) };
       case "CLOSED": {
         const closed = new Date(expectField(closedAt, "string", "closedAt", at));
         if (Number.isNaN(closed.getTime())) {
           throw new Error(`${at}: "closedAt" was not a date: ${JSON.stringify(closedAt)}`);
         }
-        return { ticket, createdAt: created, closedAt: closed };
+        return { ticket, createdAt: created, closedAt: closed, ...(app !== undefined && { app }) };
       }
       default:
         throw new Error(`${at}: "state" was neither "OPEN" nor "CLOSED": ${JSON.stringify(state)}`);

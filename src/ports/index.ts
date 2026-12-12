@@ -78,6 +78,7 @@ export {
   carriesSupertaskLabel,
   declaredSize,
   findingBody,
+  findingTicketLabels,
   discoveredBody,
   BUMP_TICKET_LABELS,
   bumpClosedComment,
@@ -99,6 +100,7 @@ export {
   modelLabelOf,
   openRebaseTicketFor,
   parentTicketIn,
+  reviewApp,
   reviewTitle,
   applyReviewTitle,
   applyReviewBody,
@@ -120,6 +122,7 @@ export type {
   Backlog,
   BumpTicketText,
   DiscoveredTicketRequest,
+  FindingTicketRequest,
   DiscoveredTicketSummary,
   HandBackOutcome,
   IssueReference,
@@ -266,6 +269,8 @@ export type {
   ReviewFinding,
   Visibility,
 } from "./repo-host.ts";
+export { appName, isAppName } from "./app-name.ts";
+export type { AppName } from "./app-name.ts";
 export { isRepoSlug, repoName, repoOwner, repoSlug, sameRepo } from "./repo-slug.ts";
 export type { RepoOwner, RepoSlug } from "./repo-slug.ts";
 export { isOlderTag, isReleaseTag, releaseTag, releaseTagOfTitle } from "./release-tag.ts";

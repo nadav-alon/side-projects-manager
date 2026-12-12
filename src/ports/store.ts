@@ -1,3 +1,4 @@
+import type { AppName } from "./app-name.ts";
 import type { Branch } from "./branch.ts";
 import type { Budget } from "./budget.ts";
 import type { Day } from "./day.ts";
@@ -56,6 +57,11 @@ export interface RegisteredProject {
    * UI; `new-project --ui` writes it; it may also be set by hand.
    */
   ui?: true;
+  /**
+   * The names of a monorepo's apps, each living at `apps/<name>`. Each has
+   * its own UX and design review series. Absent for a single-app project.
+   */
+  apps?: AppName[];
   /**
    * Host directories every run, review and apply-review in this project sees,
    * read-only, at their container paths. Absent for a project that declares

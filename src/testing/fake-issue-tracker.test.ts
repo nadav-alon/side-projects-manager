@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   announcement,
+  appName,
   announcementComment,
   backlogIn,
   ENHANCEMENT_LABEL,
@@ -1309,5 +1310,21 @@ describe("FakeIssueTracker.listLandedAnnouncements", () => {
     const { announcements } = await tracker.listLandedAnnouncements(PILOT, new Date("2026-12-02T00:00:00Z"));
 
     assert.deepEqual(announcements.map(({ ticket }) => ticket.number), [50]);
+  });
+});
+
+describe("FakeIssueTracker.listUiReviewTickets apps", () => {
+  it("carries the app a test made a review for", async () => {
+    const tracker = new FakeIssueTracker();
+    const review = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Recipes" });
+    tracker.addUxReviewTicket(PILOT, { number: issueNumber(2), title: "Single" });
+    tracker.forAppOutOfBand(review, appName("recipes"));
+
+    const listed = await tracker.listUiReviewTickets(PILOT, "ux-review");
+
+    assert.deepEqual(
+      listed.map(({ app }) => app),
+      ["recipes", undefined],
+    );
   });
 });

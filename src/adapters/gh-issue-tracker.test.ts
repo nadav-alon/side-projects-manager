@@ -3628,6 +3628,22 @@ describe("ghIssueTracker.createFindingTicket and closeFiledReviewTicket", () => 
     assert.equal(opened.number, issueNumber(5));
   });
 
+  it("creates a finding's own label and opens it carrying that label beside the usual ones", async (t) => {
+    const gh = await recordingGh(t, `case "$1 $2" in "issue create") echo https://github.com/nadav-alon/pilot/issues/5 ;; esac`);
+
+    await ghIssueTracker().createFindingTicket(PILOT, REVIEW, { title: "Token off", body: "- Screen: /", label: "pkg:ui" });
+
+    const calls = await gh.calls();
+    const labelCreate = calls.find((call) => call[0] === "label" && call[1] === "create" && call[2] === "pkg:ui");
+    assert.ok(labelCreate);
+    assert.equal(valueOf(labelCreate, "--repo"), PILOT);
+    assert.equal(valueOf(labelCreate, "--description"), "Concerns the ui package of the repo");
+    const create = callWith(calls, "issue", "create");
+    assert.ok(create);
+    const labels = create.flatMap((arg, i) => (create[i - 1] === "--label" ? [arg] : []));
+    assert.deepEqual(labels, [NEEDS_TRIAGE_LABEL, ENHANCEMENT_LABEL, "pkg:ui"]);
+  });
+
   it("closes the review as completed with the comment and takes ready-for-agent off it", async (t) => {
     const gh = await recordingGh(t, ": ");
 
@@ -3827,5 +3843,44 @@ esac`,
       .filter((c) => c[1] === "graphql")
       .flatMap((c) => [...(c.find((a) => a.startsWith("query=")) ?? "").matchAll(/i(\d+): issue/g)].map(([, n]) => Number(n)));
     assert.equal(named.length, 200);
+  });
+});
+
+describe("ghIssueTracker.listUiReviewTickets apps", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+
+  it("carries the app a review's body names on its App line", async (t) => {
+    await recordingGh(
+      t,
+      `echo '${JSON.stringify([
+        { number: 5, title: "Review", body: "App: recipes", labels: [{ name: "ux-review" }], state: "OPEN", createdAt: "2026-10-30T09:00:00Z", closedAt: "0001-01-01T00:00:00Z" },
+        { number: 3, title: "Earlier", body: "App: catalogue", labels: [{ name: "ux-review" }], state: "CLOSED", createdAt: "2026-10-01T08:00:00Z", closedAt: "2026-11-01T10:00:00Z" },
+        { number: 2, title: "Single", body: "No app here", labels: [{ name: "ux-review" }], state: "OPEN", createdAt: "2026-09-01T08:00:00Z", closedAt: "0001-01-01T00:00:00Z" },
+      ])}'`,
+    );
+
+    const reviews = await ghIssueTracker().listUiReviewTickets(PILOT, "ux-review");
+
+    assert.deepEqual(
+      reviews.map(({ app }) => app),
+      ["recipes", "catalogue", undefined],
+    );
+  });
+
+  it("ignores a body whose App line is not exactly `App: <name>`", async (t) => {
+    const bodies = ["app: recipes", "**App:** recipes", "App: recipes (new)", "App: ..", "x App: recipes"];
+    await recordingGh(
+      t,
+      `echo '${JSON.stringify(
+        bodies.map((body, index) => ({ number: index + 1, title: "Review", body, labels: [{ name: "ux-review" }], state: "OPEN", createdAt: "2026-10-30T09:00:00Z", closedAt: "0001-01-01T00:00:00Z" })),
+      )}'`,
+    );
+
+    const reviews = await ghIssueTracker().listUiReviewTickets(PILOT, "ux-review");
+
+    assert.deepEqual(
+      reviews.map(({ app }) => app),
+      bodies.map(() => undefined),
+    );
   });
 });
