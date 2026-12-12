@@ -424,7 +424,7 @@ export type Credential = "developer" | "review";
  * the spend ceiling to enforce, whether the clone is writable, and the model
  * to start the agent CLI on. Grouped into one options object because these
  * travel together across every boundary in this file — `Container`,
- * `attempt`, `dockerContainer` and `dockerCommand` all take exactly this and
+ * `attempt`, `dockerContainerIn` and `dockerCommand` all take exactly this and
  * nothing else.
  */
 export interface RunOptions {
@@ -490,7 +490,7 @@ export interface RunOptions {
   discoveriesDirectory: DiscoveryDirectory;
   /**
    * Aborted once `attempt`'s own idle watchdog (`watchForStall`) decides the
-   * run has stalled — `attempt` owns the timer and calls this, `dockerContainer`
+   * run has stalled — `attempt` owns the timer and calls this, `dockerContainerIn`
    * is what turns an abort into a dead container, by killing whatever
    * `--cidfile` named. A `Container` that never looks at this runs to its own
    * end regardless; a fake one in a test honours it by rejecting once it
@@ -562,6 +562,10 @@ interface SandboxRoots {
  * environment variable, so a test cannot redirect it the way it can any other
  * default — this parameter is the seam that lets a test point session
  * transcripts somewhere other than the developer's own checkout.
+ *
+ * `container` defaults to `dockerContainerIn(home)`: a runner of its own per
+ * `home`, which is what lets a stream's provider usage land in that `home`'s
+ * usage snapshot rather than the developer's.
  *
  * `onPoll`, when given, is called once every time `run`'s own idle watchdog
  * (`watchForStall`) finishes checking the transcript for growth — a seam
@@ -1164,11 +1168,11 @@ async function runOnClone(
  * This is also where a stalled run is caught: `watchForStall` watches
  * `transcriptDir` for growth and aborts a `signal` of its own once none has
  * come for `STALL_TIMEOUT`, and `container` is handed that signal to turn
- * into a dead container (see `dockerContainer`). Whatever `container` then
+ * into a dead container (see `dockerContainerIn`). Whatever `container` then
  * rejects with, an abort this function itself raised is told apart from a
  * container that genuinely crashed by asking the signal, not the error — a
  * killed container's own rejection carries nothing distinctive, since
- * turning the kill into one is `dockerContainer`'s job, not this function's
+ * turning the kill into one is `dockerContainerIn`'s job, not this function's
  * to parse back out. A stalled run reads as a provider failure rather than
  * `crashed`: the provider answered and then went quiet, which is the
  * provider's problem exactly as any other silence is — see CONTEXT.md's
@@ -2579,7 +2583,7 @@ async function requireMountsPresent(
 }
 
 /**
- * The real container: the image from the Dockerfile, with the clone bound at
+ * The real container, `dockerContainerIn(home)`: the image from the Dockerfile, with the clone bound at
  * the workdir the image already declares.
  *
  * Credentials are passed through by name rather than by value, so no token
@@ -2782,7 +2786,7 @@ function runStreaming(
  * Kills the container `dockerCommand`'s `--cidfile` named, once `attempt`'s
  * own idle watchdog aborts. Warned about rather than thrown on failure — the
  * run is already being reported as stalled either way, a container docker
- * could not kill is not a reason to lose that report, and `dockerContainer`'s
+ * could not kill is not a reason to lose that report, and `dockerContainerIn`'s
  * own await does not depend on this succeeding: the same abort also reaches
  * `execFile` directly, as `signal`.
  *
@@ -2807,7 +2811,7 @@ async function killStalledContainer(cidFile: string): Promise<void> {
  * itself, since this too is `execFile` rejecting and its argv carries the
  * agent's prompt.
  *
- * Exported so it can be asserted the way `dockerContainer` uses it, without
+ * Exported so it can be asserted the way `dockerContainerIn` uses it, without
  * docker installed.
  */
 export function dockerNeverRanMessage(error: unknown): string {
@@ -2942,7 +2946,7 @@ function dockerNeverRan(error: unknown): boolean {
  *
  * `cidFile` is where `--cidfile` asks docker to write the container's own id
  * once it starts it — `--rm` with no name otherwise leaves nothing for
- * `dockerContainer` to `docker kill` once `options.signal` aborts. The
+ * `dockerContainerIn` to `docker kill` once `options.signal` aborts. The
  * caller owns the path, and the file itself, so this stays a pure function of
  * its arguments rather than one that reaches for a temp directory of its own.
  *

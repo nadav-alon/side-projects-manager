@@ -77,7 +77,7 @@ back owned by the developer, and that the CLI will run unattended at all — it 
 
 ## Reversing it
 
-`containerSandbox` takes its container as a parameter (`container: Container = dockerContainer`),
+`containerSandbox` takes its container as a parameter (`container: Container = dockerContainerIn(home)`),
 which exists so the git half can be tested without docker but also bounds this decision: swapping
 in a different runner is one function, not a rewrite. Whether sandcastle is worth that swap was
 never actually evaluated — #29 is the research that answers it.
