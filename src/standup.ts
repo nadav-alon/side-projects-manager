@@ -1,5 +1,5 @@
 import { errorMessage } from "./error-message.ts";
-import type { RegisteredProject, RepoSlug, UiReviewKind } from "./ports/index.ts";
+import type { RegisteredProject, RepoSlug } from "./ports/index.ts";
 import { DESIGN_REVIEW_LABEL, UX_REVIEW_LABEL } from "./ports/index.ts";
 import {
   gatherUiChanges,
@@ -13,13 +13,19 @@ import { gatherProject, type ProjectWaiting, type WaitingListPorts } from "./wai
 /** The verbs a standup calls: what both gatherers need. */
 export type StandupPorts = WaitingListPorts & UiChangesPorts;
 
+/** One kind's UI changes as gathered. */
+type StandupKind = UiChanges | OpenReview | RecentReview;
+
+/** The design-review kind's changes are the named kind's: same `base`, `files`, `pin` and `tooBig`. */
+export type SameAs = { outcome: "same-as"; kind: typeof UX_REVIEW_LABEL };
+
 /** One project's part of the standup: what it waits on, or why that could not be read. */
 export type StandupProject =
   | {
       repo: RepoSlug;
       waiting: ProjectWaiting;
       /** Per review kind; present only for a project that declares `ui: true`. */
-      uiChanges?: Record<UiReviewKind, UiChanges | OpenReview | RecentReview>;
+      uiChanges?: { "ux-review": StandupKind; "design-review": StandupKind | SameAs };
     }
   | { repo: RepoSlug; error: string };
 
@@ -47,7 +53,11 @@ export async function gatherStandup(
             gatherUiChanges(ports, project.repo, UX_REVIEW_LABEL, now),
             gatherUiChanges(ports, project.repo, DESIGN_REVIEW_LABEL, now),
           ]);
-          const uiChanges = { [UX_REVIEW_LABEL]: ux, [DESIGN_REVIEW_LABEL]: design };
+          const sharesBase = ux.outcome === "changes" && design.outcome === "changes" && ux.base === design.base;
+          const uiChanges = {
+            [UX_REVIEW_LABEL]: ux,
+            [DESIGN_REVIEW_LABEL]: sharesBase ? ({ outcome: "same-as", kind: UX_REVIEW_LABEL } as const) : design,
+          };
           return { repo: project.repo, waiting, uiChanges };
         } catch (error) {
           return { repo: project.repo, error: errorMessage(error) };

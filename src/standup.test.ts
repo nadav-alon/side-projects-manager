@@ -39,6 +39,32 @@ describe("gatherStandup", () => {
     assert.equal(atlas.uiChanges, undefined);
   });
 
+  it("prints a design-review sharing the UX kind's base as same-as", async () => {
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
+
+    const [pilot] = await gatherStandup({ tracker: new FakeIssueTracker(), repoHost }, [project(PILOT, { ui: true })], NOW);
+
+    assert.ok(pilot !== undefined && "waiting" in pilot);
+    assert.equal(pilot.uiChanges?.["ux-review"].outcome, "changes");
+    assert.deepEqual(pilot.uiChanges?.["design-review"], { outcome: "same-as", kind: "ux-review" });
+  });
+
+  it("prints both kinds as gathered when a kind has an open review", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
+    tracker.addDesignReviewTicket(PILOT, { number: issueNumber(2), title: "Design review" });
+
+    const [pilot] = await gatherStandup({ tracker, repoHost }, [project(PILOT, { ui: true })], NOW);
+
+    assert.ok(pilot !== undefined && "waiting" in pilot);
+    assert.equal(pilot.uiChanges?.["ux-review"].outcome, "changes");
+    assert.equal(pilot.uiChanges?.["design-review"].outcome, "open-review");
+  });
+
   it("skips a paused project", async () => {
     const standup = await gatherStandup(
       { tracker: new FakeIssueTracker(), repoHost: new FakeRepoHost() },
