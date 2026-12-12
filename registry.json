@@ -7,10 +7,12 @@
     },
     {
       "repo": "nadav-alon/data-platform",
+      "paused": true,
       "turbo": true
     },
     {
       "repo": "nadav-alon/home-catalogue",
+      "paused": true,
       "turbo": true,
       "ui": true
     },
@@ -38,15 +40,18 @@
     },
     {
       "repo": "nadav-alon/recipes",
+      "paused": true,
       "turbo": true,
       "ui": true
     },
     {
       "repo": "nadav-alon/household-ui",
+      "paused": true,
       "turbo": true
     },
     {
       "repo": "nadav-alon/nutrition",
+      "paused": true,
       "turbo": true,
       "ui": true
     }
