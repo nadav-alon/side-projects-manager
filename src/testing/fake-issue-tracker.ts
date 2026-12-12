@@ -1,4 +1,5 @@
 import type {
+  AppName,
   ApplyReviewTicket,
   BumpTicketText,
   DiscoveredTicketRequest,
@@ -189,7 +190,7 @@ interface Stored {
   /** When the issue was filed: the epoch, long ago, unless a test said otherwise. */
   createdAt: Date;
   /** The app a review's `App:` line names, where a test said so. */
-  app?: string;
+  app?: AppName;
 }
 
 /**
@@ -427,7 +428,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   }
 
   /** Makes `ticket` a review of `app`, as its body's `App: <name>` line would. */
-  forAppOutOfBand(ticket: Ticket, app: string): void {
+  forAppOutOfBand(ticket: Ticket, app: AppName): void {
     const entry = this.#find(ticket);
     if (entry !== undefined) {
       entry.app = app;

@@ -3850,4 +3850,21 @@ describe("ghIssueTracker.listUiReviewTickets apps", () => {
       ["recipes", "catalogue", undefined],
     );
   });
+
+  it("ignores a body whose App line is not exactly `App: <name>`", async (t) => {
+    const bodies = ["app: recipes", "**App:** recipes", "App: recipes (new)", "App: ..", "x App: recipes"];
+    await recordingGh(
+      t,
+      `echo '${JSON.stringify(
+        bodies.map((body, index) => ({ number: index + 1, title: "Review", body, labels: [{ name: "ux-review" }], state: "OPEN", createdAt: "2026-10-30T09:00:00Z", closedAt: "0001-01-01T00:00:00Z" })),
+      )}'`,
+    );
+
+    const reviews = await ghIssueTracker().listUiReviewTickets(PILOT, "ux-review");
+
+    assert.deepEqual(
+      reviews.map(({ app }) => app),
+      bodies.map(() => undefined),
+    );
+  });
 });

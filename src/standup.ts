@@ -1,5 +1,5 @@
 import { errorMessage } from "./error-message.ts";
-import type { RegisteredProject, RepoSlug } from "./ports/index.ts";
+import type { AppName, RegisteredProject, RepoSlug } from "./ports/index.ts";
 import { DESIGN_REVIEW_LABEL, UX_REVIEW_LABEL } from "./ports/index.ts";
 import {
   gatherUiChanges,
@@ -81,7 +81,7 @@ async function gatherSeries(
   ports: StandupPorts,
   repo: RepoSlug,
   now: Date,
-  app?: string,
+  app?: AppName,
 ): Promise<StandupUiChanges> {
   const [ux, design] = await Promise.all([
     gatherUiChanges(ports, repo, UX_REVIEW_LABEL, now, app),

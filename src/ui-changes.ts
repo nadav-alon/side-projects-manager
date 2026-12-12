@@ -1,4 +1,5 @@
 import type {
+  AppName,
   CommitSha,
   ComparedFile,
   IssueTracker,
@@ -27,7 +28,7 @@ const MANIFEST = "package.json";
 const KIT_FOLDER = "ui/";
 
 /** The folder an app lives in, under a monorepo's `apps/`. */
-function appFolder(app: string): string {
+function appFolder(app: AppName): string {
   return `apps/${app}/`;
 }
 
@@ -100,15 +101,22 @@ const REVIEW_INTERVAL_MS = milliseconds(7 * 24 * 60 * 60 * 1000);
 /**
  * Gathers the UI changes in `repo` since its last review of `kind`: the
  * default branch's commit at the instant the closed review with the largest
- * `closedAt` closed, or the repo's first commit where none closed.
+ * `closedAt` closed, or the repo's first commit where none closed. A
+ * monorepo's apps each have a series of their own: given an `app`, "its
+ * reviews" are only those naming it, and the repo-wide reading above holds for
+ * that app alone, so another app's review closing never moves this app's base.
  *
  * An open review wins; then a review of the kind filed less than
  * {@link REVIEW_INTERVAL_MS} before `now`, open or closed, comes back as `recent-review` with no compare
  * made.
  *
- * Given an `app`, the series is that app's alone: only reviews whose `App:`
- * line names it count, and only the UI files under its folder (`apps/<app>/`)
- * or the kit's (`ui/`) are listed. Without one, the repo is one series.
+ * Given an `app`, only the reviews whose `App:` line names it count, and only
+ * the UI files under its folder (`apps/<app>/`) or the kit's (`ui/`) are
+ * listed. A review whose body names no app (see {@link reviewApp}) counts for
+ * no app's series: it neither blocks, sets a base nor starts the 7-day gap.
+ * The household-ui pin change is the repo's, not an app's: it comes back with
+ * every app's changes, even where the app has no UI file. Without an `app`,
+ * the repo is one series and every review counts.
  *
  * The caller supplies a project that declares `ui: true`; this reads no
  * registry.
@@ -118,7 +126,7 @@ export async function gatherUiChanges(
   repo: RepoSlug,
   kind: UiReviewKind,
   now: Date,
-  app?: string,
+  app?: AppName,
 ): Promise<UiChanges | OpenReview | RecentReview> {
   const reviews = (await ports.tracker.listUiReviewTickets(repo, kind)).filter(
     (review) => app === undefined || review.app === app,

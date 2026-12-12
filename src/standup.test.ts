@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { commitSha, issueNumber, repoSlug, type RegisteredProject } from "./ports/index.ts";
+import { appName, commitSha, issueNumber, repoSlug, type RegisteredProject } from "./ports/index.ts";
 import { gatherStandup, renderStandup } from "./standup.ts";
 import { FakeIssueTracker } from "./testing/fake-issue-tracker.ts";
 import { FakeRepoHost } from "./testing/fake-repo-host.ts";
@@ -189,7 +189,7 @@ describe("gatherStandup for a monorepo", () => {
     const tracker = new FakeIssueTracker();
     const repoHost = new FakeRepoHost();
     const open = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Catalogue" });
-    tracker.forAppOutOfBand(open, "catalogue");
+    tracker.forAppOutOfBand(open, appName("catalogue"));
     repoHost.setFirstCommit(PILOT, FIRST);
     repoHost.setComparison(PILOT, FIRST, {
       files: [
@@ -201,7 +201,7 @@ describe("gatherStandup for a monorepo", () => {
 
     const [pilot] = await gatherStandup(
       { tracker, repoHost },
-      [project(PILOT, { ui: true, apps: ["catalogue", "recipes"] })],
+      [project(PILOT, { ui: true, apps: [appName("catalogue"), appName("recipes")] })],
       NOW,
     );
 

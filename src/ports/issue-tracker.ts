@@ -1,3 +1,4 @@
+import { isAppName, type AppName } from "./app-name.ts";
 import { isIssueNumber, type IssueNumber } from "./issue-number.ts";
 import { isModelName, type ModelName } from "./model-name.ts";
 import { isReleaseTag, type ReleaseTag } from "./release-tag.ts";
@@ -701,12 +702,20 @@ export interface UiReviewTicketRecord {
   createdAt: Date;
   closedAt?: Date;
   /** The app the review names on its `App: <name>` line; absent for a single-app project's. */
-  app?: string;
+  app?: AppName;
 }
 
-/** The app a review ticket's body names on a line `App: <name>`, or `undefined` where it names none. */
-export function reviewApp(body: string): string | undefined {
-  return /^App:[ \t]*(\S+)[ \t]*$/m.exec(body)?.[1];
+/**
+ * The app a review ticket's body names, or `undefined` where it names none.
+ *
+ * The line must be exactly `App: <name>` at the start of a line, with `App`
+ * capitalised, a valid {@link AppName} after it and nothing else on the line.
+ * `app: recipes`, `**App:** recipes` and `App: recipes (new)` name no app;
+ * the review then counts for no app's series.
+ */
+export function reviewApp(body: string): AppName | undefined {
+  const named = /^App:[ \t]*(\S+)[ \t]*$/m.exec(body)?.[1];
+  return named !== undefined && isAppName(named) ? named : undefined;
 }
 
 /**

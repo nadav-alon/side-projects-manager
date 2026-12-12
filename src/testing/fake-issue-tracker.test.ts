@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   announcement,
+  appName,
   announcementComment,
   backlogIn,
   ENHANCEMENT_LABEL,
@@ -1317,7 +1318,7 @@ describe("FakeIssueTracker.listUiReviewTickets apps", () => {
     const tracker = new FakeIssueTracker();
     const review = tracker.addUxReviewTicket(PILOT, { number: issueNumber(1), title: "Recipes" });
     tracker.addUxReviewTicket(PILOT, { number: issueNumber(2), title: "Single" });
-    tracker.forAppOutOfBand(review, "recipes");
+    tracker.forAppOutOfBand(review, appName("recipes"));
 
     const listed = await tracker.listUiReviewTickets(PILOT, "ux-review");
 

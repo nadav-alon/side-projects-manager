@@ -267,6 +267,8 @@ export type {
   ReviewFinding,
   Visibility,
 } from "./repo-host.ts";
+export { appName, isAppName } from "./app-name.ts";
+export type { AppName } from "./app-name.ts";
 export { isRepoSlug, repoName, repoOwner, repoSlug, sameRepo } from "./repo-slug.ts";
 export type { RepoOwner, RepoSlug } from "./repo-slug.ts";
 export { isOlderTag, isReleaseTag, releaseTag, releaseTagOfTitle } from "./release-tag.ts";

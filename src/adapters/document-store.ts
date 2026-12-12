@@ -9,6 +9,7 @@ import {
 import path from "node:path";
 
 import type {
+  AppName,
   Budget,
   PullRequestKindKey,
   Day,
@@ -53,6 +54,7 @@ import type {
   WorkedToday,
 } from "../ports/index.ts";
 import {
+  isAppName,
   PULL_REQUEST_KIND_KEYS,
   REGISTRY_FILE,
   DEFAULT_BUDGET,
@@ -416,12 +418,12 @@ function isNotFound(error: unknown): boolean {
 }
 
 /**
- * `{ "projects": [{ "repo": "owner/repo", "paused": true, "turbo": true, "priority": 1, "manager": true, "ui": true }] }`
+ * `{ "projects": [{ "repo": "owner/repo", "paused": true, "turbo": true, "priority": 1, "manager": true, "ui": true, "apps": ["catalogue", "recipes"] }] }`
  *
- * `paused`, `turbo`, `priority`, `manager` and `ui` are optional: a project is
- * registered active, without standing consent to apply its own reviews,
- * without an explicit priority, not the manager's own repo and without a UI,
- * unless the developer says otherwise.
+ * `paused`, `turbo`, `priority`, `manager`, `ui` and `apps` are optional: a project
+ * is registered active, without standing consent to apply its own reviews,
+ * without an explicit priority, not the manager's own repo, without a UI and
+ * as a single app, unless the developer says otherwise.
  */
 function parseRegistry(
   document: unknown,
@@ -495,15 +497,18 @@ function parseRegistry(
  * `"apps": ["catalogue", "recipes"]`: the names of a monorepo's apps. Undefined
  * when omitted or empty.
  */
-function appsField(entry: unknown, where: string): string[] | undefined {
+function appsField(entry: unknown, where: string): AppName[] | undefined {
   const apps = fieldOf(entry, "apps", where);
   if (apps === undefined) {
     return undefined;
   }
-  if (!Array.isArray(apps) || apps.some((app) => typeof app !== "string" || !/^[\w.-]+$/.test(app))) {
+  const names = Array.isArray(apps)
+    ? apps.flatMap((app) => (typeof app === "string" && isAppName(app) ? [app] : []))
+    : [];
+  if (!Array.isArray(apps) || names.length !== apps.length) {
     throw new Error(`${where}: "apps" must be a list of app folder names.`);
   }
-  return apps.length === 0 ? undefined : (apps as string[]);
+  return names.length === 0 ? undefined : names;
 }
 
 /**
