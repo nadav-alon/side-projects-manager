@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { issueNumber, repoSlug, type Ticket } from "../ports/index.ts";
-import { announcementFromReply, announcementJudgePrompt } from "./agent-announcement-judge.ts";
+import { announcementFromReply, announcementJudgeOver, announcementJudgePrompt } from "./agent-announcement-judge.ts";
 
 const TICKET: Ticket = { repo: repoSlug("nadav-alon/pilot"), number: issueNumber(7), title: "Faster search" };
 
@@ -42,5 +42,25 @@ describe("announcementFromReply", () => {
 
   it("refuses a reply of more than two lines", () => {
     assert.throws(() => announcementFromReply("a\nb\nc"), /not one or two lines/);
+  });
+});
+
+describe("announcementJudgeOver", () => {
+  it("asks once more when the first reply is prose, and answers the second", async () => {
+    const replies = ["Can't write this yet.\nI need repo access.\nApprove gh?", "Search is faster."];
+    const prompts: string[] = [];
+    const judge = announcementJudgeOver(async (prompt) => {
+      prompts.push(prompt);
+      return replies[prompts.length - 1] ?? "";
+    });
+
+    assert.equal(await judge.judge({ ticket: { ...TICKET, supertask: true }, body: "" }), "Search is faster.");
+    assert.equal(prompts.length, 2);
+  });
+
+  it("fails, posting nothing, when the second reply is prose too", async () => {
+    const judge = announcementJudgeOver(async () => "a\nb\nc");
+
+    await assert.rejects(judge.judge({ ticket: TICKET, body: "" }), /not one or two lines/);
   });
 });

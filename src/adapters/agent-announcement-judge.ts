@@ -54,22 +54,45 @@ export function announcementFromReply(reply: string): Announcement | undefined {
   return text;
 }
 
+/** Runs the judge's agent on `prompt` and answers its reply. */
+export type JudgeRun = (prompt: string) => Promise<string>;
+
+const runAgent: JudgeRun = (prompt) =>
+  new Promise<string>((resolve, reject) => {
+    const child = execFile(
+      AGENT,
+      ["--print", "--model", JUDGE_MODEL, "--tools", ""],
+      { maxBuffer: 1024 * 1024 },
+      (error, stdout) => (error === null ? resolve(stdout) : reject(error)),
+    );
+    child.stdin?.end(prompt);
+  });
+
+/** The judge over `run`: a reply that is neither an announcement nor NONE is asked for once more, with the rule restated, before it fails. */
+export function announcementJudgeOver(run: JudgeRun): AnnouncementJudge {
+  return {
+    async judge(subject: AnnouncementSubject): Promise<Announcement | undefined> {
+      const prompt = announcementJudgePrompt(subject);
+      let announcement: Announcement | undefined;
+      try {
+        announcement = announcementFromReply(await run(prompt));
+      } catch {
+        const retry = [
+          prompt,
+          "",
+          `Your previous reply was not usable. Answer now with one or two lines of announcement${
+            subject.ticket.supertask === true ? "" : ` or the single word ${NO_ANNOUNCEMENT}`
+          }, nothing else.`,
+        ].join("\n");
+        announcement = announcementFromReply(await run(retry));
+      }
+      if (announcement === undefined && subject.ticket.supertask === true) {
+        throw new Error("The judge wrote no announcement for a supertask.");
+      }
+      return announcement;
+    },
+  };
+}
+
 /** The judge as one non-interactive agent call on the cheap model. */
-export const agentAnnouncementJudge: AnnouncementJudge = {
-  async judge(subject: AnnouncementSubject): Promise<Announcement | undefined> {
-    const reply = await new Promise<string>((resolve, reject) => {
-      const child = execFile(
-        AGENT,
-        ["--print", "--model", JUDGE_MODEL, "--tools", ""],
-        { maxBuffer: 1024 * 1024 },
-        (error, stdout) => (error === null ? resolve(stdout) : reject(error)),
-      );
-      child.stdin?.end(announcementJudgePrompt(subject));
-    });
-    const announcement = announcementFromReply(reply);
-    if (announcement === undefined && subject.ticket.supertask === true) {
-      throw new Error("The judge wrote no announcement for a supertask.");
-    }
-    return announcement;
-  },
-};
+export const agentAnnouncementJudge: AnnouncementJudge = announcementJudgeOver(runAgent);
