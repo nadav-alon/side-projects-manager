@@ -484,7 +484,7 @@ test('start board runs the board from the checkout on the port the link names, d
   const [shell, flag, script, name, checkout] = ran[0].argv
   expect([shell, flag, name, checkout, ran[0].cwd]).toEqual(['bash', '-c', 'board', HOME, '/elsewhere/home'])
   expect(script).toContain('export BOARD_PORT=4646')
-  expect(script).toContain('setsid nohup node --watch --watch-preserve-output src/bin/board.ts')
+  expect(script).toContain('setsid nohup node src/bin/board-dev.ts')
   expect(await texts(ui)).toContain('Started the board at http://127.0.0.1:4646/')
 })
 

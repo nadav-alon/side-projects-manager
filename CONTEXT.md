@@ -51,7 +51,7 @@ tickets **Worked today**, but cannot see which pull requests a live run holds, s
 still show as selectable. Its Queue tab, the default, lists each project in the loop's walk order
 with its verdict, its eligible tickets in selection order, then its blocked tickets and supertasks
 greyed with the reason; a refresh button re-reads, and nothing polls. It serves on port 4646 unless
-`BOARD_PORT` says otherwise, the address the loop pane links to and starts it on. `npm run board` runs it
+`BOARD_PORT` says otherwise, the address the loop pane links to. `npm run board`, and the loop pane when it starts the board, run it
 under a watcher of its directories, so every pull that changes it restarts it, and an open page reloads onto the new version.
 _Avoid_: dashboard
 
