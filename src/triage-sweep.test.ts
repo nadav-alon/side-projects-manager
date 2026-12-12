@@ -15,10 +15,10 @@ function world() {
   const clock = new FakeClock();
   const store = new FakeStore();
   const state = invocationState({ store }, { projects: new Map() }, day("2026-12-11"), () => ({}));
-  const sweep = () => triageSweep({ tracker, triageJudge, clock }, state, PILOT);
+  const sweep = () => triageSweep({ tracker, triageJudge, clock, store }, state, PILOT);
   const triage = (number: number, opts?: Parameters<FakeIssueTracker["addNeedsTriageTicket"]>[2]): Ticket =>
     tracker.addNeedsTriageTicket(PILOT, { number: issueNumber(number), title: `Ticket ${number}` }, opts);
-  return { tracker, triageJudge, clock, sweep, triage };
+  return { tracker, triageJudge, clock, store, sweep, triage };
 }
 
 describe("triageSweep", () => {
@@ -113,10 +113,10 @@ describe("triageSweep", () => {
     const w = world();
     const ticket = w.triage(7);
     w.triageJudge.answers(7, { kind: "ready-for-agent", fact: "one seam" });
-    const failing = { ...w.tracker, listNeedsTriage: (r: typeof PILOT) => w.tracker.listNeedsTriage(r), moveOutOfTriage: (t: Ticket, d: Parameters<FakeIssueTracker["moveOutOfTriage"]>[1]) => w.tracker.moveOutOfTriage(t, d), blockOnIfOpen: (t: Ticket, b: Parameters<FakeIssueTracker["blockOnIfOpen"]>[1]) => w.tracker.blockOnIfOpen(t, b), comment: () => Promise.reject(new Error("comment down")) };
+    const failing = { listOpenIssues: (r: typeof PILOT) => w.tracker.listOpenIssues(r), hasDeveloperDecisionSince: (t: Ticket, s: Date) => w.tracker.hasDeveloperDecisionSince(t, s), returnHandedBack: (t: Ticket) => w.tracker.returnHandedBack(t), listNeedsTriage: (r: typeof PILOT) => w.tracker.listNeedsTriage(r), moveOutOfTriage: (t: Ticket, d: Parameters<FakeIssueTracker["moveOutOfTriage"]>[1]) => w.tracker.moveOutOfTriage(t, d), blockOnIfOpen: (t: Ticket, b: Parameters<FakeIssueTracker["blockOnIfOpen"]>[1]) => w.tracker.blockOnIfOpen(t, b), comment: () => Promise.reject(new Error("comment down")) };
     const state = invocationState({ store: new FakeStore() }, { projects: new Map() }, day("2026-12-11"), () => ({}));
 
-    const outcome = await triageSweep({ tracker: failing, triageJudge: w.triageJudge, clock: w.clock }, state, PILOT);
+    const outcome = await triageSweep({ tracker: failing, triageJudge: w.triageJudge, clock: w.clock, store: w.store }, state, PILOT);
 
     assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-agent"]);
     assert.deepEqual(outcome.applied.map(({ action }) => action), ["ready-for-agent"]);
@@ -160,5 +160,52 @@ describe("triageSweep", () => {
     await w.sweep();
 
     assert.ok(!w.tracker.labelsOf(ticket).includes("turboable"));
+  });
+
+  describe("a handed-back ticket a developer decision answers", () => {
+    const FILED = new Date("2026-12-10T09:00:00.000Z");
+    const ANSWERED = new Date("2026-12-11T09:00:00.000Z");
+
+    async function handedBack(w: ReturnType<typeof world>, number: number, kind: "correction" | "clarification" | "prerequisite" | "suggestion" = "correction") {
+      const ticket = w.tracker.addEligibleTicket(PILOT, { number: issueNumber(number), title: `Ticket ${number}` });
+      await w.tracker.handBack(ticket, "Handed back.");
+      await w.store.recordDiscoveries([{ repo: PILOT, number: ticket.number, kind, title: "Found", filedAt: FILED }]);
+      return ticket;
+    }
+
+    it("returns to ready-for-agent, drops its recorded discovery and says so", async () => {
+      const w = world();
+      const ticket = await handedBack(w, 5);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED);
+
+      const outcome = await w.sweep();
+
+      assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-agent"]);
+      assert.deepEqual(await w.store.loadRecordedDiscoveries(), []);
+      assert.deepEqual(outcome.applied.map(({ ticket: t, action }) => [t.number, action]), [[5, "ready-for-agent"]]);
+      assert.match(w.tracker.comments[0]?.comment ?? "", /^Decision \(standup, \d{4}-\d{2}-\d{2}\): ready-for-agent, because /);
+    });
+
+    it("leaves a ticket whose only decision predates the discovery", async () => {
+      const w = world();
+      const ticket = await handedBack(w, 5, "clarification");
+      w.tracker.addDeveloperDecision(ticket, new Date("2026-12-09T09:00:00.000Z"));
+
+      const outcome = await w.sweep();
+
+      assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-human"]);
+      assert.equal((await w.store.loadRecordedDiscoveries()).length, 1);
+      assert.deepEqual(outcome.applied, []);
+    });
+
+    it("leaves a handed-back ticket whose discovery is a prerequisite or a suggestion", async () => {
+      const w = world();
+      const ticket = await handedBack(w, 5, "prerequisite");
+      w.tracker.addDeveloperDecision(ticket, ANSWERED);
+
+      await w.sweep();
+
+      assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-human"]);
+    });
   });
 });

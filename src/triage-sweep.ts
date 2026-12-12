@@ -1,4 +1,5 @@
 import { errorMessage } from "./error-message.ts";
+import { returnAnsweredHandBacks, type AnsweredHandBackPorts } from "./answered-hand-back.ts";
 import type { InvocationState } from "./invocation-state.ts";
 import type {
   Clock,
@@ -14,8 +15,9 @@ import type {
 } from "./ports/index.ts";
 
 /** The verbs the sweep calls, narrowed to what it needs. */
-export interface TriageSweepPorts {
-  tracker: Pick<IssueTracker, "listNeedsTriage" | "moveOutOfTriage" | "comment" | "blockOnIfOpen">;
+export interface TriageSweepPorts extends AnsweredHandBackPorts {
+  tracker: AnsweredHandBackPorts["tracker"] &
+    Pick<IssueTracker, "listNeedsTriage" | "moveOutOfTriage" | "comment" | "blockOnIfOpen">;
   triageJudge: TriageJudge;
   clock: Pick<Clock, "now">;
 }
@@ -93,6 +95,10 @@ export async function triageSweep(
         outcome.error = errorMessage(error);
       }
     }
+    await returnAnsweredHandBacks(ports, repo, async (applied) => {
+      outcome.applied.push(applied);
+      await comment(ports, applied);
+    });
     if (forks.size > 0 || judged.size > 0) {
       state.recordTriageJudged(repo, forks);
     }

@@ -1498,6 +1498,20 @@ export interface IssueTracker {
   blockOnIfOpen(ticket: Ticket, prerequisite: IssueReference): Promise<boolean>;
 
   /**
+   * Whether a comment on `ticket` opens with `Decision (developer,` and was
+   * posted at or after `since`: the developer has answered since then. A read
+   * that fails throws, since it says nothing about the ticket.
+   */
+  hasDeveloperDecisionSince(ticket: IssueReference, since: Date): Promise<boolean>;
+
+  /**
+   * Puts a handed-back `ticket` back in the queue: takes `ready-for-human`
+   * off it and puts `ready-for-agent` on, and touches nothing else — never a
+   * grant, which only a developer gives.
+   */
+  returnHandedBack(ticket: IssueReference): Promise<void>;
+
+  /**
    * Whether `ticket` is open and carries `ready-for-human`: still waiting on
    * the developer. `false` for a closed ticket and for one that does not
    * exist, as `blockOnIfOpen`'s own read of a prerequisite is; a read that
