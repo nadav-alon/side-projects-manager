@@ -103,6 +103,12 @@ export interface ProjectState {
    * the sweep reads as 30 days back. See `CONTEXT.md`'s "Announcement sweep".
    */
   announcementWatermark?: Date;
+  /**
+   * The needs-triage tickets the triage sweep judged a fork, by number, each
+   * with the `updatedAt` it had then: one is not judged again until it
+   * changes. Absent means none recorded. See `CONTEXT.md`'s "Triage sweep".
+   */
+  triageJudged?: ReadonlyMap<IssueNumber, Date>;
   /** Every run made against this project, oldest first. */
   runs: RunCost[];
 }
@@ -113,6 +119,14 @@ export function withAnnouncementWatermark(
   at: Date,
 ): ProjectState {
   return { runs: [], ...previous, announcementWatermark: at };
+}
+
+/** `previous` with its judged forks replaced by `judged`; the rest of it untouched. */
+export function withTriageJudged(
+  previous: ProjectState | undefined,
+  judged: ReadonlyMap<IssueNumber, Date>,
+): ProjectState {
+  return { runs: [], ...previous, triageJudged: judged };
 }
 
 /**

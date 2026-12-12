@@ -3884,3 +3884,57 @@ describe("ghIssueTracker.listUiReviewTickets apps", () => {
     );
   });
 });
+
+describe("ghIssueTracker.listNeedsTriage and moveOutOfTriage", () => {
+  const PILOT = repoSlug("nadav-alon/pilot");
+  const issue = (fields: Record<string, unknown>) => ({
+    number: 7,
+    title: "Triage me",
+    body: "The body",
+    blockedBy: { nodes: [] },
+    parent: null,
+    labels: [{ name: "needs-triage" }],
+    comments: [{ body: "First" }, { body: "Second" }],
+    updatedAt: "2026-12-10T10:00:00Z",
+    ...fields,
+  });
+
+  it("lists the open needs-triage issues with their comments, open blockers and last change", async (t) => {
+    const gh = await recordingGh(
+      t,
+      `echo '${JSON.stringify([
+        issue({
+          blockedBy: {
+            nodes: [
+              { number: 3, state: "OPEN", url: "https://github.com/nadav-alon/other/issues/3" },
+              { number: 4, state: "CLOSED", url: "https://github.com/nadav-alon/pilot/issues/4" },
+            ],
+          },
+        }),
+      ])}'`,
+    );
+
+    const [candidate] = await ghIssueTracker().listNeedsTriage(PILOT);
+
+    assert.equal(candidate?.ticket.number, 7);
+    assert.equal(candidate?.body, "The body");
+    assert.deepEqual(candidate?.comments, ["First", "Second"]);
+    assert.deepEqual(candidate?.openBlockers, [{ repo: "nadav-alon/other", number: 3 }]);
+    assert.deepEqual(candidate?.updatedAt, new Date("2026-12-10T10:00:00Z"));
+    const call = (await gh.calls())[0] ?? [];
+    assert.equal(call[call.indexOf("--label") + 1], NEEDS_TRIAGE_LABEL);
+    assert.equal(call[call.indexOf("--state") + 1], "open");
+  });
+
+  it("swaps needs-triage for the destination in one edit, adding no grant", async (t) => {
+    const gh = await recordingGh(t, "true");
+
+    await ghIssueTracker().moveOutOfTriage({ repo: PILOT, number: issueNumber(7) }, "ready-for-agent");
+
+    const edit = callWith(await gh.calls(), "issue", "edit");
+    assert.ok(edit);
+    assert.equal(valueOf(edit, "--remove-label"), NEEDS_TRIAGE_LABEL);
+    assert.equal(valueOf(edit, "--add-label"), READY_FOR_AGENT_LABEL);
+    assert.ok(!edit.includes("turboable"));
+  });
+});
