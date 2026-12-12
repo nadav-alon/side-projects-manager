@@ -36,6 +36,18 @@ describe("triageSweep", () => {
     );
   });
 
+  it("makes a person-only ticket ready-for-human the same way", async () => {
+    const w = world();
+    const ticket = w.triage(8);
+    w.triageJudge.answers(8, { kind: "ready-for-human", fact: "it needs a purchase" });
+
+    const outcome = await w.sweep();
+
+    assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-human"]);
+    assert.match(w.tracker.comments[0]?.comment ?? "", /^Decision \(standup, \d{4}-\d{2}-\d{2}\): ready-for-human, because it needs a purchase\.$/);
+    assert.deepEqual(outcome.applied.map(({ action }) => action), ["ready-for-human"]);
+  });
+
   it("never grants turboable", async () => {
     const w = world();
     const ticket = w.triage(7);

@@ -73,6 +73,8 @@ async function apply(
   switch (verdict.kind) {
     case "ready-for-agent":
       return moveTo(ports, ticket, "ready-for-agent", verdict.fact);
+    case "ready-for-human":
+      return moveTo(ports, ticket, "ready-for-human", verdict.fact);
     default:
       return undefined;
   }
