@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { commitSha, issueNumber, repoSlug, type RegisteredProject } from "./ports/index.ts";
-import { gatherStandup } from "./standup.ts";
+import { gatherStandup, renderStandup } from "./standup.ts";
 import { FakeIssueTracker } from "./testing/fake-issue-tracker.ts";
 import { FakeRepoHost } from "./testing/fake-repo-host.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
 const ATLAS = repoSlug("nadav-alon/atlas");
 const FIRST = commitSha("1111111111111111111111111111111111111111");
+const SECOND = commitSha("2222222222222222222222222222222222222222");
 const NOW = new Date("2026-12-11T12:00:00Z");
 
 function project(repo: typeof PILOT, rest: Partial<RegisteredProject> = {}): RegisteredProject {
@@ -37,6 +38,109 @@ describe("gatherStandup", () => {
     });
     assert.ok(atlas !== undefined && "waiting" in atlas);
     assert.equal(atlas.uiChanges, undefined);
+  });
+
+  it("prints a design-review sharing the UX kind's base as same-as", async () => {
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
+
+    const [pilot] = await gatherStandup({ tracker: new FakeIssueTracker(), repoHost }, [project(PILOT, { ui: true })], NOW);
+
+    assert.ok(pilot !== undefined && "waiting" in pilot);
+    assert.equal(pilot.uiChanges?.["ux-review"].outcome, "changes");
+    assert.deepEqual(pilot.uiChanges?.["design-review"], { outcome: "same-as", kind: "ux-review" });
+  });
+
+  it("prints both kinds as gathered when a kind has an open review", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
+    tracker.addDesignReviewTicket(PILOT, { number: issueNumber(2), title: "Design review" });
+
+    const [pilot] = await gatherStandup({ tracker, repoHost }, [project(PILOT, { ui: true })], NOW);
+
+    assert.ok(pilot !== undefined && "waiting" in pilot);
+    assert.equal(pilot.uiChanges?.["ux-review"].outcome, "changes");
+    assert.equal(pilot.uiChanges?.["design-review"].outcome, "open-review");
+  });
+
+  it("prints both kinds as gathered when their bases differ", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.addDefaultBranchCommit(PILOT, new Date("2026-10-01T00:00:00Z"), SECOND);
+    repoHost.setComparison(PILOT, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
+    repoHost.setComparison(PILOT, SECOND, { files: [{ path: "b.tsx", patch: "y" }], cutOff: false });
+    const uxReview = tracker.addUxReviewTicket(PILOT, { number: issueNumber(2), title: "UX review" });
+    tracker.closeOutOfBand(uxReview, new Date("2026-10-02T00:00:00Z"));
+
+    const [pilot] = await gatherStandup({ tracker, repoHost }, [project(PILOT, { ui: true })], NOW);
+
+    assert.ok(pilot !== undefined && "waiting" in pilot);
+    assert.deepEqual(pilot.uiChanges?.["ux-review"], {
+      outcome: "changes",
+      base: SECOND,
+      files: [{ path: "b.tsx" }],
+      tooBig: false,
+    });
+    assert.deepEqual(pilot.uiChanges?.["design-review"], {
+      outcome: "changes",
+      base: FIRST,
+      files: [{ path: "a.tsx" }],
+      tooBig: false,
+    });
+  });
+
+  it("prints both kinds as gathered when the design-review kind has a recent review", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
+    const design = tracker.addDesignReviewTicket(PILOT, { number: issueNumber(2), title: "Design review" });
+    tracker.createdOutOfBand(design, new Date("2026-12-10T00:00:00Z"));
+    tracker.closeOutOfBand(design, new Date("2026-12-10T06:00:00Z"));
+
+    const [pilot] = await gatherStandup({ tracker, repoHost }, [project(PILOT, { ui: true })], NOW);
+
+    assert.ok(pilot !== undefined && "waiting" in pilot);
+    assert.equal(pilot.uiChanges?.["ux-review"].outcome, "changes");
+    assert.equal(pilot.uiChanges?.["design-review"].outcome, "recent-review");
+  });
+
+  it("prints both kinds as gathered when the UX kind has a recent review", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [{ path: "a.tsx", patch: "x" }], cutOff: false });
+    const ux = tracker.addUxReviewTicket(PILOT, { number: issueNumber(2), title: "UX review" });
+    tracker.createdOutOfBand(ux, new Date("2026-12-10T00:00:00Z"));
+    tracker.closeOutOfBand(ux, new Date("2026-12-10T06:00:00Z"));
+
+    const [pilot] = await gatherStandup({ tracker, repoHost }, [project(PILOT, { ui: true })], NOW);
+
+    assert.ok(pilot !== undefined && "waiting" in pilot);
+    assert.equal(pilot.uiChanges?.["ux-review"].outcome, "recent-review");
+    assert.equal(pilot.uiChanges?.["design-review"].outcome, "changes");
+  });
+
+  it("renders the standup as exactly its compact JSON, unindented", () => {
+    const input = [
+      {
+        repo: PILOT,
+        waiting: {
+          issuesByLabel: { "ready-for-agent": [{ number: issueNumber(1), title: "two  spaces\nand a newline" }] },
+        },
+        uiChanges: {
+          "ux-review": { outcome: "changes", base: FIRST, files: [{ path: "a.tsx" }], tooBig: false },
+          "design-review": { outcome: "same-as", kind: "ux-review" },
+        },
+      },
+      { repo: ATLAS, error: "x  y" },
+    ] as unknown as Parameters<typeof renderStandup>[0];
+
+    assert.equal(renderStandup(input), JSON.stringify(input));
   });
 
   it("skips a paused project", async () => {
