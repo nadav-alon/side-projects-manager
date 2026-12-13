@@ -29,9 +29,13 @@ A **thread** is either:
 - an unresolved review thread, or
 - a review with a non-empty top-level `body` (it has no thread of its own; its reply goes on the pull request).
 
-Drop any thread whose last comment carries the marker `<!-- apply-pr-review -->`: it was answered by an earlier run of this skill and nobody has spoken since. Done when you hold a numbered list of every remaining thread: id, file and line (if any), and the full comment text.
+Drop any thread whose last comment carries the marker `<!-- apply-pr-review -->`: it was answered by an earlier run of this skill and nobody has spoken since.
 
-If the list is empty, report that and stop.
+Then keep only the developer's own. The developer is the account the run's `gh` is signed in as (`gh api user --jq .login`), which is also the account a review run posts as. A review thread's author is its first comment's `author.login`; a review body's is the review's. Compare logins exactly. Every thread by any other account is **skipped**: not decided, not applied, not replied to, not resolved. Keep a separate list of the skipped, each with its author, file and line (or "review body") and the first line of its text.
+
+Done when you hold a numbered list of every remaining thread: id, file and line (if any), and the full comment text, and the skipped list beside it.
+
+If the list is empty, report that and stop: with only skipped threads left, that is a clean apply-review, and the report (step 8) is the skipped list.
 
 ## 3. Load what the review is judged against
 
@@ -82,6 +86,8 @@ Done when every thread from step 2 has exactly one reply whose last line is the 
 
 ## 8. Report
 
-One line per thread: verdict, file:line or "review body", commit or reason. Then the pushed head commit.
+One line per thread: verdict, file:line or "review body", commit or reason. Then the pushed head commit (none if nothing was pushed).
+
+Then a `Skipped` section with one line per skipped thread from step 2: author, file:line or "review body". Every skipped thread is listed, so the developer can read it; none is silently dropped. Write `Skipped: none` when there were none.
 
 The pull request's draft state, reviewers, and labels stay as they were: acting on a review ends at the push and the replies.
