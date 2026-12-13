@@ -816,7 +816,7 @@ export type MergeGate =
    * to report at all: the implementation ticket unresolvable, missing a run
    * span, or never labelled `turboable` in the first place.
    */
-  | { kind: "not-turboable"; reason: string; declinedGrant?: "too-late" | "inside-run-span" }
+  | { kind: "not-turboable"; reason: string; declinedGrant?: "too-late" | "inside-run-span" | "no-grant-record" }
   /**
    * The gate never settled eligibility: reading the implementation ticket's
    * turboable timeline itself failed, so whether it carried `turboable` in

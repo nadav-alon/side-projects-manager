@@ -3546,9 +3546,9 @@ describe("morningLoop", () => {
          */
         function queuedTurboableReview(
           ports: FakePorts,
-          { turbo = true, grantedAt = GRANTED_IN_TIME } = {},
+          { turbo = true, grantedAt = GRANTED_IN_TIME, manager = false } = {},
         ): Ticket {
-          ports.store.register(PILOT, { turbo });
+          ports.store.register(PILOT, { turbo, ...(manager && { manager: true as const }) });
           const implementation = ports.tracker.addEligibleTicket(PILOT, {
             number: IMPLEMENTATION,
             title: "Add the thing",
@@ -3742,6 +3742,54 @@ describe("morningLoop", () => {
           );
           const body = ports.tracker.summaries[0]?.body ?? "";
           assert.match(body, /its turboable grant didn't count, since it was clicked on GitHub while a run was going/);
+        });
+
+        describe("on the manager's own repo", () => {
+          it("merges a turboable ticket that has a grant record", async () => {
+            const ports = fakePorts();
+            const implementation = queuedTurboableReview(ports, { manager: true });
+            ports.store.markGranted({ repo: PILOT, number: IMPLEMENTATION }, GRANTED_IN_TIME);
+            postedACleanReview(ports);
+
+            const report = await morningLoop(ports);
+
+            assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+            const outcome = report.iterations[0];
+            assert.deepEqual(
+              outcome?.kind === "reviewed" ? outcome.merge : undefined,
+              { kind: "merged", implementationTicket: implementation },
+            );
+          });
+
+          it("does not merge a turboable label with no grant record, saying so and naming npm run grant", async () => {
+            const ports = fakePorts();
+            queuedTurboableReview(ports, { manager: true });
+            postedACleanReview(ports);
+
+            const report = await morningLoop(ports);
+
+            assert.deepEqual(ports.repoHost.merged, []);
+            const outcome = report.iterations[0];
+            assert.equal(
+              outcome?.kind === "reviewed" && outcome.merge?.kind === "not-turboable"
+                ? outcome.merge.declinedGrant
+                : undefined,
+              "no-grant-record",
+            );
+            const body = ports.tracker.summaries[0]?.body ?? "";
+            assert.match(body, /its turboable grant didn't count, since the manager's own repo needs a grant record/);
+            assert.match(body, /npm run grant -- O\/R#n/);
+          });
+
+          it("leaves every other project unaffected: the label alone still merges", async () => {
+            const ports = fakePorts();
+            queuedTurboableReview(ports);
+            postedACleanReview(ports);
+
+            await morningLoop(ports);
+
+            assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+          });
         });
 
         describe("with a grant record", () => {

@@ -92,6 +92,8 @@ import {
   declaredSize,
   ticketKind,
   ticketKey,
+  grantLabelOf,
+  TURBOABLE_LABEL,
   ticketReference,
   tokenCount,
   type EffortLevel,
@@ -2154,7 +2156,9 @@ async function runReview(
   // takes it, and its parent, out of the backlog the lookup reads. Caught
   // by `implementationTicketOrUndefined`.
   const implementation = await implementationTicketOrUndefined(ports, ticket);
-  const mergeGateContext: MergeGateContext | undefined = turbo ? { implementation, invocation } : undefined;
+  const mergeGateContext: MergeGateContext | undefined = turbo
+    ? { implementation, invocation, ...(project.manager !== undefined && { requireGrantRecord: true as const }) }
+    : undefined;
 
   const result = await runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
     // As `attemptRun`: two distinct calls so each resolves the `Sandbox.review`
@@ -2583,6 +2587,11 @@ async function announceSupertask(
 interface MergeGateContext {
   implementation: Ticket | undefined;
   invocation: Pick<RunRecording, "runSpans" | "grants" | "consumeGrant" | "deferMerge">;
+  /**
+   * Set on the manager's own repo: its pull requests become host code, so the
+   * `turboable` label counts only with a grant record (ADR 0009).
+   */
+  requireGrantRecord?: true;
 }
 
 /**
@@ -2605,9 +2614,14 @@ async function mergeGateContextFor(
   ticket: PullRequestTicket,
   invocation: RunRecording,
   turbo: boolean,
+  manager: boolean,
 ): Promise<MergeGateContext | undefined> {
   return turbo
-    ? { implementation: await implementationTicketOrUndefined(ports, ticket), invocation }
+    ? {
+        implementation: await implementationTicketOrUndefined(ports, ticket),
+        invocation,
+        ...(manager && { requireGrantRecord: true as const }),
+      }
     : undefined;
 }
 
@@ -2648,7 +2662,7 @@ async function runApplyReview(
     return resolved;
   }
 
-  const mergeGateContext = await mergeGateContextFor(ports, ticket, invocation, turbo);
+  const mergeGateContext = await mergeGateContextFor(ports, ticket, invocation, turbo, manager !== undefined);
 
   const startedAt = ports.clock.now();
   let before: ApplyReviewAnswers;
@@ -3420,6 +3434,19 @@ async function decideMerge(
         return { kind: "timeline-unreadable", error: `unrecognised turboable consent reason: ${String(unhandled)}` };
       }
     }
+  }
+
+  if (
+    context.requireGrantRecord === true &&
+    !grants.some(
+      (grant) => ticketKey(grant) === ticketKey(implementation) && grantLabelOf(grant) === TURBOABLE_LABEL,
+    )
+  ) {
+    return {
+      kind: "not-turboable",
+      reason: "turboable on the manager's own repo counts only with a grant record",
+      declinedGrant: "no-grant-record",
+    };
   }
 
   // Checks the caller's ready-mark already read are not waited on again, but

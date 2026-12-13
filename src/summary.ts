@@ -2319,9 +2319,14 @@ function mergeGateWaitingLine(
     case "timeline-unreadable":
       return timelineUnreadableWaitingLine(repo, pullRequest, merge.error);
     case "not-turboable":
-      return merge.declinedGrant === "inside-run-span"
-        ? `- ${repo}: ${pullRequest} — ready for review; its turboable grant didn't count, since it was clicked on GitHub while a run was going — grant future tickets with \`${GRANT_COMMAND}\``
-        : undefined;
+      switch (merge.declinedGrant) {
+        case "inside-run-span":
+          return `- ${repo}: ${pullRequest} — ready for review; its turboable grant didn't count, since it was clicked on GitHub while a run was going — grant future tickets with \`${GRANT_COMMAND}\``;
+        case "no-grant-record":
+          return `- ${repo}: ${pullRequest} — ready for review; its turboable grant didn't count, since the manager's own repo needs a grant record — grant future tickets with \`${GRANT_COMMAND}\``;
+        default:
+          return undefined;
+      }
     default:
       return undefined;
   }
