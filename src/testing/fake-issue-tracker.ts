@@ -17,7 +17,6 @@ import type {
   RecentlyClosedIssues,
   LandedAnnouncements,
   ClosedForAnnouncement,
-  AuthoredComment,
   TriageCandidate,
   TriageDestination,
   OpenIssues,
@@ -70,6 +69,7 @@ import {
   uxScriptTicketLabels,
   ticketReference,
   repoOwner,
+  isRepoOwner,
   type RepoOwner,
   grantConsentAt,
 } from "../ports/index.ts";
@@ -195,6 +195,8 @@ interface Stored {
   notPlanned?: boolean;
   /** The plain comments posted on the issue, in order. */
   comments?: string[];
+  /** Who opened a needs-triage ticket and who wrote each comment it was seeded with, where a test said so. */
+  triage?: { openedBy: string; comments: { author: string; body: string }[] };
   /** When the issue was filed: the epoch, long ago, unless a test said otherwise. */
   createdAt: Date;
   /** The app a review's `App:` line names, where a test said so. */
@@ -1020,7 +1022,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       comments = [],
       updatedAt = new Date(0),
       author = repoOwner(repo),
-    }: { body?: string; comments?: (string | AuthoredComment)[]; updatedAt?: Date; author?: string } = {},
+    }: { body?: string; comments?: (string | { author: string; body: string })[]; updatedAt?: Date; author?: string } = {},
   ): Ticket {
     const added = this.#add(repo, ticket, NEEDS_TRIAGE_LABEL);
     const entry = this.#find(added);
@@ -1028,16 +1030,15 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       entry.body = body;
       entry.updatedAt = updatedAt;
       entry.comments = comments.map((comment) => (typeof comment === "string" ? comment : comment.body));
-      this.#triageAuthors.set(ticketReference(added), {
-        opened: author,
-        commented: comments.map((comment) => (typeof comment === "string" ? repoOwner(repo) : comment.author)),
-      });
+      entry.triage = {
+        openedBy: author,
+        comments: comments.map((comment) =>
+          typeof comment === "string" ? { author: repoOwner(repo), body: comment } : comment,
+        ),
+      };
     }
     return added;
   }
-
-  /** Who opened a needs-triage ticket and who wrote each comment it was seeded with; the rest are the developer's. */
-  readonly #triageAuthors = new Map<string, { opened: string; commented: string[] }>();
 
   readonly #developerDecisions = new Map<string, { at: Date; author: RepoOwner }[]>();
 
@@ -1049,7 +1050,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
 
   async hasDeveloperDecisionSince(ticket: IssueReference, since: Date): Promise<boolean> {
     return (this.#developerDecisions.get(ticketReference(ticket)) ?? []).some(
-      ({ at, author }) => author.toLowerCase() === repoOwner(ticket.repo).toLowerCase() && at.getTime() >= since.getTime(),
+      ({ at, author }) => isRepoOwner(ticket.repo, author) && at.getTime() >= since.getTime(),
     );
   }
 
@@ -1079,16 +1080,14 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       const ticket = this.#ticketOf(entry);
       const sameRepo = (entry.issue.openBlockerNumbers ?? []).map((number) => ({ repo, number }));
       const named = this.#namedPrerequisites.get(ticketReference(ticket)) ?? [];
-      const authors = this.#triageAuthors.get(ticketReference(ticket));
       return [
         {
           ticket,
-          author: authors?.opened ?? repoOwner(repo),
+          author: entry.triage?.openedBy ?? repoOwner(repo),
           body: entry.body ?? "",
-          comments: (entry.comments ?? []).map((body, index) => ({
-            author: authors?.commented[index] ?? repoOwner(repo),
-            body,
-          })),
+          comments: (entry.triage?.comments ?? (entry.comments ?? []).map((body) => ({ author: repoOwner(repo), body })))
+            .filter(({ author }) => isRepoOwner(repo, author))
+            .map(({ body }) => body),
           openBlockers: [...sameRepo, ...named].filter((blocker) => this.#stillOpen(blocker)),
           updatedAt: entry.updatedAt ?? new Date(0),
         },

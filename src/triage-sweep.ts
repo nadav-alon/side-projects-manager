@@ -81,9 +81,7 @@ export async function triageSweep(
         const verdict = await ports.triageJudge.judge({
           ticket: candidate.ticket,
           body: candidate.body,
-          comments: candidate.comments
-            .filter(({ author }) => isRepoOwner(repo, author))
-            .map(({ body }) => body),
+          comments: candidate.comments,
           openBlockers: candidate.openBlockers,
         });
         const applied = await apply(ports, candidate, verdict);

@@ -218,7 +218,7 @@ _Avoid_: repo (when the project is meant), app, package
 
 **Developer** (as an author):
 The account that owns a project's repo: the `owner` of its repo slug, compared with a comment's
-author login as the repo host reports it. Never read from a comment's text, so a comment that says
+or a ticket's author login as the repo host reports it. Never read from a comment's text, so a comment that says
 `Decision (developer, …)` counts only when that account wrote it, and no login is hard-coded.
 _Avoid_: user, maintainer
 
@@ -566,7 +566,8 @@ model (haiku, the `TriageJudge`) reads the ticket and its comments and answers o
 fork; code applies the action. The judge reads only the **developer's** text: comments by any
 other account are left out of what it receives, and a ticket another account opened is never
 judged, left untouched. Every other ticket is a fork: it stays `needs-triage`, untouched,
-and is not judged again until its `updatedAt` changes, which State records per project. Each
+and is not judged again until its `updatedAt` changes, which State records per project; a ticket another
+account opened is not a fork and is not recorded. Each
 applied item gets a `Decision (standup, <date>)` comment naming the fact that forced it, and is
 listed in that invocation's summary under **Applied without asking**. It never closes a ticket and
 never grants `turboable` to a needs-triage ticket: a person does (ADR 0009). It also returns to

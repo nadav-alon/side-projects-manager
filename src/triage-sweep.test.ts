@@ -70,6 +70,17 @@ describe("triageSweep", () => {
     assert.deepEqual(outcome.applied, []);
   });
 
+  it("leaves a ticket a deleted account opened untouched and unjudged", async () => {
+    const w = world();
+    const ticket = w.triage(7, { author: "" });
+    w.triageJudge.answers(7, { kind: "ready-for-agent", fact: "x" });
+
+    await w.sweep();
+
+    assert.deepEqual(w.triageJudge.judged, []);
+    assert.deepEqual(w.tracker.labelsOf(ticket), ["needs-triage"]);
+  });
+
   it("makes a person-only ticket ready-for-human the same way", async () => {
     const w = world();
     const ticket = w.triage(8);

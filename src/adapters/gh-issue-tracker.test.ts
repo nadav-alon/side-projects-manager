@@ -3967,17 +3967,21 @@ describe("ghIssueTracker.listNeedsTriage and moveOutOfTriage", () => {
     assert.equal(candidate?.ticket.number, 7);
     assert.equal(candidate?.body, "The body");
     assert.equal(candidate?.author, "nadav-alon");
-    assert.deepEqual(candidate?.comments, [
-      { author: "nadav-alon", body: "First" },
-      { author: "stranger", body: "Second" },
-      { author: "", body: "Third" },
-    ]);
+    assert.deepEqual(candidate?.comments, ["First"]);
     assert.deepEqual(candidate?.openBlockers, [{ repo: "nadav-alon/other", number: 3 }]);
     assert.deepEqual(candidate?.updatedAt, new Date("2026-12-10T10:00:00Z"));
     const call = (await gh.calls())[0] ?? [];
     assert.equal(call[call.indexOf("--label") + 1], NEEDS_TRIAGE_LABEL);
     assert.equal(call[call.indexOf("--state") + 1], "open");
     assert.match(call[call.indexOf("--json") + 1] ?? "", /(^|,)author(,|$)/);
+  });
+
+  it("reports a ticket opened by a deleted account with no author", async (t) => {
+    await recordingGh(t, `echo '${JSON.stringify([issue({ author: null })])}'`);
+
+    const [candidate] = await ghIssueTracker().listNeedsTriage(PILOT);
+
+    assert.equal(candidate?.author, null);
   });
 
   it("swaps needs-triage for the destination in one edit, adding no grant", async (t) => {

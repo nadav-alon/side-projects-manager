@@ -138,7 +138,6 @@ export type {
   LandedAnnouncements,
   AnnouncementCandidate,
   ClosedForAnnouncement,
-  AuthoredComment,
   TriageCandidate,
   TriageDestination,
   PullRequestBinding,
@@ -276,13 +275,9 @@ export type {
 } from "./repo-host.ts";
 export { appName, isAppName } from "./app-name.ts";
 export type { AppName } from "./app-name.ts";
-<<<<<<< HEAD
 export { GHOST_LOGIN, isLogin, login } from "./login.ts";
 export type { Login } from "./login.ts";
-export { isRepoSlug, repoName, repoOwner, repoSlug, sameRepo } from "./repo-slug.ts";
-=======
 export { isRepoOwner, isRepoSlug, repoName, repoOwner, repoSlug, sameRepo } from "./repo-slug.ts";
->>>>>>> 69538ac8 (Triage sweep: judge only the developer's comments, and never a ticket another account opened (#2573))
 export type { RepoOwner, RepoSlug } from "./repo-slug.ts";
 export { isOlderTag, isReleaseTag, releaseTag, releaseTagOfTitle } from "./release-tag.ts";
 export type { ReleaseTag } from "./release-tag.ts";
