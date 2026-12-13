@@ -46,6 +46,7 @@ import {
   processId,
   pullRequestUrl,
   releaseTag,
+  projectCredential,
   repoSlug,
   reserveFraction,
   reviewTitle,
@@ -6339,6 +6340,17 @@ describe("morningLoop", () => {
 
         assert.equal(ports.sandbox.applyReviews[0]?.manager, true);
       });
+
+      it("passes the project's own run credential through to the sandbox", async () => {
+        const ports = fakePorts();
+        const named = projectCredential("GH_TOKEN_PILOT");
+        queued(ports, 1, { credential: named });
+        answering(ports, ["applied"]);
+
+        await morningLoop(ports);
+
+        assert.equal(ports.sandbox.applyReviews[0]?.projectCredential, named);
+      });
     });
 
     it("carries the run's transcript into the failed iteration, rather than dropping it with the rest of the outcome", async () => {
@@ -7917,6 +7929,17 @@ describe("morningLoop", () => {
         await morningLoop(ports);
 
         assert.equal(ports.sandbox.rebases[0]?.manager, true);
+      });
+
+      it("passes the project's own run credential through to the sandbox", async () => {
+        const ports = fakePorts();
+        const named = projectCredential("GH_TOKEN_PILOT");
+        queued(ports, { credential: named });
+        rebasing(ports, "clean");
+
+        await morningLoop(ports);
+
+        assert.equal(ports.sandbox.rebases[0]?.projectCredential, named);
       });
     });
 
@@ -12149,6 +12172,21 @@ describe("morningLoop", () => {
 
         assert.equal(ports.sandbox.runs[0]?.mountsWritable, undefined);
       });
+    });
+
+    it("hands the project's own run credential to its run, and to none when it names none", async () => {
+      const named = projectCredential("GH_TOKEN_PILOT");
+      const ports = fakePorts();
+      ports.store.register(PILOT, { credential: named });
+      ports.tracker.addEligibleTicket(PILOT, { number: issueNumber(7), title: "Add the thing" });
+
+      await morningLoop(ports);
+      assert.equal(ports.sandbox.runs[0]?.projectCredential, named);
+
+      const plain = fakePorts();
+      readyToWork(plain);
+      await morningLoop(plain);
+      assert.equal(plain.sandbox.runs[0]?.projectCredential, undefined);
     });
 
     it("mounts the project's declared host directories into its review", async () => {
