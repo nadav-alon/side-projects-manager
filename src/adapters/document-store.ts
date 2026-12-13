@@ -57,6 +57,7 @@ import type {
 import {
   isAppName,
   isProjectCredential,
+  RESERVED_CREDENTIAL_NAMES,
   PULL_REQUEST_KIND_KEYS,
   REGISTRY_FILE,
   DEFAULT_BUDGET,
@@ -527,7 +528,7 @@ function credentialField(entry: unknown, where: string): ProjectCredential | und
   }
   if (typeof credential !== "string" || !isProjectCredential(credential)) {
     throw new Error(
-      `${where}: "credential" must be the upper-case name of an environment variable holding the token, other than GH_TOKEN, GITHUB_TOKEN, GH_REVIEW_TOKEN and CLAUDE_CODE_OAUTH_TOKEN — never the token itself.`,
+      `${where}: "credential" must be the upper-case name of an environment variable holding the token, other than ${new Intl.ListFormat("en").format(RESERVED_CREDENTIAL_NAMES)} — never the token itself.`,
     );
   }
   return credential;

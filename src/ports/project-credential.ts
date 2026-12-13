@@ -14,19 +14,19 @@ declare const projectCredentialBrand: unique symbol;
 export type ProjectCredential = string & { readonly [projectCredentialBrand]: true };
 
 /** The names the manager's own credentials already answer to: a project's must be a distinct one. */
-const RESERVED = new Set([
+export const RESERVED_CREDENTIAL_NAMES: readonly string[] = [
   "GH_TOKEN",
   "GITHUB_TOKEN",
   "GH_REVIEW_TOKEN",
   "CLAUDE_CODE_OAUTH_TOKEN",
-]);
+];
 
-/** An upper-case environment variable name, never one of the manager's own. */
+/** The shape of a credential variable's name: upper-case letters, digits and underscores. */
 const CREDENTIAL_NAME = /^[A-Z][A-Z0-9_]*$/;
 
-/** Whether `value` is shaped like the name of a project's credential variable. */
+/** Whether `value` is an upper-case environment variable name, other than one of the manager's own. */
 export function isProjectCredential(value: string): value is ProjectCredential {
-  return CREDENTIAL_NAME.test(value) && !RESERVED.has(value);
+  return CREDENTIAL_NAME.test(value) && !RESERVED_CREDENTIAL_NAMES.includes(value);
 }
 
 /** Narrows `value` to a `ProjectCredential`, throwing if it is not shaped like one. */
