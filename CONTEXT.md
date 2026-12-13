@@ -800,10 +800,10 @@ _Avoid_: empty review, no-findings review, silent review
 A sub-issue of an implementation ticket asking for the review on its draft pull request to be acted
 on — every open thread applied or declined, commits pushed to that pull request. Opened by a
 workflow in the project repo when the developer comments `/apply-review`, born ready-for-agent, and
-selected after rebase tickets and before review tickets. Finished — every thread answered, as the
+selected after rebase tickets and before review tickets. Finished — every thread of the developer's answered, as the
 repo host reads it — it closes and promotes the pull request, declined threads or not, and the pull
 request is labelled — see the Applied-review label; a refusal is reported on the iteration rather
-than retried, and never reopens the ticket. A pull request with no open thread when the iteration
+than retried, and never reopens the ticket. A pull request with no open thread of the developer's when the iteration
 starts has nothing to apply: no run starts, and the ticket closes, promotes it and labels it all the
 same. One whose own pull request is already merged or closed closes the same way, with no run,
 nothing marked ready and no label. One whose pull request is red when it finishes gets one
@@ -813,6 +813,7 @@ ticket. A developer's `/apply-review` never counts toward that. Red again once t
 ticket is handed back, not closed, the pull request stays a draft, and it is labelled
 `checks-handed-back`, the marker a rebase reads to tell a draft left for red checks from one whose retry
 was merely queued (one handed back before the label existed lacks it, and a rebase never promotes it).
+The run works only the developer's own threads and lists every other account's as skipped, neither replying to nor resolving them.
 _Avoid_: apply ticket, fix-review ticket, action ticket
 
 **Spec review ticket**:
