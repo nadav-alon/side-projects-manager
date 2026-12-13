@@ -1498,8 +1498,11 @@ export interface IssueTracker {
   blockOnIfOpen(ticket: Ticket, prerequisite: IssueReference): Promise<boolean>;
 
   /**
-   * Whether a comment on `ticket` opens with `Decision (developer,` and was
-   * posted at or after `since`: the developer has answered since then. A read
+   * Whether a comment on `ticket` opens with `Decision (developer,`, was
+   * posted at or after `since`, and was authored by the developer — the
+   * account that owns `ticket`'s repo, never anyone the comment's text names.
+   * A decision-shaped comment from any other account does not count: the
+   * developer has answered since then only by their own hand. A read
    * that fails throws, since it says nothing about the ticket.
    */
   hasDeveloperDecisionSince(ticket: IssueReference, since: Date): Promise<boolean>;
