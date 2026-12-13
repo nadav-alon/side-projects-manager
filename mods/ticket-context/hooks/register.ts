@@ -2,12 +2,14 @@ import type { PromptOrigin, Register } from 'claude-code'
 
 import {
   describeTicket,
+  isGithubLogin,
   ISSUE_FIELDS,
   issueRef,
   parseBlockers,
   parseIssue,
   referencesIn,
   repoSlug,
+  type GithubLogin,
   type IssueNumber,
   type IssueRef,
   type RepoSlug,
@@ -29,6 +31,16 @@ async function gh(run: Run, ...argv: string[]): Promise<string> {
 /** The repo the session's working directory is a clone of. */
 async function currentRepo(run: Run): Promise<RepoSlug> {
   return repoSlug((await gh(run, 'repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner')).trim())
+}
+
+/** The login `gh` is authenticated as, the developer's own; null when it cannot be told. */
+async function viewerLogin(run: Run): Promise<GithubLogin | null> {
+  try {
+    const login = (await gh(run, 'api', 'user', '--jq', '.login')).trim()
+    return isGithubLogin(login) ? login : null
+  } catch {
+    return null
+  }
 }
 
 /** The ticket and, when it is open, its open blockers; the blockers failing alone leaves them unknown rather than losing the ticket. */
@@ -108,13 +120,18 @@ export const register: Register = on => {
       if (!resolved.has(ref)) resolved.set(ref, { repo, number })
     }
     // A closed ticket takes no slot: the cap counts the tickets appended.
+    // The developer's login is looked up at most once, on the first open ticket, whether or not it succeeds.
+    let viewer: Promise<GithubLogin | null> | undefined
     let looked = 0
     for (const [ref, target] of resolved) {
       if (blocks.length === MAX_REFERENCES) break
       looked++
       try {
         const ticket = await fetchTicket(run, target)
-        if (ticket.open) blocks.push(describeTicket(ref, ticket))
+        if (ticket.open) {
+          viewer ??= viewerLogin(run)
+          blocks.push(describeTicket(ref, ticket, await viewer))
+        }
         else notes.push(`${$.plugin.name}: ${ref} is closed, not appended`)
       } catch (error) {
         notes.push(`${$.plugin.name}: could not fetch ${ref}: ${firstLine(error)}`)

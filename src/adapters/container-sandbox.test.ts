@@ -933,7 +933,7 @@ describe("containerSandbox", () => {
     });
 
     assertDiscoveryInstructions(asked);
-    assert.match(asked, /#165 Add the missing email check; #170 Validate emails\./);
+    assert.match(asked, /#165 <ticket-content label="title">Add the missing email check<\/ticket-content>; #170 <ticket-content label="title">Validate emails<\/ticket-content>\./);
     assert.match(asked, /Do not file a suggestion one of them already covers/);
   });
 
@@ -7766,7 +7766,7 @@ describe("containerSandbox's prompts for the issues already discovered", () => {
       await ask(sandbox, directory);
 
       assertDiscoveryInstructions(asked);
-      assert.match(asked, /#165 Add the missing email check; #170 Validate emails\./);
+      assert.match(asked, /#165 <ticket-content label="title">Add the missing email check<\/ticket-content>; #170 <ticket-content label="title">Validate emails<\/ticket-content>\./);
       assert.match(asked, /Do not file a suggestion one of them already covers/);
     });
   }
