@@ -247,6 +247,15 @@ or `/home/node/.claude/projects`, nor under one: those are the run's own mounts.
 not a directory on the machine, or that your user cannot read, fails the run before it starts,
 naming the path.
 
+A project may also name its own run credential, `"credential": "GH_TOKEN_PILOT"`: the name of an
+environment variable (kept beside the other tokens, outside every mount), never the token. That
+project's implementation, apply-review and rebase runs then carry that token as `GH_TOKEN` and
+`GITHUB_TOKEN`, and not the account-wide one; if the variable is unset the run does not start. A
+review of any kind keeps `GH_REVIEW_TOKEN`. Mint it fine-grained, for that one repository only:
+Contents, Pull requests and Issues, each Read and write, and Workflows only if its runs must change
+workflow files. A project that names none runs as before, and the morning summary lists it under
+"Runs not yet scoped". `scripts/setup-wizard.sh` walks through minting and registering one.
+
 Selection picks one project and one ticket per iteration: a review ticket before any
 implementation ticket, then explicit priority, then least recently worked. An invocation keeps
 iterating — reconsidering the registry and re-checking the budget gate before each one — until
