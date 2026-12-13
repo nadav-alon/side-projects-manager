@@ -763,9 +763,13 @@ export class FakeRepoHost implements RepoHost {
   /** The `head` each `mergePullRequest` call was pinned to, in order; `undefined` for an unpinned one. */
   readonly mergedHeads: (string | undefined)[] = [];
 
-  async mergePullRequest(pullRequest: PullRequestUrl, head?: string): Promise<void> {
+  /** The `trailer` each `mergePullRequest` call carried, in order; `undefined` for one with none. */
+  readonly mergedTrailers: (string | undefined)[] = [];
+
+  async mergePullRequest(pullRequest: PullRequestUrl, head?: string, trailer?: string): Promise<void> {
     this.merged.push(pullRequest);
     this.mergedHeads.push(head);
+    this.mergedTrailers.push(trailer);
   }
 
   #threadsOn(pullRequest: PullRequestUrl): ApplyReviewThread[] {

@@ -3762,6 +3762,28 @@ describe("morningLoop", () => {
             );
           });
 
+          it("asks the repo host to merge with a Grant-Record trailer naming the implementation ticket", async () => {
+            const ports = fakePorts();
+            queuedTurboableReview(ports, { manager: true });
+            ports.store.markGranted({ repo: PILOT, number: IMPLEMENTATION }, GRANTED_IN_TIME);
+            postedACleanReview(ports);
+
+            await morningLoop(ports);
+
+            assert.deepEqual(ports.repoHost.mergedTrailers, [`Grant-Record: ${PILOT}#${IMPLEMENTATION}`]);
+          });
+
+          it("asks for no trailer on any other project", async () => {
+            const ports = fakePorts();
+            queuedTurboableReview(ports);
+            postedACleanReview(ports);
+
+            await morningLoop(ports);
+
+            assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+            assert.deepEqual(ports.repoHost.mergedTrailers, [undefined]);
+          });
+
           it("does not merge a turboable label with no grant record, saying so and naming npm run grant", async () => {
             const ports = fakePorts();
             queuedTurboableReview(ports, { manager: true });
