@@ -1,5 +1,10 @@
 import type { Rebased } from "./iteration-outcome.ts";
-import type { PullRequestResolution, PullRequestUrl, Ticket } from "./ports/index.ts";
+import type {
+  ApplyReviewSkipped,
+  PullRequestResolution,
+  PullRequestUrl,
+  Ticket,
+} from "./ports/index.ts";
 import { NEEDS_REBASE_LABEL, ticketReference } from "./ports/index.ts";
 
 /**
@@ -37,6 +42,10 @@ export function pullRequestResolutionPhrase(
  * request is now ready for review. Without counts it never claims no run
  * happened: an earlier run whose ticket was left open may have answered them.
  *
+ * `skipped`, when not empty, lists each thread another account wrote, by
+ * author and location: the run works only the developer's own, so it neither
+ * answered nor resolved those.
+ *
  * `demoted`, when given, names the implementation ticket whose `Closes #N.`
  * on `pullRequest` was just rewritten to `Part of #N.`: the closing comment
  * is the one place that tells whoever merges the pull request it will not
@@ -46,6 +55,7 @@ export function appliedReviewComment(
   pullRequest: PullRequestUrl,
   answers: { applied: number; declined: number } | undefined,
   demoted?: Ticket,
+  skipped: ApplyReviewSkipped[] = [],
 ): string {
   const what =
     answers === undefined
@@ -55,6 +65,14 @@ export function appliedReviewComment(
   if (demoted !== undefined) {
     lines.push(
       `${pullRequest} no longer closes ${ticketReference(demoted)}: its \`Closes\` line was demoted to \`Part of\`, since a \`Blocked on:\` this run left is still open.`,
+    );
+  }
+  if (skipped.length > 0) {
+    lines.push(
+      [
+        `Left alone, because another account wrote them (the run answers only the developer's):`,
+        ...skipped.map(({ author, location }) => `- ${author}, ${location}`),
+      ].join("\n"),
     );
   }
   return lines.join("\n\n");

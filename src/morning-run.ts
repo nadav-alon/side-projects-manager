@@ -2699,7 +2699,7 @@ async function runApplyReview(
       ports,
       invocation,
       ticket,
-      { kind: "applied-review" },
+      { kind: "applied-review", skipped: before.skipped },
       mergeGateContext,
       implementation !== undefined && isBlocked(implementation) ? implementation : undefined,
     );
@@ -2798,6 +2798,7 @@ async function runApplyReview(
       review: run,
       tokensUsed: run.tokensUsed,
       answers: { applied: answers.appliedSince, declined: answers.declinedSince },
+      skipped: answers.skipped,
     },
     mergeGateContext,
     routed !== undefined && leavesBlockedOnExisting(routed) ? routed.target : undefined,
@@ -2885,7 +2886,7 @@ async function finishApplyReview(
   try {
     await ports.tracker.closeApplyReviewTicket(
       ticket,
-      appliedReviewComment(pullRequest, applied.answers, stillBlocked),
+      appliedReviewComment(pullRequest, applied.answers, stillBlocked, applied.skipped),
     );
   } catch (error: unknown) {
     // The tracker can report a failure for a close that went through, so the
