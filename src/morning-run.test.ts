@@ -3691,7 +3691,7 @@ describe("morningLoop", () => {
           );
         });
 
-        it("never merges, naming the run span rather than the timeline, when the grant falls inside another ticket's run span in the same repo", async () => {
+        it("never merges, naming the run span rather than the timeline, when the grant falls inside another ticket's run span", async () => {
           const ports = fakePorts();
           queuedTurboableReview(ports);
           ports.store.markRunSpan(
@@ -3716,6 +3716,32 @@ describe("morningLoop", () => {
           const body = ports.tracker.summaries[0]?.body ?? "";
           assert.match(body, /ready for review; its turboable grant didn't count, since it was clicked on GitHub while a run was going/);
           assert.match(body, /npm run grant -- O\/R#n/);
+        });
+
+        it("never merges, naming the run span, when the grant falls inside a run span of a different repo", async () => {
+          const ports = fakePorts();
+          queuedTurboableReview(ports);
+          ports.store.markRunSpan(
+            { repo: repoSlug("nadav-alon/elsewhere"), number: issueNumber(99) },
+            new Date(GRANTED_IN_TIME.getTime() - 60_000),
+            new Date(GRANTED_IN_TIME.getTime() + 60_000),
+          );
+          postedACleanReview(ports);
+
+          const report = await morningLoop(ports);
+
+          assert.deepEqual(ports.repoHost.merged, []);
+          const outcome = report.iterations[0];
+          assert.deepEqual(
+            outcome?.kind === "reviewed" ? outcome.merge : undefined,
+            {
+              kind: "not-turboable",
+              reason: "turboable granted inside a run span",
+              declinedGrant: "inside-run-span",
+            },
+          );
+          const body = ports.tracker.summaries[0]?.body ?? "";
+          assert.match(body, /its turboable grant didn't count, since it was clicked on GitHub while a run was going/);
         });
 
         describe("with a grant record", () => {

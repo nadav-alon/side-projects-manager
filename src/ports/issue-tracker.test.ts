@@ -927,6 +927,19 @@ describe("grantConsentAt for live-write", () => {
       consented: true,
     });
   });
+
+  it("rejects a grant inside a run span of a different repo unless a live-write record vouches for it", () => {
+    const events = [labeled(LIVE_WRITE_LABEL, DAY_2)];
+    const elsewhere: RunSpan = { ...span, repo: repoSlug("nadav-alon/other") };
+    const liveWriteRecord = [{ repo: PILOT, number: TICKET.number, grantedAt: DAY_2, label: "live-write" as const }];
+    assert.deepEqual(grantConsentAt("live-write", TICKET, events, DAY_4, [elsewhere]), {
+      consented: false,
+      reason: "inside-run-span",
+    });
+    assert.deepEqual(grantConsentAt("live-write", TICKET, events, DAY_4, [elsewhere], liveWriteRecord), {
+      consented: true,
+    });
+  });
 });
 
 describe("parseTicketReference", () => {

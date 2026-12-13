@@ -41,7 +41,7 @@ ticket labeling a *different*, not-yet-run ticket `turboable` — posting with t
 identity, so the label still predates that ticket's own run, and the manager did not open that ticket
 itself, so stripping never touches it. A third check closes that gap: the granting event must also
 fall inside no run span, of any ticket, in any project (see CONTEXT.md's "Run span"); a run's own
-span covers it from the moment that run starts, so a label it grants any ticket in the project,
+span covers it from the moment that run starts, so a label it grants any ticket in any project,
 including its own, reads as not in time. Known gaps: recording a span is best-effort, so a run whose
 write failed leaves no span for this check to see; a ticket run more than once keeps only its
 latest run's span, so an earlier run's own grant is no longer covered once that ticket runs again;

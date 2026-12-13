@@ -1092,7 +1092,7 @@ describe("FakeIssueTracker.wasTurboableAt", () => {
     assert.equal(tracker.carriesLabel(ticket, TURBOABLE_LABEL), false);
   });
 
-  it("refuses, inside a run span, where the grant falls inside another ticket's run span in the same repo", async () => {
+  it("refuses, inside a run span, where the grant falls inside another ticket's run span", async () => {
     const tracker = new FakeIssueTracker();
     const ticket = tracker.addEligibleTicket(PILOT, { number: issueNumber(7), title: "Add the thing" });
     const other = tracker.addEligibleTicket(PILOT, { number: issueNumber(8), title: "Add another thing" });
@@ -1107,7 +1107,7 @@ describe("FakeIssueTracker.wasTurboableAt", () => {
     });
   });
 
-  it("refuses, inside a run span, where the grant falls inside another ticket's still-open run span in the same repo", async () => {
+  it("refuses, inside a run span, where the grant falls inside another ticket's still-open run span", async () => {
     const tracker = new FakeIssueTracker();
     const ticket = tracker.addEligibleTicket(PILOT, { number: issueNumber(7), title: "Add the thing" });
     const other = tracker.addEligibleTicket(PILOT, { number: issueNumber(8), title: "Add another thing" });
