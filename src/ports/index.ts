@@ -370,6 +370,7 @@ export {
   GRANT_LABELS,
   isGrantLabel,
   grantMatches,
+  grantsFor,
   hasAnnouncedOn,
   withAnnouncementWatermark,
   withTriageJudged,

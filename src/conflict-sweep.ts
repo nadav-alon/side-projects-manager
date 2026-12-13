@@ -116,7 +116,9 @@ export interface ConflictSweepOutcome {
  * with its base branch; a read of `"unknown"` is re-read up to {@link
  * SWEEP_REREADS} more times, waiting between them — fewer tries than a
  * rebase ticket's own {@link RepoHost.needsRebase} makes. A pull request
- * naming no closed ticket is never read, labelled or commented on.
+ * naming no closed ticket is never read, labelled or commented on, and
+ * neither is one whose head lives in another repo: it is left alone and
+ * appears nowhere in the outcome.
  *
  * A conflicting pull request is labelled {@link NEEDS_REBASE} unless it
  * already carries it. A clean one has the label taken off if it carries it,
@@ -181,7 +183,7 @@ export async function conflictSweep(
   }
 
   for (const pullRequest of pullRequests) {
-    if (pullRequest.closes === undefined) {
+    if (pullRequest.closes === undefined || pullRequest.crossRepository === true) {
       continue;
     }
 
