@@ -137,7 +137,7 @@ function launch(repo, data, mapN, kind, n, dry) {
   mkdirSync(LAUNCH_DIR, { recursive: true });
   const stem = join(LAUNCH_DIR, `${kind}-${n}-${Date.now()}`);
   writeFileSync(`${stem}.prompt`, promptFor(data, mapN, kind, n));
-  writeFileSync(`${stem}.sh`, `cd '${cloneDir(repo)}'\nexec claude "$(cat '${stem}.prompt')"\n`);
+  writeFileSync(`${stem}.sh`, `cd '${cloneDir(repo)}'\nexec claude --permission-mode auto "$(cat '${stem}.prompt')"\n`);
   const tab = kind === "ticket" ? `wf-${n}` : `wf-block-${n}`;
   const args = ["-w", "0", "new-tab", "--title", tab, "wsl.exe", "-d", process.env.WSL_DISTRO_NAME ?? "Ubuntu", "--", "zsh", "-li", `${stem}.sh`];
   if (!dry) spawn("wt.exe", args, { detached: true, stdio: "ignore" }).unref();
