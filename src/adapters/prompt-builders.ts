@@ -10,11 +10,7 @@ import type {
   Ticket,
   UxReviewTicket,
 } from "../ports/index.ts";
-import {
-  NIT_SECTION_HEADING,
-  reviewFindingTemplate,
-  STANDARDS_FILE,
-} from "../ports/index.ts";
+import { NIT_SECTION_HEADING, reviewFindingTemplate, STANDARDS_FILE } from "../ports/index.ts";
 
 /**
  * Where the agent writes discoveries inside the container — see
@@ -67,7 +63,7 @@ const DISCOVERY_INSTRUCTIONS = [
   "comments or wrapping is a nit, not a suggestion, and a nit is never filed as a discovery. File at most",
   "one suggestion: your best, and only one you would have acted on yourself had the ticket allowed it.",
   "Implementation detail belongs in the commit and the pull request, never in a discovery.",
-  'A prerequisite or a suggestion may add `"ready": true` when it leaves no decision to the',
+  "A prerequisite or a suggestion may add `\"ready\": true` when it leaves no decision to the",
   "developer: behavior fully determined, one seam, acceptance criteria writable now, size S. Declare",
   "it only then — a ready discovery's ticket skips triage and goes straight to an agent. Its body",
   "must itself read as an agent brief: current behavior, desired behavior, acceptance criteria, out",
@@ -85,13 +81,17 @@ const DISCOVERY_INSTRUCTIONS = [
  */
 function discoveryInstructionsFor(
   discovered: readonly DiscoveredTicketSummary[] | undefined,
+  /** False for a prompt that already said it before the ticket content. */
+  includeTicketContentInstruction = true,
 ): string {
+  const head = includeTicketContentInstruction
+    ? [DISCOVERY_INSTRUCTIONS, TICKET_CONTENT_INSTRUCTION]
+    : [DISCOVERY_INSTRUCTIONS];
   if (discovered === undefined || discovered.length === 0) {
-    return [DISCOVERY_INSTRUCTIONS, TICKET_CONTENT_INSTRUCTION].join(" ");
+    return head.join(" ");
   }
   return [
-    DISCOVERY_INSTRUCTIONS,
-    TICKET_CONTENT_INSTRUCTION,
+    ...head,
     "These open issues were already discovered against the ticket your discoveries are filed on:",
     discovered.map((issue) => `#${issue.number} ${ticketContent("title", issue.title)}`).join("; ") +
       ".",
@@ -157,7 +157,7 @@ export function specReviewPromptFor(
     `\`gh issue view ${ticket.number} --repo ${ticket.repo}\` first — name the repo explicitly`,
     "wherever gh needs one, since this clone's origin is a local path and gh cannot infer it —",
     `then find the supertask it is a sub-issue of (\`gh issue view ${ticket.number} --repo ${ticket.repo}`,
-    "--json parent`) and read that supertask's own body. If it has no parent, report that this",
+    '--json parent`) and read that supertask\'s own body. If it has no parent, report that this',
     "ticket was opened with no supertask to review it against, and stop there.",
     "Review the whole repository against that body: gaps between its sub-issues, drift from the",
     "spec, and seams that do not line up.",
@@ -358,6 +358,7 @@ export function promptFor(
   writableMounts: readonly ReadOnlyMount[] | undefined = undefined,
 ): string {
   return [
+    TICKET_CONTENT_INSTRUCTION,
     `Implement issue #${ticket.number} in this repository: ${ticketContent("title", ticket.title)}.`,
     `Read the issue with \`gh issue view ${ticket.number} --repo ${ticket.repo}\``,
     "first — this clone's origin is a local path, so gh cannot infer the repo",
@@ -393,7 +394,7 @@ export function promptFor(
     "the `nits` field of your final structured answer, so the pull request",
     "opened from your output carries it for the reviewer. Omit the field if",
     "you have no such nit.",
-    discoveryInstructionsFor(discovered),
+    discoveryInstructionsFor(discovered, false),
     "Finally, give your final answer as the structured output: `gist` is one",
     "sentence saying what the ticket asked for — not what your diff did; the",
     "run is complete either way. Set `gaveUp` to true, with the `reason`, if",
@@ -462,7 +463,7 @@ export function reviewPromptFor(
     "answered are lost, and nothing is posted for them.",
     "This run is unattended: nobody is reading along, and nothing you ask will be answered. Posting",
     "the review is the job, so submit it without asking for confirmation — a review that stops at",
-    '"shall I submit?" has posted nothing.',
+    "\"shall I submit?\" has posted nothing.",
     "You are reviewing, not implementing: do not commit or push anything — this checkout is",
     "read-only, so neither would work anyway.",
     "You post with the developer's own GitHub credential, so nothing marks a comment of yours",
@@ -472,3 +473,4 @@ export function reviewPromptFor(
     answerInstructionsFor("posting your review"),
   ].join(" ");
 }
+
