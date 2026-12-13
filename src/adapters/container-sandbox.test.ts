@@ -5942,13 +5942,18 @@ fi`;
       );
     });
 
-    it("passes an apply-review and a rebase run's project credential to the container", async (t) => {
+    it("hands an apply-review and a rebase run's container the project's token and not the developer's", async (t) => {
       withTokens(t, "pilot-token");
-      const seen: (ProjectCredential | undefined)[] = [];
-      const sandbox = testSandbox(async ({ projectCredential: named }) => {
-        seen.push(named);
-        return { output: "", tokensUsed: tokenCount(0) };
-      }, headIsBranch);
+      withCredential(t);
+      const seen = path.join(await mkdtemp(path.join(tmpdir(), "tokens-")), "seen");
+      await recordingDocker(
+        t,
+        [
+          `printf '%s %s\\n' "$GH_TOKEN" "$GITHUB_TOKEN" >> ${shQuote(seen)}`,
+          dockerAnswering(JSON.stringify({ result: "" })),
+        ].join("\n"),
+      );
+      const sandbox = testSandbox(undefined, headIsBranch);
       const { directory } = await hostedProject();
 
       await sandbox.applyReview({
@@ -5966,7 +5971,7 @@ fi`;
         projectCredential: NAMED,
       });
 
-      assert.deepEqual(seen, [NAMED, NAMED]);
+      assert.equal(await readFile(seen, "utf8"), "pilot-token pilot-token\npilot-token pilot-token\n");
     });
   });
 
