@@ -1130,6 +1130,9 @@ export interface RepoHost {
    *
    * Given `head`, merges only if the pull request's branch still points at
    * that commit, and raises otherwise.
+   *
+   * Given `trailer`, the merge commit's body is that line, so it ends the
+   * commit message as a git trailer; absent, the merge commit has no body.
    */
-  mergePullRequest(pullRequest: PullRequestUrl, head?: string): Promise<void>;
+  mergePullRequest(pullRequest: PullRequestUrl, head?: string, trailer?: string): Promise<void>;
 }

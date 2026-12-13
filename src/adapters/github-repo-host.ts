@@ -1056,7 +1056,7 @@ export function githubRepoHost(
       return failingWorkflowsFrom(stdout, repo);
     },
 
-    async mergePullRequest(pullRequest: PullRequestUrl, head?: string): Promise<void> {
+    async mergePullRequest(pullRequest: PullRequestUrl, head?: string, trailer?: string): Promise<void> {
       // Asked first: `gh pr merge --delete-branch` exits 0 on a pull request
       // that is already merged, deleting the branch without ever raising —
       // the one refusal the ticket names that would otherwise slip through
@@ -1089,6 +1089,7 @@ export function githubRepoHost(
           "--repo",
           `${owner}/${repo}`,
           ...(head === undefined ? [] : ["--match-head-commit", head]),
+          ...(trailer === undefined ? [] : ["--body", trailer]),
         ]);
       } catch (error) {
         throw new Error(
