@@ -38,6 +38,38 @@ describe("conflictSweep", () => {
     assert.deepEqual(outcome, { repo: PILOT, changes: [], settled: [], refusals: [] });
   });
 
+  it("leaves a conflicting pull request whose head is in another repo alone, while still handling one from its own repo", async (t) => {
+    const host = new FakeRepoHost();
+    host.setOpenPullRequests(PILOT, [
+      { url: PULL_REQUEST, labels: [], closes: issueNumber(1), crossRepository: true },
+      { url: OTHER_PULL_REQUEST, labels: [], closes: issueNumber(2) },
+    ]);
+    host.mergeStatus = () => "conflicting";
+    const readMergeStatus = t.mock.method(host, "readMergeStatus");
+
+    const outcome = await conflictSweep(host, PILOT, true, NO_OPEN_ISSUES);
+
+    assert.equal(readMergeStatus.mock.callCount(), 1);
+    assert.deepEqual(host.labelled, [{ pullRequest: OTHER_PULL_REQUEST, label: NEEDS_REBASE }]);
+    assert.deepEqual(host.comments, [{ pullRequest: OTHER_PULL_REQUEST, body: REBASE_COMMENT }]);
+    assert.deepEqual(outcome.settled, [OTHER_PULL_REQUEST]);
+    assert.deepEqual(outcome.refusals, []);
+  });
+
+  it("leaves needs-rebase on a clean pull request whose head is in another repo", async () => {
+    const host = new FakeRepoHost();
+    host.setOpenPullRequests(PILOT, [
+      { url: PULL_REQUEST, labels: [NEEDS_REBASE], closes: issueNumber(1), crossRepository: true },
+    ]);
+    host.labelNeedsRebase(PULL_REQUEST);
+    host.mergeStatus = () => "clean";
+
+    const outcome = await conflictSweep(host, PILOT, true, NO_OPEN_ISSUES);
+
+    assert.equal(host.hasNeedsRebaseLabel(PULL_REQUEST), true);
+    assert.deepEqual(outcome, { repo: PILOT, changes: [], settled: [], refusals: [] });
+  });
+
   it("labels a conflicting pull request that does not carry needs-rebase", async (t) => {
     const host = new FakeRepoHost();
     host.setOpenPullRequests(PILOT, [
