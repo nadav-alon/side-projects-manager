@@ -18,7 +18,11 @@ export interface UiChangesPorts {
   repoHost: Pick<RepoHost, "readFirstCommit" | "readDefaultBranchCommitAt" | "compareFilesSince" | "readFile" | "readFileAt">;
 }
 
-/** The file extensions that make a file part of a project's UI. */
+/**
+ * The file extensions that make a file part of a project's UI: in the
+ * repo-wide series and in an app's own folder. An app's kit files are decided
+ * by {@link isKitTestOrDoc} instead, whatever their extension.
+ */
 const UI_EXTENSIONS = [".tsx", ".css", ".html"] as const;
 
 /** The manifest whose diff or text carries the household-ui pin. */
@@ -26,6 +30,14 @@ const MANIFEST = "package.json";
 
 /** The folder of a monorepo's shared UI kit, whose files count toward every app. */
 const KIT_FOLDER = "ui/";
+
+/** The kit's docs folder, whose files never restyle an app. */
+const KIT_DOCS_FOLDER = `${KIT_FOLDER}docs/`;
+
+/** Whether a kit file is a test, a Markdown file or under the docs folder: it cannot restyle an app. */
+function isKitTestOrDoc(path: string): boolean {
+  return path.startsWith(KIT_DOCS_FOLDER) || path.endsWith(".md") || /\.test\.[^/]*$/.test(path);
+}
 
 /** The folder an app lives in, under a monorepo's `apps/`. */
 function appFolder(app: AppName): string {
@@ -69,7 +81,9 @@ export interface UiChanges {
   pin?: PinChange;
   /**
    * Whether the change is too big to hand over whole: the host cut its
-   * comparison off, or a UI file came without a patch. Never dropped — the
+   * comparison off, or a UI file came without a patch (the host sends none for
+   * a binary file such as a font, nor for an oversized one, and the two cannot
+   * be told apart). Never dropped — the
    * files that came are all still listed.
    */
   tooBig: boolean;
@@ -111,9 +125,9 @@ const REVIEW_INTERVAL_MS = milliseconds(7 * 24 * 60 * 60 * 1000);
  * made.
  *
  * Given an `app`, only the reviews whose `App:` line names it count, and only
- * the UI files under its folder (`apps/<app>/`) or the kit's (`ui/`) are
- * listed. A review whose body names no app (see {@link reviewApp}) counts for
- * no app's series: it neither blocks, sets a base nor starts the 7-day gap.
+ * the UI files under its folder (`apps/<app>/`) and every file under the kit's
+ * folder (`ui/`) except its tests and docs are listed. A review whose body
+ * names no app (see {@link reviewApp}) counts for no app's series: it neither blocks, sets a base nor starts the 7-day gap.
  * The household-ui pin change is the repo's, not an app's: it comes back with
  * every app's changes, even where the app has no UI file. Without an `app`,
  * the repo is one series and every review counts.
@@ -149,9 +163,7 @@ export async function gatherUiChanges(
     (lastClosedAt && (await ports.repoHost.readDefaultBranchCommitAt(repo, lastClosedAt))) ??
     (await ports.repoHost.readFirstCommit(repo));
   const { files, cutOff } = await ports.repoHost.compareFilesSince(repo, base);
-  const isUi = (path: string): boolean =>
-    UI_EXTENSIONS.some((extension) => path.endsWith(extension)) &&
-    (app === undefined || path.startsWith(appFolder(app)) || path.startsWith(KIT_FOLDER));
+  const isUi = (path: string): boolean => isUiPath(path, app);
   // A file renamed out of a UI name counts too: the UI lost a file.
   const listed: UiFile[] = [];
   let tooBig = cutOff;
@@ -164,6 +176,20 @@ export async function gatherUiChanges(
   }
   const pin = await pinChange(ports.repoHost, repo, base, files, cutOff);
   return { outcome: "changes", base, files: listed, ...(pin && { pin }), tooBig };
+}
+
+/**
+ * Whether a path is UI for the series of `app`, or of the whole repo without
+ * one. An app's series takes its kit files whatever their extension, bar tests
+ * and docs; every other path needs a UI extension, and under an app must lie in
+ * its folder.
+ */
+function isUiPath(path: string, app: AppName | undefined): boolean {
+  if (app !== undefined && path.startsWith(KIT_FOLDER)) {
+    return !isKitTestOrDoc(path);
+  }
+  const hasUiExtension = UI_EXTENSIONS.some((extension) => path.endsWith(extension));
+  return hasUiExtension && (app === undefined || path.startsWith(appFolder(app)));
 }
 
 /**
