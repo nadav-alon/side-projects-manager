@@ -812,16 +812,25 @@ export interface ClosedForAnnouncement {
   truncated: boolean;
 }
 
+/** One comment on a ticket and the account that posted it; `""` for an account GitHub no longer has. */
+export interface AuthoredComment {
+  author: string;
+  body: string;
+}
+
 /**
  * One open ticket carrying `needs-triage`, as the triage sweep reads it: the
- * ticket, its body, every comment on it (oldest first), the open blockers it
+ * ticket, the account that opened it, its body, every comment on it with its
+ * author (oldest first), the open blockers it
  * already has an edge to, and when it last changed — which a comment, a
  * label or an edit all move.
  */
 export interface TriageCandidate {
   ticket: Ticket;
+  /** The account that opened the ticket; `""` for an account GitHub no longer has. */
+  author: string;
   body: string;
-  comments: readonly string[];
+  comments: readonly AuthoredComment[];
   openBlockers: readonly IssueReference[];
   updatedAt: Date;
 }

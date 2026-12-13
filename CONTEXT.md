@@ -563,7 +563,9 @@ project's open `needs-triage` tickets while the developer is away: one seam with
 criteria written and no question left open → `ready-for-agent`; work only a person can do →
 `ready-for-human`; a blocker the ticket names without the `blocked_by` edge → the edge. A cheap
 model (haiku, the `TriageJudge`) reads the ticket and its comments and answers one action or a
-fork; code applies the action. Every other ticket is a fork: it stays `needs-triage`, untouched,
+fork; code applies the action. The judge reads only the **developer's** text: comments by any
+other account are left out of what it receives, and a ticket another account opened is never
+judged, left untouched. Every other ticket is a fork: it stays `needs-triage`, untouched,
 and is not judged again until its `updatedAt` changes, which State records per project. Each
 applied item gets a `Decision (standup, <date>)` comment naming the fact that forced it, and is
 listed in that invocation's summary under **Applied without asking**. It never closes a ticket and

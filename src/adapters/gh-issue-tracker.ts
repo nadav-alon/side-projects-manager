@@ -7,6 +7,7 @@ import type {
   RecentlyClosedIssues,
   LandedAnnouncements,
   ClosedForAnnouncement,
+  AuthoredComment,
   TriageCandidate,
   TriageDestination,
   DiscoveredTicketRequest,
@@ -304,11 +305,12 @@ export function ghIssueTracker(
         "--limit",
         String(OPEN_ISSUE_READ_LIMIT),
         "--json",
-        "number,title,body,blockedBy,parent,labels,comments,updatedAt",
+        "number,title,body,blockedBy,parent,labels,comments,updatedAt,author",
       ], { maxBuffer: CLOSED_ISSUE_READ_MAX_BUFFER });
       const where = `gh issue list --repo ${repo}`;
       return parseIssueList(parseJson(stdout, where), where, (fields, at) => ({
-        comments: parseCommentBodies(fields["comments"], at),
+        author: parseLogin(fields["author"]),
+        comments: parseAuthoredComments(fields["comments"], at),
         updatedAt: parseInstantField(fields["updatedAt"], "updatedAt", at),
       })).map(({ issue: { body, blockedBy, parent, labels, ...issue }, extra }) => {
         const openBlockers = blockedBy
@@ -322,6 +324,7 @@ export function ghIssueTracker(
             ...(isAnnounceable(labels, parent !== null) && { announceable: true as const }),
             ...(openBlockers.length > 0 && { openBlockers: openBlockers.length }),
           },
+          author: extra.author,
           body,
           comments: extra.comments,
           openBlockers,
@@ -2070,6 +2073,21 @@ function expectIssueNumber(
     );
   }
   return number;
+}
+
+/** The login of a `gh` author object, or `""` for an account GitHub no longer has. */
+function parseLogin(author: unknown): string {
+  const login = (author as { login?: unknown } | null | undefined)?.login;
+  return typeof login === "string" ? login : "";
+}
+
+/** Each comment `gh` reports, with its author, oldest first. */
+function parseAuthoredComments(value: unknown, at: string): AuthoredComment[] {
+  const bodies = parseCommentBodies(value, at);
+  return (value as { author?: unknown }[]).map((comment, index) => ({
+    author: parseLogin(comment.author),
+    body: bodies[index] as string,
+  }));
 }
 
 /** The bodies of the comments `gh` reports on an issue, oldest first. */

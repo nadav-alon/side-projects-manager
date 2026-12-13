@@ -17,6 +17,7 @@ import type {
   RecentlyClosedIssues,
   LandedAnnouncements,
   ClosedForAnnouncement,
+  AuthoredComment,
   TriageCandidate,
   TriageDestination,
   OpenIssues,
@@ -1014,17 +1015,29 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   addNeedsTriageTicket(
     repo: RepoSlug,
     ticket: TicketInput,
-    { body = "", comments = [], updatedAt = new Date(0) }: { body?: string; comments?: string[]; updatedAt?: Date } = {},
+    {
+      body = "",
+      comments = [],
+      updatedAt = new Date(0),
+      author = repoOwner(repo),
+    }: { body?: string; comments?: (string | AuthoredComment)[]; updatedAt?: Date; author?: string } = {},
   ): Ticket {
     const added = this.#add(repo, ticket, NEEDS_TRIAGE_LABEL);
     const entry = this.#find(added);
     if (entry !== undefined) {
       entry.body = body;
       entry.updatedAt = updatedAt;
-      entry.comments = [...comments];
+      entry.comments = comments.map((comment) => (typeof comment === "string" ? comment : comment.body));
+      this.#triageAuthors.set(ticketReference(added), {
+        opened: author,
+        commented: comments.map((comment) => (typeof comment === "string" ? repoOwner(repo) : comment.author)),
+      });
     }
     return added;
   }
+
+  /** Who opened a needs-triage ticket and who wrote each comment it was seeded with; the rest are the developer's. */
+  readonly #triageAuthors = new Map<string, { opened: string; commented: string[] }>();
 
   readonly #developerDecisions = new Map<string, { at: Date; author: RepoOwner }[]>();
 
@@ -1066,11 +1079,16 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       const ticket = this.#ticketOf(entry);
       const sameRepo = (entry.issue.openBlockerNumbers ?? []).map((number) => ({ repo, number }));
       const named = this.#namedPrerequisites.get(ticketReference(ticket)) ?? [];
+      const authors = this.#triageAuthors.get(ticketReference(ticket));
       return [
         {
           ticket,
+          author: authors?.opened ?? repoOwner(repo),
           body: entry.body ?? "",
-          comments: [...(entry.comments ?? [])],
+          comments: (entry.comments ?? []).map((body, index) => ({
+            author: authors?.commented[index] ?? repoOwner(repo),
+            body,
+          })),
           openBlockers: [...sameRepo, ...named].filter((blocker) => this.#stillOpen(blocker)),
           updatedAt: entry.updatedAt ?? new Date(0),
         },

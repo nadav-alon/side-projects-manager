@@ -1,6 +1,7 @@
 import { errorMessage } from "./error-message.ts";
 import { returnAnsweredHandBacks, type AnsweredHandBackPorts } from "./answered-hand-back.ts";
 import type { InvocationState } from "./invocation-state.ts";
+import { isRepoOwner } from "./ports/index.ts";
 import type {
   Clock,
   IssueNumber,
@@ -67,6 +68,10 @@ export async function triageSweep(
     const judged = state.projectStates().get(repo)?.triageJudged ?? new Map<IssueNumber, Date>();
     const forks = new Map<IssueNumber, Date>();
     for (const candidate of await ports.tracker.listNeedsTriage(repo)) {
+      if (!isRepoOwner(repo, candidate.author)) {
+        // Not the developer's ticket: never judged, never recorded.
+        continue;
+      }
       const before = judged.get(candidate.ticket.number);
       if (before !== undefined && before.getTime() >= candidate.updatedAt.getTime()) {
         forks.set(candidate.ticket.number, before);
@@ -76,7 +81,9 @@ export async function triageSweep(
         const verdict = await ports.triageJudge.judge({
           ticket: candidate.ticket,
           body: candidate.body,
-          comments: candidate.comments,
+          comments: candidate.comments
+            .filter(({ author }) => isRepoOwner(repo, author))
+            .map(({ body }) => body),
           openBlockers: candidate.openBlockers,
         });
         const applied = await apply(ports, candidate, verdict);
