@@ -15,7 +15,7 @@ Read `recorded-discoveries.json` and group its entries by ticket. For each disco
 
 Then the ticket the filing run was working, which the comment's "Discovered while working #N" names. A blocking kind (correction, prerequisite) handed that ticket back: an implementation ticket, or a review or apply-review ticket whose pull request is still a draft.
 
-Gathering is done when every discovery has its premise checked against the tracker as it stands now: a later `Decision (developer, …)` comment that answers it, a pull request that merged since, a run that already acted on its own reading. A discovery whose premise has dissolved gets no question; it goes straight to Apply.
+Gathering is done when every discovery has its premise checked against the tracker as it stands now: a later `Decision (developer, …)` comment, authored by the repo owner's account, that answers it, a pull request that merged since, a run that already acted on its own reading. A discovery whose premise has dissolved gets no question; it goes straight to Apply.
 
 ## 2. List
 

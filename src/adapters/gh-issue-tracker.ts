@@ -788,7 +788,7 @@ export function ghIssueTracker(
         "--json",
         "comments",
         "--jq",
-        `[.comments[] | select(.author.login == ${JSON.stringify(repoOwner(ticket.repo))}) | select(.body | startswith("Decision (developer,")) | .createdAt] | map(select(. >= "${since.toISOString().slice(0, 19)}Z")) | length > 0`,
+        `[.comments[] | select((.author.login // "" | ascii_downcase) == ${JSON.stringify(repoOwner(ticket.repo).toLowerCase())}) | select(.body | startswith("Decision (developer,")) | .createdAt] | map(select(. >= "${since.toISOString().slice(0, 19)}Z")) | length > 0`,
       ]);
       const answered = stdout.trim();
       if (answered !== "true" && answered !== "false") {

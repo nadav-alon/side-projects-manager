@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile, realpath, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -3671,9 +3672,26 @@ describe("ghIssueTracker.hasDeveloperDecisionSince", () => {
     assert.equal(valueOf(view, "--repo"), TICKET.repo);
     assert.equal(valueOf(view, "--json"), "comments");
     const jq = valueOf(view, "--jq") ?? "";
-    assert.ok(jq.includes('.author.login == "nadav-alon"'));
     assert.ok(jq.includes('startswith("Decision (developer,")'));
     assert.ok(jq.includes("2026-12-10T09:00:00Z"));
+  });
+
+  it("builds a filter that keeps the owner's decision, in any case, and drops the rest", async (t) => {
+    const gh = await recordingGh(t, `case "$1 $2" in "issue view") echo true ;; esac`);
+    await ghIssueTracker().hasDeveloperDecisionSince(TICKET, SINCE);
+    const jq = valueOf(callWith(await gh.calls(), "issue", "view", "7"), "--jq") ?? "";
+    const decision = (login: string | null, createdAt = "2026-12-11T09:00:00Z") => ({
+      author: login === null ? null : { login },
+      body: "Decision (developer, 2026-12-11): go ahead",
+      createdAt,
+    });
+    const run = (comments: unknown[]) =>
+      spawnSync("jq", ["-r", jq], { input: JSON.stringify({ comments }), encoding: "utf8" }).stdout.trim();
+
+    assert.equal(run([decision("nadav-alon")]), "true");
+    assert.equal(run([decision("Nadav-Alon")]), "true");
+    assert.equal(run([decision("someone-else"), decision(null)]), "false");
+    assert.equal(run([decision("nadav-alon", "2026-12-09T09:00:00Z")]), "false");
   });
 
   it("answers false when gh finds none", async (t) => {

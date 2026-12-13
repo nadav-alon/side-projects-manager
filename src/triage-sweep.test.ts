@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { issueNumber, repoSlug, type Ticket } from "./ports/index.ts";
+import { issueNumber, repoOwner, repoSlug, type Ticket } from "./ports/index.ts";
 import { invocationState } from "./invocation-state.ts";
 import { day } from "./ports/index.ts";
 import { FakeStore, FakeClock, FakeIssueTracker, FakeTriageJudge } from "./testing/index.ts";
 import { triageActionText, triageSweep } from "./triage-sweep.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
-const OWNER = "nadav-alon";
+const OWNER = repoOwner(PILOT);
+const STRANGER = repoOwner(repoSlug("someone-else/pilot"));
 
 function world() {
   const tracker = new FakeIssueTracker();
@@ -190,7 +191,7 @@ describe("triageSweep", () => {
     it("ignores a decision-shaped comment from any account but the developer", async () => {
       const w = world();
       const ticket = await handedBack(w, 5);
-      w.tracker.addDeveloperDecision(ticket, ANSWERED, "someone-else");
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, STRANGER);
 
       const outcome = await w.sweep();
 
@@ -199,10 +200,20 @@ describe("triageSweep", () => {
       assert.deepEqual(outcome.applied, []);
     });
 
+    it("matches the developer's login without regard to case", async () => {
+      const w = world();
+      const ticket = await handedBack(w, 5);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, repoOwner(repoSlug("Nadav-Alon/pilot")));
+
+      await w.sweep();
+
+      assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-agent"]);
+    });
+
     it("is decided by the developer's comment when another account's sits beside it", async () => {
       const w = world();
       const ticket = await handedBack(w, 5);
-      w.tracker.addDeveloperDecision(ticket, ANSWERED, "someone-else");
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, STRANGER);
       w.tracker.addDeveloperDecision(ticket, ANSWERED, OWNER);
 
       await w.sweep();
