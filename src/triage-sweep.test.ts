@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { issueNumber, repoSlug, type Ticket } from "./ports/index.ts";
+import { issueNumber, repoOwner, repoSlug, type Ticket } from "./ports/index.ts";
 import { invocationState } from "./invocation-state.ts";
 import { day } from "./ports/index.ts";
 import { FakeStore, FakeClock, FakeIssueTracker, FakeTriageJudge } from "./testing/index.ts";
 import { triageActionText, triageSweep } from "./triage-sweep.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
+const OWNER = repoOwner(PILOT);
+const STRANGER = repoOwner(repoSlug("someone-else/pilot"));
 
 function world() {
   const tracker = new FakeIssueTracker();
@@ -176,7 +178,7 @@ describe("triageSweep", () => {
     it("returns to ready-for-agent, drops its recorded discovery and says so", async () => {
       const w = world();
       const ticket = await handedBack(w, 5);
-      w.tracker.addDeveloperDecision(ticket, ANSWERED);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, OWNER);
 
       const outcome = await w.sweep();
 
@@ -186,10 +188,44 @@ describe("triageSweep", () => {
       assert.match(w.tracker.comments[0]?.comment ?? "", /^Decision \(standup, \d{4}-\d{2}-\d{2}\): ready-for-agent, because /);
     });
 
+    it("ignores a decision-shaped comment from any account but the developer", async () => {
+      const w = world();
+      const ticket = await handedBack(w, 5);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, STRANGER);
+
+      const outcome = await w.sweep();
+
+      assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-human"]);
+      assert.equal((await w.store.loadRecordedDiscoveries()).length, 1);
+      assert.deepEqual(outcome.applied, []);
+    });
+
+    it("matches the developer's login without regard to case", async () => {
+      const w = world();
+      const ticket = await handedBack(w, 5);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, repoOwner(repoSlug("Nadav-Alon/pilot")));
+
+      await w.sweep();
+
+      assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-agent"]);
+    });
+
+    it("is decided by the developer's comment when another account's sits beside it", async () => {
+      const w = world();
+      const ticket = await handedBack(w, 5);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, STRANGER);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, OWNER);
+
+      await w.sweep();
+
+      assert.deepEqual(w.tracker.labelsOf(ticket), ["ready-for-agent"]);
+      assert.deepEqual(await w.store.loadRecordedDiscoveries(), []);
+    });
+
     it("leaves a ticket whose only decision predates the discovery", async () => {
       const w = world();
       const ticket = await handedBack(w, 5, "clarification");
-      w.tracker.addDeveloperDecision(ticket, new Date("2026-12-09T09:00:00.000Z"));
+      w.tracker.addDeveloperDecision(ticket, new Date("2026-12-09T09:00:00.000Z"), OWNER);
 
       const outcome = await w.sweep();
 
@@ -201,7 +237,7 @@ describe("triageSweep", () => {
     it("leaves a handed-back ticket whose discovery is a prerequisite or a suggestion", async () => {
       const w = world();
       const ticket = await handedBack(w, 5, "prerequisite");
-      w.tracker.addDeveloperDecision(ticket, ANSWERED);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, OWNER);
 
       await w.sweep();
 
@@ -212,7 +248,7 @@ describe("triageSweep", () => {
       const w = world();
       const ticket = await handedBack(w, 5);
       await w.store.recordDiscoveries([{ repo: PILOT, number: ticket.number, kind: "prerequisite", title: "Needs", filedAt: FILED }]);
-      w.tracker.addDeveloperDecision(ticket, ANSWERED);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, OWNER);
 
       await w.sweep();
 
@@ -222,7 +258,7 @@ describe("triageSweep", () => {
     it("drops the discovery even when the decision comment fails, and does nothing on a second sweep", async () => {
       const w = world();
       const ticket = await handedBack(w, 5);
-      w.tracker.addDeveloperDecision(ticket, ANSWERED);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, OWNER);
       const failing = { labelGranted: (t: Ticket, l: Parameters<FakeIssueTracker["labelGranted"]>[1]) => w.tracker.labelGranted(t, l), listOpenIssues: (r: typeof PILOT) => w.tracker.listOpenIssues(r), hasDeveloperDecisionSince: (t: Ticket, s: Date) => w.tracker.hasDeveloperDecisionSince(t, s), returnHandedBack: (t: Ticket) => w.tracker.returnHandedBack(t), listNeedsTriage: (r: typeof PILOT) => w.tracker.listNeedsTriage(r), moveOutOfTriage: (t: Ticket, d: Parameters<FakeIssueTracker["moveOutOfTriage"]>[1]) => w.tracker.moveOutOfTriage(t, d), blockOnIfOpen: (t: Ticket, b: Parameters<FakeIssueTracker["blockOnIfOpen"]>[1]) => w.tracker.blockOnIfOpen(t, b), comment: () => Promise.reject(new Error("comment down")) };
       const state = invocationState({ store: w.store }, { projects: new Map() }, day("2026-12-11"), () => ({}));
 
@@ -238,7 +274,7 @@ describe("triageSweep", () => {
       const w = world();
       const ticket = await handedBack(w, 5);
       await w.tracker.returnHandedBack(ticket);
-      w.tracker.addDeveloperDecision(ticket, ANSWERED);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, OWNER);
 
       const outcome = await w.sweep();
 
@@ -250,11 +286,11 @@ describe("triageSweep", () => {
       const turbo = world();
       turbo.store.register(PILOT, { turbo: true });
       const granted = await handedBack(turbo, 5);
-      turbo.tracker.addDeveloperDecision(granted, ANSWERED);
+      turbo.tracker.addDeveloperDecision(granted, ANSWERED, OWNER);
       const plain = world();
       plain.store.register(PILOT);
       const ungranted = await handedBack(plain, 5);
-      plain.tracker.addDeveloperDecision(ungranted, ANSWERED);
+      plain.tracker.addDeveloperDecision(ungranted, ANSWERED, OWNER);
 
       await turbo.sweep();
       await plain.sweep();
