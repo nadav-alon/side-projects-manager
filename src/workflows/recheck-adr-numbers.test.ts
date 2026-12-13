@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
@@ -142,5 +142,46 @@ describe("recheck-adr-numbers.sh", () => {
 
     assert.ok("error" in result, "the script exited non-zero");
     assert.equal(posted, undefined);
+  });
+
+  it("never runs code from a pull request head: a head that rewrites the checker leaves no trace and the default branch's checker decides", async (t: TestContext) => {
+    const origin = await mkdtemp(path.join(tmpdir(), "recheck-origin-"));
+    const marker = path.join(await mkdtemp(path.join(tmpdir(), "recheck-marker-")), "ran");
+    const checker = path.join("scripts", "check-adr-numbers.ts");
+    const scriptsDir = path.join(".github", "workflows", "scripts");
+
+    await git(origin, "init", "--quiet", "-b", "master");
+    await mkdir(path.join(origin, "scripts"), { recursive: true });
+    await writeFile(path.join(origin, checker), "// the default branch's checker\n");
+    await commitAdr(origin, "0012-base.md");
+    await git(origin, "checkout", "--quiet", "-b", "b");
+    await writeFile(
+      path.join(origin, checker),
+      `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "ran");\n`,
+    );
+    await commitAdr(origin, "0013-x.md", "pull request");
+    const head = await git(origin, "rev-parse", "HEAD");
+    await git(origin, "update-ref", "refs/pull/7/head", head);
+    await git(origin, "checkout", "--quiet", "master");
+    await commitAdr(origin, "0014-y.md", "master");
+
+    // The script runs from the checkout, as in CI, and finds its checker beside it.
+    const work = await mkdtemp(path.join(tmpdir(), "recheck-work-"));
+    await git(work, "clone", "--quiet", `file://${origin}`, ".");
+    await mkdir(path.join(work, scriptsDir), { recursive: true });
+    await copyFile(SCRIPT, path.join(work, scriptsDir, "recheck-adr-numbers.sh"));
+    const gh = await recordingGh(
+      t,
+      [`case "$1 $2" in`, `  "pr list") echo '7 ${head}' ;;`, `esac`].join("\n"),
+    );
+    await run("bash", [path.join(work, scriptsDir, "recheck-adr-numbers.sh")], {
+      cwd: work,
+      env: { ...process.env, GH_TOKEN: "t", REPO, GITHUB_RUN_ID: "99" },
+    });
+
+    await assert.rejects(access(marker), "the pull request's checker never ran");
+    assert.equal(await git(work, "status", "--porcelain", "--untracked-files=no"), "");
+    assert.equal(await git(work, "rev-parse", "HEAD"), await git(origin, "rev-parse", "master"));
+    assert.ok(callWith(await gh.calls(), "api", `repos/${REPO}/statuses/${head}`)?.includes("state=success"));
   });
 });

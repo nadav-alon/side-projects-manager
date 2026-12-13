@@ -4,7 +4,8 @@ set -euo pipefail
 # Re-runs the ADR number check on every open pull request's merge result
 # with the master that exists now, and reports it as a commit status on the
 # pull request's head, so nobody has to push to it. Run from a checkout of
-# master with full history and `origin` pointing at the repository.
+# master with full history and `origin` pointing at the repository. Nothing from
+# a pull request is checked out or run; see below.
 
 # Deliberately the name of the "ADR numbers are unique" step in ci.yml, so a
 # rename there must be made here too (and in this script's test).
@@ -19,25 +20,34 @@ report() {  # sha, state, description
     -f target_url="$run_url" >/dev/null
 }
 
-git config user.name "adr-recheck"
-git config user.email "adr-recheck@users.noreply.github.com"
+# A pull request's files are only ever data here: its merge result is built as
+# a tree object and never checked out, so the working tree stays the default
+# branch's and the checker that runs is the default branch's own. Only the
+# names under docs/adr/ are read from the pull request; they become empty files
+# in a scratch directory for the checker to list.
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
 
 # Same cap as rebase.sh's listings; open pull requests past it go unchecked.
 while read -r number sha; do
   git fetch --quiet origin "pull/$number/head"
-  git checkout --quiet --detach "$base"
-  if ! git merge --quiet --no-edit "$sha"; then
-    # Only a conflict (unmerged paths) is expected; anything else fails the run.
-    if [ -z "$(git diff --name-only --diff-filter=U)" ]; then
-      echo "merging pull request $number failed for a reason other than a conflict" >&2
-      exit 1
-    fi
-    git merge --abort
+  status=0
+  tree="$(git merge-tree --write-tree --no-messages "$base" "$sha")" || status=$?
+  if [ "$status" -eq 1 ]; then
     # There is no merge result to check; replace any earlier status on this head.
     report "$sha" error "Not checked: merge conflict"
     continue
+  elif [ "$status" -ne 0 ]; then
+    echo "merging pull request $number failed for a reason other than a conflict" >&2
+    exit 1
   fi
-  if problems="$(node "$check_script" "$PWD/docs/adr" 2>&1)"; then
+  tree="${tree%%$'\n'*}"
+  rm -rf "$scratch/adr"
+  mkdir "$scratch/adr"
+  while IFS= read -r -d '' name; do
+    : >"$scratch/adr/$name"
+  done < <(git ls-tree -z --name-only "$tree" docs/adr/ | sed -z 's|^docs/adr/||')
+  if problems="$(node "$check_script" "$scratch/adr" 2>&1)"; then
     report "$sha" success "No ADR number is claimed twice"
   else
     echo "pull request $number:"
@@ -48,5 +58,3 @@ while read -r number sha; do
   fi
 done < <(gh pr list --repo "$REPO" --state open --limit 500 --json number,headRefOid \
   --jq '.[] | "\(.number) \(.headRefOid)"')
-
-git checkout --quiet --detach "$base"
