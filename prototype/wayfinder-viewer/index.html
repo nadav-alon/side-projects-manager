@@ -46,6 +46,10 @@
   .node .k { font-size:11px; color:var(--dim); display:flex; justify-content:space-between }
   .node.sel { box-shadow:0 0 0 2px currentColor }
   .dimmed { opacity:.18 }
+  .go { font-size:11px; border:1px solid var(--frontier); color:var(--frontier); background:transparent; border-radius:5px; cursor:pointer; padding:0 6px; margin-top:5px }
+  .go:hover { background:var(--frontier); color:#000 }
+  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--frontier);
+    border-radius:8px; padding:8px 14px; font-size:12.5px; max-width:640px; white-space:pre-wrap; display:none; z-index:30 }
   .edge { fill:none; stroke-width:1.7; transition:opacity .12s }
 
   /* zoom (from A) */
@@ -83,6 +87,7 @@
 </div>
 <main id="app"><p class="muted">Loading from GitHub…</p></main>
 <aside id="detail"></aside>
+<div id="toast"></div>
 
 <script>
 const qs = new URLSearchParams(location.search);
@@ -112,6 +117,7 @@ const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([
 const refsIn = (b) => b.refs.filter((n) => I(n));
 const blockDone = (b) => { const xs = refsIn(b); return xs.length && xs.every((n) => I(n).state === "closed"); };
 const currentBlock = () => D.blocks.find((b) => !blockDone(b));
+const launchable = (i) => ["frontier", "decide", "claimed"].includes(status(i));
 const COLORS = ["#4aa3ff", "#a77bf3", "#e8b04a", "#3fb27f", "#e0605e", "#4fd1c5", "#f68ab5", "#9fb3c8", "#c7d36f"];
 const bcolor = (n) => n ? COLORS[(n - 1) % COLORS.length] : "#5b6478";
 
@@ -132,13 +138,14 @@ function renderBoard() {
   const outside = Object.values(D.issues).filter((i) => home(i.number) === 0).map((i) => i.number);
   const node = (n) => { const i = I(n);
     return `<div class="node s-${status(i)} ${selected === n ? "sel" : ""} ${hi && !hi.has(n) ? "dimmed" : ""}" data-open="${n}" data-node="${n}">
-      <div class="k"><span>#${n} · ${kind(i)}</span>${tag(i)}</div><div class="t">${esc(i.title)}</div></div>`; };
+      <div class="k"><span>#${n} · ${kind(i)}</span>${tag(i)}</div><div class="t">${esc(i.title)}</div>${launchable(i) ? `<button class="go" data-launch="ticket:${n}" title="open a claude session for this ticket">▶ claude</button>` : ""}</div>`; };
   const col = (b) => {
     const own = refsIn(b).filter((n) => home(n) === b.n), carried = refsIn(b).filter((n) => home(n) !== b.n);
     const xs = refsIn(b), done = xs.filter((n) => I(n).state === "closed").length;
     return `<div class="col"><div class="bh ${b === cur ? "now" : ""} ${hi && !xs.some((n) => hi.has(n)) ? "dimmed" : ""}" data-zoom="${b.n}" style="--bc:${bcolor(b.n)}">
       <h3><span>Block ${b.n}${b === cur ? " · now" : ""}</span><span><span class="muted">${done}/${xs.length}</span>
-        <button class="trace ${traceBlock === b.n ? "on" : ""}" data-trace="${b.n}" title="trace this block's chains">trace</button></span></h3>
+        <button class="trace ${traceBlock === b.n ? "on" : ""}" data-trace="${b.n}" title="trace this block's chains">trace</button>
+        ${blockDone(b) ? "" : `<button class="trace" data-launch="block:${b.n}" title="open a claude session for the whole block">▶</button>`}</span></h3>
       <div class="bar"><i style="width:${xs.length ? (100 * done) / xs.length : 0}%"></i></div>
       <div class="txt">${inline(b.text)}</div>
       ${carried.length ? `<div class="needs">also: ${carried.map((n) => `<a data-open="${n}" href="#">#${n}</a> (block ${home(n)})`).join(", ")}</div>` : ""}
@@ -220,6 +227,8 @@ function render() {
   drawEdges();
 }
 document.addEventListener("click", (e) => {
+  const L = e.target.closest("[data-launch]");
+  if (L) { const [kind, n] = L.dataset.launch.split(":"); return launchSession(kind, Number(n)); }
   const t = e.target.closest("[data-trace],[data-open],[data-zoom],[data-unzoom],#dclose");
   if (!t) return;
   if (t.id === "dclose") return closeDetail();
@@ -236,6 +245,18 @@ document.addEventListener("keydown", (e) => {
   if (traceBlock) { traceBlock = null; render(); }
 });
 window.addEventListener("resize", drawEdges);
+
+// ---------- launching ----------
+function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = "none"), 7000); }
+async function launchSession(kind, n) {
+  const p = new URLSearchParams({ kind, n });
+  if (qs.get("repo")) p.set("repo", qs.get("repo")); if (qs.get("map")) p.set("map", qs.get("map"));
+  const r = await fetch("/api/launch?" + p, { method: "POST", headers: { "x-wayfinder": "1" } });
+  if (!r.ok) return toast("Launch failed: " + (await r.text()));
+  const o = await r.json();
+  toast(`Opened tab ${o.tab} in ${o.cwd}\n\n${o.prompt}`);
+}
 
 // ---------- loading ----------
 async function load(fresh) {

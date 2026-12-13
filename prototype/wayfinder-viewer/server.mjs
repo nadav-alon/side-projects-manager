@@ -1,9 +1,12 @@
 // PROTOTYPE — throwaway. Viewer for a wayfinder map: day-plan blocks as columns of a dependency graph.
 // Run: npm run prototype:wayfinder  → http://localhost:4312/?repo=owner/repo&map=N
-// Read-only: every call is a gh GET.
+// GitHub is only read (gh GETs). POST /api/launch opens a Windows Terminal tab running claude with the
+// prompt for one ticket or block; the client sends only a number, the prompt is built here.
 import { createServer } from "node:http";
-import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 
 const PORT = Number(process.env.PORT ?? 4312);
 const DEFAULT_REPO = "nadav-alon/ltlf-external-knowledge";
@@ -93,6 +96,59 @@ async function loadMap(repo, mapN) {
   return data;
 }
 
+// ---------- launching a claude session ----------
+const LAUNCH_DIR = join(tmpdir(), `wayfinder-viewer-${process.getuid?.() ?? "u"}`);
+
+/** The repo's local clone: ~/side-projects/<owner>/<name>, else ~/<name>, else home. */
+const cloneDir = (repo) => {
+  const [owner, name] = repo.split("/");
+  return [join(homedir(), "side-projects", owner, name), join(homedir(), name)].find(existsSync) ?? homedir();
+};
+
+const quoteTitle = (i) => `"${i.title}" (#${i.number})`;
+
+/** The prompt that starts the right phase for a ticket or a day-plan block. */
+function promptFor(data, mapN, kind, n) {
+  const mapUrl = data.map.url;
+  if (kind === "ticket") {
+    const i = data.issues[n];
+    if (!i) throw new Error(`#${n} is not on the map`);
+    if (i.child) return `/wayfinder ${mapUrl} — work the ticket ${quoteTitle(i)}.`;
+    const blocks = Object.values(data.issues).filter((x) => x.blockedBy.includes(n)).map(quoteTitle);
+    return [
+      `Wayfinder map "${data.map.title}" (${mapUrl}) waits on the outside ticket ${quoteTitle(i)}: ${i.url}`,
+      blocks.length ? `It blocks: ${blocks.join(", ")}.` : "",
+      "Read it, then grill me on the decisions it leaves to me (Skill: grilling), and apply my answers to the tracker.",
+      "Decide only; implementation goes to the loop.",
+    ].filter(Boolean).join("\n");
+  }
+  const b = data.blocks.find((x) => x.n === n);
+  if (!b) throw new Error(`no block ${n}`);
+  const items = b.refs.map((r) => data.issues[r]).filter(Boolean)
+    .map((i) => `- ${quoteTitle(i)} — ${i.state === "closed" ? "done" : i.child ? "map ticket: work it per the wayfinder skill" : "outside ticket: grill me on its decisions, apply the answers"}`);
+  return [
+    `Day-plan block ${n} of wayfinder map "${data.map.title}" (${mapUrl}), one hour of my time: ${b.text}`,
+    "Work its open items in order:", ...items,
+    "End the block by handing implementation to the loop and listing what it will deliver before the next block.",
+  ].join("\n");
+}
+
+function launch(repo, data, mapN, kind, n, dry) {
+  mkdirSync(LAUNCH_DIR, { recursive: true });
+  const stem = join(LAUNCH_DIR, `${kind}-${n}-${Date.now()}`);
+  writeFileSync(`${stem}.prompt`, promptFor(data, mapN, kind, n));
+  writeFileSync(`${stem}.sh`, `cd '${cloneDir(repo)}'\nexec claude "$(cat '${stem}.prompt')"\n`);
+  const tab = kind === "ticket" ? `wf-${n}` : `wf-block-${n}`;
+  const args = ["-w", "0", "new-tab", "--title", tab, "wsl.exe", "-d", process.env.WSL_DISTRO_NAME ?? "Ubuntu", "--", "zsh", "-li", `${stem}.sh`];
+  if (!dry) spawn("wt.exe", args, { detached: true, stdio: "ignore" }).unref();
+  return { tab, cwd: cloneDir(repo), prompt: readFileSync(`${stem}.prompt`, "utf8") };
+}
+
+/** Only this page may launch: same-origin requests carrying the custom header (a cross-site form can't set it). */
+const trustedLaunch = (req) =>
+  req.method === "POST" && req.headers["x-wayfinder"] === "1" &&
+  (!req.headers.origin || /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(req.headers.origin));
+
 const send = (res, code, type, body) => {
   res.writeHead(code, { "content-type": type, "cache-control": "no-store" });
   res.end(body);
@@ -112,8 +168,15 @@ createServer(async (req, res) => {
       const cs = await gh(`repos/${repo}/issues/${Number(url.searchParams.get("n"))}/comments?per_page=100`);
       return send(res, 200, "application/json", JSON.stringify(cs.map((c) => ({ author: c.user.login, at: c.created_at, body: c.body }))));
     }
+    if (url.pathname === "/api/launch") {
+      if (!trustedLaunch(req)) return send(res, 403, "text/plain", "refused");
+      const mapN = Number(url.searchParams.get("map") ?? DEFAULT_MAP);
+      const kind = url.searchParams.get("kind") === "block" ? "block" : "ticket";
+      const out = launch(repo, await loadMap(repo, mapN), mapN, kind, Number(url.searchParams.get("n")), url.searchParams.has("dry"));
+      return send(res, 200, "application/json", JSON.stringify(out));
+    }
     send(res, 404, "text/plain", "not found");
   } catch (e) {
     send(res, 500, "text/plain", String(e.message ?? e));
   }
-}).listen(PORT, () => console.log(`wayfinder viewer (PROTOTYPE): http://localhost:${PORT}/?map=${DEFAULT_MAP}`));
+}).listen(PORT, "127.0.0.1", () => console.log(`wayfinder viewer (PROTOTYPE): http://localhost:${PORT}/?map=${DEFAULT_MAP}`));
