@@ -144,21 +144,29 @@ describe("recheck-adr-numbers.sh", () => {
     assert.equal(posted, undefined);
   });
 
-  it("never runs code from a pull request head: a head that rewrites the checker leaves no trace and the default branch's checker decides", async (t: TestContext) => {
+  it("never runs code from a pull request head: a head that rewrites the checker and its import leaves no trace and the default branch's checker decides", async (t: TestContext) => {
     const origin = await mkdtemp(path.join(tmpdir(), "recheck-origin-"));
     const marker = path.join(await mkdtemp(path.join(tmpdir(), "recheck-marker-")), "ran");
     const checker = path.join("scripts", "check-adr-numbers.ts");
+    const helper = path.join("scripts", "adr-helper.ts");
     const scriptsDir = path.join(".github", "workflows", "scripts");
 
     await git(origin, "init", "--quiet", "-b", "master");
     await mkdir(path.join(origin, "scripts"), { recursive: true });
-    await writeFile(path.join(origin, checker), "// the default branch's checker\n");
-    await commitAdr(origin, "0012-base.md");
-    await git(origin, "checkout", "--quiet", "-b", "b");
+    // Master's checker visibly acts: it fails, naming a clash, when it is shown 0013-x.md.
+    await writeFile(
+      path.join(origin, helper),
+      `import { readdirSync } from "node:fs";\nexport const clashes = (dir: string): string[] => readdirSync(dir).filter((n) => n === "0013-x.md");\n`,
+    );
     await writeFile(
       path.join(origin, checker),
-      `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "ran");\n`,
+      `import { clashes } from "./adr-helper.ts";\nconst found = clashes(process.argv[2] ?? "");\nif (found.length > 0) {\n  console.log("ADR 0013 is claimed by the default branch's checker");\n  process.exit(1);\n}\n`,
     );
+    await commitAdr(origin, "0012-base.md");
+    await git(origin, "checkout", "--quiet", "-b", "b");
+    const trace = `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "ran");\n`;
+    await writeFile(path.join(origin, checker), trace);
+    await writeFile(path.join(origin, helper), `${trace}export const clashes = (_dir: string): string[] => [];\n`);
     await commitAdr(origin, "0013-x.md", "pull request");
     const head = await git(origin, "rev-parse", "HEAD");
     await git(origin, "update-ref", "refs/pull/7/head", head);
@@ -174,14 +182,15 @@ describe("recheck-adr-numbers.sh", () => {
       t,
       [`case "$1 $2" in`, `  "pr list") echo '7 ${head}' ;;`, `esac`].join("\n"),
     );
-    await run("bash", [path.join(work, scriptsDir, "recheck-adr-numbers.sh")], {
+    const { stdout } = await run("bash", [path.join(work, scriptsDir, "recheck-adr-numbers.sh")], {
       cwd: work,
       env: { ...process.env, GH_TOKEN: "t", REPO, GITHUB_RUN_ID: "99" },
     });
 
-    await assert.rejects(access(marker), "the pull request's checker never ran");
+    await assert.rejects(access(marker), "the pull request's code never ran");
+    assert.match(stdout, /claimed by the default branch's checker/);
     assert.equal(await git(work, "status", "--porcelain", "--untracked-files=no"), "");
     assert.equal(await git(work, "rev-parse", "HEAD"), await git(origin, "rev-parse", "master"));
-    assert.ok(callWith(await gh.calls(), "api", `repos/${REPO}/statuses/${head}`)?.includes("state=success"));
+    assert.ok(callWith(await gh.calls(), "api", `repos/${REPO}/statuses/${head}`)?.includes("state=failure"));
   });
 });

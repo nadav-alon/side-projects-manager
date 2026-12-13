@@ -44,9 +44,14 @@ while read -r number sha; do
   tree="${tree%%$'\n'*}"
   rm -rf "$scratch/adr"
   mkdir "$scratch/adr"
+  # The listing goes to a file first, not through a process substitution, so a
+  # failing git ls-tree aborts the run instead of posting success on a tree
+  # never read. A merge result with no docs/adr/ lists as empty and so claims
+  # no number twice: success, on purpose, since nothing there can clash.
+  git ls-tree -z --name-only "$tree" docs/adr/ >"$scratch/names"
   while IFS= read -r -d '' name; do
-    : >"$scratch/adr/$name"
-  done < <(git ls-tree -z --name-only "$tree" docs/adr/ | sed -z 's|^docs/adr/||')
+    : >"$scratch/adr/${name#docs/adr/}"
+  done <"$scratch/names"
   if problems="$(node "$check_script" "$scratch/adr" 2>&1)"; then
     report "$sha" success "No ADR number is claimed twice"
   else
