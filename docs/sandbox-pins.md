@@ -2,7 +2,8 @@
 
 The [`Dockerfile`](../Dockerfile) installs nothing from a floating version, tag or default branch,
 so a run's toolchain changes only through a reviewed change.
-`src/adapters/sandbox-pins.test.ts` fails when an install is added unpinned.
+`src/adapters/sandbox-pins.test.ts` fails when an install is added unpinned, and fails closed on an
+installer it has no rule for (another package manager, `git clone`, a remote `ADD`, a heredoc).
 
 | Pin | Where | Find the new value |
 | --- | --- | --- |
@@ -20,3 +21,10 @@ warns until the image is rebuilt.
 The build fails, rather than drifting, when the plugin marketplace now lists a different commit for
 the harness plugin (the marketplace itself cannot be pinned), when an apt mirror no longer carries a
 pinned version, and when `gh` releases. Each is fixed by bumping the pin as above.
+
+## The one exception
+
+`playwright install --with-deps chromium` apt-installs Chromium's system libraries, and the
+installer takes no version for them, so that layer still follows the base image's Debian mirror.
+The test reports it as a finding and `sandbox-pins.test.ts` records it as the one it expects: a
+second `--with-deps` install, or any other finding, fails the test.

@@ -55,19 +55,25 @@ RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cac
 # Playwright MCP server that speaks to it. It lives in this one shared image
 # rather than a second one because this image is the base every run's image is
 # layered on (one to build, verify and keep in step with the checkout), and
-# only a run that enables the server (`ux-review`, `design-review`) ever starts the browser —
-# for every other run it is dead weight on disk, never a process.
+# only a run that enables the server (`ux-review`, `design-review`) ever
+# starts the browser — for every other run it is dead weight on disk, never a
+# process.
 #
 # Version is a build argument for the reason CLAUDE_CODE_VERSION's is. Its
 # dependencies, `playwright` and `playwright-core`, are exact in its own
-# manifest, so the browser revision below follows from this one pin. Installed as root
-# because `--with-deps` runs apt; the browser goes to a fixed, world-readable
-# PLAYWRIGHT_BROWSERS_PATH rather than the installer's per-user cache, since
-# the uid that launches it is the developer's and need not be the one that
-# installed it. The installer is the one the MCP package itself depends on, so
-# the browser revision downloaded is the one the server will ask for. The
-# server's default browser is Google Chrome, which this image does not carry,
-# so PLAYWRIGHT_MCP_BROWSER points it at the Chromium that is installed.
+# manifest, so the browser revision below follows from this one pin. Installed
+# as root because `--with-deps` runs apt; the browser goes to a fixed,
+# world-readable PLAYWRIGHT_BROWSERS_PATH rather than the installer's per-user
+# cache, since the uid that launches it is the developer's and need not be the
+# one that installed it. The installer is the one the MCP package itself
+# depends on, so the browser revision downloaded is the one the server will
+# ask for. The server's default browser is Google Chrome, which this image does
+# not carry, so PLAYWRIGHT_MCP_BROWSER points it at the Chromium that is
+# installed.
+#
+# `--with-deps` apt-installs Chromium's system libraries, and the installer
+# takes no version for them, so they follow the base image's Debian mirror: the
+# one recorded exception in docs/sandbox-pins.md.
 ARG PLAYWRIGHT_MCP_VERSION=0.0.87
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 ENV PLAYWRIGHT_MCP_BROWSER=chromium

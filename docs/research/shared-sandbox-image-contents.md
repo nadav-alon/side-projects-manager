@@ -38,11 +38,9 @@ apply to every move below.
 
 - **Rebuilds.** A project image rebuilds when the project's `.sandbox/` changes and whenever the
   shared image is rebuilt (the shared image's id is in the digest). Shrinking the shared image does
-  not reduce how often that happens. `sandbox:build` (`package.json:36`) passes
-  `CLAUDE_CODE_VERSION=$(npm view @anthropic-ai/claude-code version)` and
-  `PLAYWRIGHT_MCP_VERSION=$(npm view @playwright/mcp version)`, so every Claude CLI release and
-  every `@playwright/mcp` release yields a new shared image id. Each one re-runs a moved JRE or
-  Chromium layer in every project that declares it: that cadence is the recurring cost of a move.
+  not reduce how often that happens. The Dockerfile pins the Claude CLI and `@playwright/mcp`
+  versions (docs/sandbox-pins.md), so a bump to either yields a new shared image id. Each one
+  re-runs a moved JRE or Chromium layer in every project that declares it: that cadence is the recurring cost of a move.
   Shrinking the shared image makes the shared rebuild itself smaller and faster, and moves the
   cost of the moved layer onto each project's rebuild instead. A changed base invalidates every
   layer above it, so a project rebuild after a shared rebuild re-runs all of the project's layers,
