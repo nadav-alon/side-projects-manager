@@ -86,7 +86,7 @@ import {
 } from "./branch-reservations.ts";
 import { withCheckoutLock } from "./checkout-lock.ts";
 import { remoteDefaultBranch } from "./default-branch.ts";
-import { hostGit } from "./hardened-git.ts";
+import { hardenedEnv, hostGit } from "./hardened-git.ts";
 import { cliSettings, managerDenyRules } from "./manager-settings.ts";
 import { isErrorWithCode } from "./error-code.ts";
 import { usageFromStreamLine } from "./rate-limit-usage.ts";
@@ -1087,15 +1087,15 @@ async function runOnClone(
           // one. Without `+`, git rejects it and every commit the run made is
           // lost with it — a fresh run's branch never exists yet, so this
           // never had a fast-forward to lose for that case.
+          // Hardened like every host-side command on the clone: git spawns
+          // `upload-pack` inside it, which reads the clone's settings.
+          const env = await hardenedEnv(clone);
           await withCheckoutLock(project, () =>
-            run("git", [
-              "-C",
-              project,
-              "fetch",
-              "--no-tags",
-              clone,
-              `+${branch}:${branch}`,
-            ]),
+            run(
+              "git",
+              ["-C", project, "fetch", "--no-tags", clone, `+${branch}:${branch}`],
+              { env },
+            ),
           );
           fetchedBack = { branch, commits };
         }
@@ -2528,6 +2528,7 @@ async function salvageUncommitted(clone: Checkout): Promise<void> {
     "-c",
     `user.email=${SANDBOX_GIT_IDENTITY.email}`,
     "commit",
+    "--no-gpg-sign",
     "--message",
     SALVAGE_COMMIT_MESSAGE,
   ]);

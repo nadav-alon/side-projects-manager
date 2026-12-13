@@ -612,8 +612,10 @@ branch kept in the project checkout, never pushed, for the ticket's next run to 
 run's own branch — except a limit refusal that also filed a blocking discovery, whose branch is
 discarded instead (see **Discovery**). Nothing about the ticket changes otherwise. A run that
 continues on a salvage and then gives up is discarded, salvage and all. The clone's own settings are not
-trusted: a run can write its hooks and any setting naming a program, so every host-side git command on
-the clone runs with hooks off and those settings neutralised, and nothing the run left there executes.
+trusted: a run can write its hooks and any setting naming a program, so before every host-side git
+command on the clone its config is cut down to what makes it a repository, its remotes and its
+branch tracking, and the command runs with hooks off and the program-naming settings of any other
+config neutralised, the fetch-back of its branch included.
 _Avoid_: leftover, WIP branch, partial run, resume branch
 
 **Run span**:
