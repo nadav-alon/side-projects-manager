@@ -209,6 +209,12 @@ A side project the developer owns: one GitHub repo, carrying its own backlog and
 instructions.
 _Avoid_: repo (when the project is meant), app, package
 
+**Developer** (as an author):
+The account that owns a project's repo: the `owner` of its repo slug, compared with a comment's
+author login as the repo host reports it. Never read from a comment's text, so a comment that says
+`Decision (developer, …)` counts only when that account wrote it, and no login is hard-coded.
+_Avoid_: user, maintainer
+
 **Repo slug**:
 How a project is named everywhere, as `owner/repo`.
 _Avoid_: repo name, full name, project id, url
@@ -557,7 +563,8 @@ listed in that invocation's summary under **Applied without asking**. It never c
 never grants `turboable` to a needs-triage ticket: a person does (ADR 0009). It also returns to
 `ready-for-agent` a handed-back ticket whose recorded correction or clarification a later
 `Decision (developer, …)` comment answers, dropping the recorded discovery and granting `turboable`
-as standup does on a turbo project.
+as standup does on a turbo project. Only a comment authored by the **developer** answers; a
+decision-shaped comment from any other account has no effect.
 _Avoid_: auto-triage, triage run
 
 **Ready discovery**:
@@ -800,10 +807,10 @@ _Avoid_: empty review, no-findings review, silent review
 A sub-issue of an implementation ticket asking for the review on its draft pull request to be acted
 on — every open thread applied or declined, commits pushed to that pull request. Opened by a
 workflow in the project repo when the developer comments `/apply-review`, born ready-for-agent, and
-selected after rebase tickets and before review tickets. Finished — every thread answered, as the
+selected after rebase tickets and before review tickets. Finished — every thread of the developer's answered, as the
 repo host reads it — it closes and promotes the pull request, declined threads or not, and the pull
 request is labelled — see the Applied-review label; a refusal is reported on the iteration rather
-than retried, and never reopens the ticket. A pull request with no open thread when the iteration
+than retried, and never reopens the ticket. A pull request with no open thread of the developer's when the iteration
 starts has nothing to apply: no run starts, and the ticket closes, promotes it and labels it all the
 same. One whose own pull request is already merged or closed closes the same way, with no run,
 nothing marked ready and no label. One whose pull request is red when it finishes gets one
@@ -813,6 +820,7 @@ ticket. A developer's `/apply-review` never counts toward that. Red again once t
 ticket is handed back, not closed, the pull request stays a draft, and it is labelled
 `checks-handed-back`, the marker a rebase reads to tell a draft left for red checks from one whose retry
 was merely queued (one handed back before the label existed lacks it, and a rebase never promotes it).
+The run works only the developer's own threads and lists every other account's as skipped, neither replying to nor resolving them.
 _Avoid_: apply ticket, fix-review ticket, action ticket
 
 **Spec review ticket**:

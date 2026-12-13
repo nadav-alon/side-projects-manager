@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile, realpath, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -3655,6 +3656,48 @@ describe("ghIssueTracker.createFindingTicket and closeFiledReviewTicket", () => 
     assert.equal(valueOf(close, "--comment"), "Filed #1.");
     assert.equal(valueOf(close, "--reason"), "completed");
     assert.equal(valueOf(callWith(calls, "issue", "edit") ?? [], "--remove-label"), READY_FOR_AGENT_LABEL);
+  });
+});
+
+describe("ghIssueTracker.hasDeveloperDecisionSince", () => {
+  const TICKET = { repo: repoSlug("nadav-alon/pilot"), number: issueNumber(7) };
+  const SINCE = new Date("2026-12-10T09:00:00.000Z");
+
+  it("asks only for decision comments authored by the repo's owner, since the date", async (t) => {
+    const gh = await recordingGh(t, `case "$1 $2" in "issue view") echo true ;; esac`);
+
+    assert.equal(await ghIssueTracker().hasDeveloperDecisionSince(TICKET, SINCE), true);
+
+    const view = callWith(await gh.calls(), "issue", "view", "7");
+    assert.equal(valueOf(view, "--repo"), TICKET.repo);
+    assert.equal(valueOf(view, "--json"), "comments");
+    const jq = valueOf(view, "--jq") ?? "";
+    assert.ok(jq.includes('startswith("Decision (developer,")'));
+    assert.ok(jq.includes("2026-12-10T09:00:00Z"));
+  });
+
+  it("builds a filter that keeps the owner's decision, in any case, and drops the rest", async (t) => {
+    const gh = await recordingGh(t, `case "$1 $2" in "issue view") echo true ;; esac`);
+    await ghIssueTracker().hasDeveloperDecisionSince(TICKET, SINCE);
+    const jq = valueOf(callWith(await gh.calls(), "issue", "view", "7"), "--jq") ?? "";
+    const decision = (login: string | null, createdAt = "2026-12-11T09:00:00Z") => ({
+      author: login === null ? null : { login },
+      body: "Decision (developer, 2026-12-11): go ahead",
+      createdAt,
+    });
+    const run = (comments: unknown[]) =>
+      spawnSync("jq", ["-r", jq], { input: JSON.stringify({ comments }), encoding: "utf8" }).stdout.trim();
+
+    assert.equal(run([decision("nadav-alon")]), "true");
+    assert.equal(run([decision("Nadav-Alon")]), "true");
+    assert.equal(run([decision("someone-else"), decision(null)]), "false");
+    assert.equal(run([decision("nadav-alon", "2026-12-09T09:00:00Z")]), "false");
+  });
+
+  it("answers false when gh finds none", async (t) => {
+    await recordingGh(t, `case "$1 $2" in "issue view") echo false ;; esac`);
+
+    assert.equal(await ghIssueTracker().hasDeveloperDecisionSince(TICKET, SINCE), false);
   });
 });
 
