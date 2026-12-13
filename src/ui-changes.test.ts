@@ -350,6 +350,32 @@ describe("gatherUiChanges per app", () => {
     ]);
   });
 
+  it("counts any kit file but tests and docs toward an app", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [
+        ui("ui/scripts/household-theme.js"),
+        ui("ui/fonts/a.woff2"),
+        ui("ui/button.ts"),
+        ui("ui/button.test.ts"),
+        ui("ui/README.md"),
+        ui("ui/docs/guide.html"),
+        ui("apps/recipes/data.ts"),
+      ],
+      cutOff: false,
+    });
+
+    const recipes = await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW, appName("recipes"));
+
+    assert.deepEqual(recipes.outcome === "changes" && recipes.files.map(({ path }) => path), [
+      "ui/scripts/household-theme.js",
+      "ui/fonts/a.woff2",
+      "ui/button.ts",
+    ]);
+  });
+
   it("leaves another app's base where it was when a review closes", async () => {
     const tracker = new FakeIssueTracker();
     const repoHost = new FakeRepoHost();

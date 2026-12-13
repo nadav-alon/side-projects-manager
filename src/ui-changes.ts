@@ -27,6 +27,14 @@ const MANIFEST = "package.json";
 /** The folder of a monorepo's shared UI kit, whose files count toward every app. */
 const KIT_FOLDER = "ui/";
 
+/** The kit's docs folder, whose files never restyle an app. */
+const KIT_DOCS_FOLDER = "ui/docs/";
+
+/** Whether a kit file is a test, a Markdown file or under the docs folder: it cannot restyle an app. */
+function isKitTestOrDoc(path: string): boolean {
+  return path.startsWith(KIT_DOCS_FOLDER) || path.endsWith(".md") || /\.test\.[^/]*$/.test(path);
+}
+
 /** The folder an app lives in, under a monorepo's `apps/`. */
 function appFolder(app: AppName): string {
   return `apps/${app}/`;
@@ -111,8 +119,8 @@ const REVIEW_INTERVAL_MS = milliseconds(7 * 24 * 60 * 60 * 1000);
  * made.
  *
  * Given an `app`, only the reviews whose `App:` line names it count, and only
- * the UI files under its folder (`apps/<app>/`) or the kit's (`ui/`) are
- * listed. A review whose body names no app (see {@link reviewApp}) counts for
+ * the UI files under its folder (`apps/<app>/`) and every file under the kit's
+ * (`ui/`) but its tests and docs are listed. A review whose body names no app (see {@link reviewApp}) counts for
  * no app's series: it neither blocks, sets a base nor starts the 7-day gap.
  * The household-ui pin change is the repo's, not an app's: it comes back with
  * every app's changes, even where the app has no UI file. Without an `app`,
@@ -150,8 +158,10 @@ export async function gatherUiChanges(
     (await ports.repoHost.readFirstCommit(repo));
   const { files, cutOff } = await ports.repoHost.compareFilesSince(repo, base);
   const isUi = (path: string): boolean =>
-    UI_EXTENSIONS.some((extension) => path.endsWith(extension)) &&
-    (app === undefined || path.startsWith(appFolder(app)) || path.startsWith(KIT_FOLDER));
+    app !== undefined && path.startsWith(KIT_FOLDER)
+      ? !isKitTestOrDoc(path)
+      : UI_EXTENSIONS.some((extension) => path.endsWith(extension)) &&
+        (app === undefined || path.startsWith(appFolder(app)));
   // A file renamed out of a UI name counts too: the UI lost a file.
   const listed: UiFile[] = [];
   let tooBig = cutOff;
