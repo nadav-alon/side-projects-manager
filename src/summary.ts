@@ -11,6 +11,7 @@ import type { PackageBumpOutcome } from "./package-bump-sweep.ts";
 import { triageActionText, type TriageSweepOutcome } from "./triage-sweep.ts";
 import type { DiscoveryReport, DiscoveryRouting } from "./discovery-routing.ts";
 import { errorMessage } from "./error-message.ts";
+import { redactedForPublication, reposNamed, withoutHostPaths } from "./publication.ts";
 import { uniformFilesTouchedPhrase } from "./failure-reason.ts";
 import type {
   SpecReviewSweepLink,
@@ -68,6 +69,7 @@ import type {
   PullRequestUrl,
   RebaseTicket,
   FailingWorkflow,
+  RepoHost,
   RepoSlug,
   ReviewTicket,
   RunFinished,
@@ -89,6 +91,7 @@ import {
   REBASE_COMMENT,
   REVIEWED_LABEL,
   isRebaseTicket,
+  isRepoSlug,
   isReviewTicket,
   localDay,
   localTimeOfMinute,
@@ -775,6 +778,8 @@ function needsAttention(
 export interface InvocationReportInputs {
   startedAt: Date;
   facts: SummaryFacts;
+  /** Where each project's visibility is read from, so the published summary says no more of a private one than is public. */
+  repoHost: Pick<RepoHost, "visibilityOf">;
   alreadyAnnouncedToday: boolean;
 }
 
@@ -812,7 +817,7 @@ function limitRefusalLeftSomethingToName(iteration: IterationOutcome): boolean {
  */
 export async function composeInvocationReport(
   tracker: SummaryTracker,
-  { startedAt, facts, alreadyAnnouncedToday }: InvocationReportInputs,
+  { startedAt, facts, repoHost, alreadyAnnouncedToday }: InvocationReportInputs,
 ): Promise<InvocationReport> {
   const outcome = outcomeOf(facts);
   const line = summaryLine(facts);
@@ -829,6 +834,7 @@ export async function composeInvocationReport(
   ) {
     published = true;
     const body = summaryBody(facts, line);
+    const publishedBody = await publicBody(facts, repoHost);
     // Never thrown: a summary issue that could not be written must not cost
     // the developer the account of everything else the invocation did — said
     // in `message`, and kept whole in `summaryFailure`, the same way a
@@ -836,7 +842,7 @@ export async function composeInvocationReport(
     try {
       summaryLocation = await tracker.publishSummary(
         summaryTitle(startedAt),
-        body,
+        publishedBody,
       );
     } catch (error: unknown) {
       summaryFailure = { reason: errorMessage(error), body };
@@ -859,6 +865,28 @@ export async function composeInvocationReport(
         ? line
         : `${line} The summary issue could not be published: ${summaryFailure.reason}.`,
   };
+}
+
+/**
+ * The body the summary issue carries, which anyone who can read the manager
+ * repo can read: the kept body, with a private project's titles, branches and
+ * error text withheld, and no host path for any project. A project whose
+ * visibility the host would not say is private.
+ */
+async function publicBody(
+  facts: SummaryFacts,
+  repoHost: Pick<RepoHost, "visibilityOf">,
+): Promise<string> {
+  const publicRepos = new Set<string>();
+  await Promise.all(
+    [...reposNamed(facts)].filter(isRepoSlug).map(async (repo) => {
+      if ((await repoHost.visibilityOf(repo).catch(() => "private")) === "public") {
+        publicRepos.add(repo);
+      }
+    }),
+  );
+  const redacted = redactedForPublication(facts, (repo) => !publicRepos.has(repo));
+  return withoutHostPaths(summaryBody(redacted, summaryLine(redacted)));
 }
 
 /**

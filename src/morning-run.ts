@@ -672,6 +672,7 @@ export async function morningLoop(
   const report = await composeInvocationReport(ports.tracker, {
     startedAt,
     facts,
+    repoHost: ports.repoHost,
     alreadyAnnouncedToday: hasAnnouncedOn(announcedOn, today),
   });
 
