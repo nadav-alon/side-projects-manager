@@ -40,7 +40,7 @@ from every ticket it opens, so a discovery can never be born with it. Neither co
 ticket labeling a *different*, not-yet-run ticket `turboable` — posting with the developer's own
 identity, so the label still predates that ticket's own run, and the manager did not open that ticket
 itself, so stripping never touches it. A third check closes that gap: the granting event must also
-fall inside no run span, of any ticket, in the same repo (see CONTEXT.md's "Run span"); a run's own
+fall inside no run span, of any ticket, in any project (see CONTEXT.md's "Run span"); a run's own
 span covers it from the moment that run starts, so a label it grants any ticket in the project,
 including its own, reads as not in time. Known gaps: recording a span is best-effort, so a run whose
 write failed leaves no span for this check to see; a ticket run more than once keeps only its
@@ -80,8 +80,8 @@ it is, turboable assumes every pull request stands alone.
 - **Timeline-checked**, against the label's timeline: on before the ticket's own implementation run
   started, not merely present now.
 - **Stripped**: the manager never opens a ticket carrying it.
-- **Run-span-checked**: the granting event must also fall inside no run span, of any ticket, in the
-  same repo — closes the gap a run labeling a *different*, not-yet-run ticket leaves in the other two.
+- **Run-span-checked**: the granting event must also fall inside no run span, of any ticket, in any
+  project — closes the gap a run labeling a *different*, not-yet-run ticket leaves in the other two.
   Known gaps: a failed span write leaves no span to check; a ticket's later run replaces its
   earlier run's span; and a span a crash left open reads as ended at its own start, so a grant that
   crashed run itself made before its death now falls outside its own span too. Amended by ADR 0012:

@@ -1120,7 +1120,7 @@ describe("FakeIssueTracker.wasTurboableAt", () => {
     });
   });
 
-  it("ignores a run span for the same numbered ticket in a different repo", async () => {
+  it("declines a grant inside a run span of a different repo", async () => {
     const tracker = new FakeIssueTracker();
     const ticket = tracker.addEligibleTicket(PILOT, { number: issueNumber(7), title: "Add the thing" });
     const otherRepo = repoSlug("nadav-alon/other");
@@ -1129,7 +1129,10 @@ describe("FakeIssueTracker.wasTurboableAt", () => {
     const spans: RunSpan[] = [
       { repo: otherRepo, number: ticket.number, startedAt: DAY_1, endedAt: DAY_3 },
     ];
-    assert.deepEqual(await tracker.wasTurboableAt(ticket, DAY_3, spans, []), { consented: true });
+    assert.deepEqual(await tracker.wasTurboableAt(ticket, DAY_3, spans, []), {
+      consented: false,
+      reason: "inside-run-span",
+    });
   });
 });
 

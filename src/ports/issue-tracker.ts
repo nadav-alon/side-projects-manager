@@ -542,8 +542,9 @@ export type GrantConsent =
  * Consent holds only where both are true:
  * 1. `turboable` was present at `instant`, the same rule as `labelWasPresentAt`.
  * 2. The latest `labeled` event for `turboable` at or before `instant` —
- *    the grant — falls inside no run span of any ticket in `ticket`'s own
- *    repo. `spans` for another repo never count, whatever they cover.
+ *    the grant — falls inside no run span of any ticket in any project: a
+ *    run in another project posts with the same identity, so its span counts
+ *    as much as one in `ticket`'s own repo.
  *
  * A grant inside a run span still counts when `grants` carries a record for
  * `ticket` within `GRANT_MATCH_WINDOW` of that granting event (ADR 0012):
@@ -588,9 +589,7 @@ export function grantConsentAt(
     );
     return { consented: false, reason: everLabeled ? "not-labeled-in-time" : "never-labeled" };
   }
-  const insideSpan = spans.some(
-    (span) => span.repo === ticket.repo && runSpanCovers(span, grant.at),
-  );
+  const insideSpan = spans.some((span) => runSpanCovers(span, grant.at));
   return insideSpan && !grantMatches(grants, ticket, grant.at, label)
     ? { consented: false, reason: "inside-run-span" }
     : { consented: true };
@@ -1248,9 +1247,9 @@ export interface IssueTracker {
    * Whether `ticket` had turboable consent at `instant`, read from its label
    * timeline rather than its current labels, and checked against `spans` —
    * see {@link turboableConsentAt}, which does the replaying and the span
-   * check both. `spans` must include every run span recorded for `ticket`'s
-   * own repo — the caller's full `State.runSpans` does, unfiltered, since a
-   * span for another repo is simply ignored — and an empty array reads as no
+   * check both. `spans` must include every run span recorded in any project —
+   * the caller's full `State.runSpans` does, unfiltered, since a span for
+   * another repo counts too — and an empty array reads as no
    * spans recorded, not as skipping the check.
    *
    * What the merge gate checks against the instant a ticket's implementation
