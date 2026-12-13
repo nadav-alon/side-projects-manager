@@ -79,7 +79,6 @@ import {
   type Milliseconds,
   type RebaseOutcome,
   type RebaseTicket,
-  type RunRequest,
   type ReviewOutcome,
   type ReviewTicket,
   type RunOutcome,
@@ -5896,7 +5895,7 @@ fi`;
     /** The `GH_TOKEN GITHUB_TOKEN` pair every run in `docker` saw, one line per run. */
     async function runSeeing(
       t: TestContext,
-      request: Partial<RunRequest>,
+      request: { projectCredential?: ProjectCredential },
     ): Promise<string> {
       const seen = path.join(await mkdtemp(path.join(tmpdir(), "tokens-")), "seen");
       withCredential(t);
