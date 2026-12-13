@@ -3658,6 +3658,31 @@ describe("ghIssueTracker.createFindingTicket and closeFiledReviewTicket", () => 
   });
 });
 
+describe("ghIssueTracker.hasDeveloperDecisionSince", () => {
+  const TICKET = { repo: repoSlug("nadav-alon/pilot"), number: issueNumber(7) };
+  const SINCE = new Date("2026-12-10T09:00:00.000Z");
+
+  it("asks only for decision comments authored by the repo's owner, since the date", async (t) => {
+    const gh = await recordingGh(t, `case "$1 $2" in "issue view") echo true ;; esac`);
+
+    assert.equal(await ghIssueTracker().hasDeveloperDecisionSince(TICKET, SINCE), true);
+
+    const view = callWith(await gh.calls(), "issue", "view", "7");
+    assert.equal(valueOf(view, "--repo"), TICKET.repo);
+    assert.equal(valueOf(view, "--json"), "comments");
+    const jq = valueOf(view, "--jq") ?? "";
+    assert.ok(jq.includes('.author.login == "nadav-alon"'));
+    assert.ok(jq.includes('startswith("Decision (developer,")'));
+    assert.ok(jq.includes("2026-12-10T09:00:00Z"));
+  });
+
+  it("answers false when gh finds none", async (t) => {
+    await recordingGh(t, `case "$1 $2" in "issue view") echo false ;; esac`);
+
+    assert.equal(await ghIssueTracker().hasDeveloperDecisionSince(TICKET, SINCE), false);
+  });
+});
+
 describe("ghIssueTracker.hasAnnouncementComment", () => {
   const TICKET = { repo: repoSlug("nadav-alon/pilot"), number: issueNumber(7) };
 

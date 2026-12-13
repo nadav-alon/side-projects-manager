@@ -68,6 +68,7 @@ import {
   UX_SCRIPT_TICKET_TITLE,
   uxScriptTicketLabels,
   ticketReference,
+  repoOwner,
   grantConsentAt,
 } from "../ports/index.ts";
 import type { SummaryTracker } from "../summary.ts";
@@ -1024,17 +1025,17 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     return added;
   }
 
-  readonly #developerDecisions = new Map<string, Date[]>();
+  readonly #developerDecisions = new Map<string, { at: Date; author: string }[]>();
 
-  /** Has `ticket` carry a `Decision (developer, …)` comment posted at `at`. */
-  addDeveloperDecision(ticket: IssueReference, at: Date): void {
+  /** Has `ticket` carry a `Decision (developer, …)` comment posted at `at` by the account `author`. */
+  addDeveloperDecision(ticket: IssueReference, at: Date, author: string): void {
     const key = ticketReference(ticket);
-    this.#developerDecisions.set(key, [...(this.#developerDecisions.get(key) ?? []), at]);
+    this.#developerDecisions.set(key, [...(this.#developerDecisions.get(key) ?? []), { at, author }]);
   }
 
   async hasDeveloperDecisionSince(ticket: IssueReference, since: Date): Promise<boolean> {
     return (this.#developerDecisions.get(ticketReference(ticket)) ?? []).some(
-      (at) => at.getTime() >= since.getTime(),
+      ({ at, author }) => author === repoOwner(ticket.repo) && at.getTime() >= since.getTime(),
     );
   }
 

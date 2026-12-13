@@ -209,6 +209,12 @@ A side project the developer owns: one GitHub repo, carrying its own backlog and
 instructions.
 _Avoid_: repo (when the project is meant), app, package
 
+**Developer** (as an author):
+The account that owns a project's repo: the `owner` of its repo slug, compared with a comment's
+author login as the repo host reports it. Never read from a comment's text, so a comment that says
+`Decision (developer, …)` counts only when that account wrote it, and no login is hard-coded.
+_Avoid_: user, maintainer
+
 **Repo slug**:
 How a project is named everywhere, as `owner/repo`.
 _Avoid_: repo name, full name, project id, url
@@ -557,7 +563,8 @@ listed in that invocation's summary under **Applied without asking**. It never c
 never grants `turboable` to a needs-triage ticket: a person does (ADR 0009). It also returns to
 `ready-for-agent` a handed-back ticket whose recorded correction or clarification a later
 `Decision (developer, …)` comment answers, dropping the recorded discovery and granting `turboable`
-as standup does on a turbo project.
+as standup does on a turbo project. Only a comment authored by the **developer** answers; a
+decision-shaped comment from any other account has no effect.
 _Avoid_: auto-triage, triage run
 
 **Ready discovery**:
