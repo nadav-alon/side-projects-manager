@@ -2,12 +2,14 @@ import type { PromptOrigin, Register } from 'claude-code'
 
 import {
   describeTicket,
+  isGithubLogin,
   ISSUE_FIELDS,
   issueRef,
   parseBlockers,
   parseIssue,
   referencesIn,
   repoSlug,
+  type GithubLogin,
   type IssueNumber,
   type IssueRef,
   type RepoSlug,
@@ -32,9 +34,10 @@ async function currentRepo(run: Run): Promise<RepoSlug> {
 }
 
 /** The login `gh` is authenticated as, the developer's own; null when it cannot be told. */
-async function viewerLogin(run: Run): Promise<string | null> {
+async function viewerLogin(run: Run): Promise<GithubLogin | null> {
   try {
-    return (await gh(run, 'api', 'user', '--jq', '.login')).trim() || null
+    const login = (await gh(run, 'api', 'user', '--jq', '.login')).trim()
+    return isGithubLogin(login) ? login : null
   } catch {
     return null
   }
@@ -117,7 +120,8 @@ export const register: Register = on => {
       if (!resolved.has(ref)) resolved.set(ref, { repo, number })
     }
     // A closed ticket takes no slot: the cap counts the tickets appended.
-    let viewer: string | null | undefined
+    // The developer's login is looked up at most once, on the first open ticket, whether or not it succeeds.
+    let viewer: Promise<GithubLogin | null> | undefined
     let looked = 0
     for (const [ref, target] of resolved) {
       if (blocks.length === MAX_REFERENCES) break
@@ -125,8 +129,8 @@ export const register: Register = on => {
       try {
         const ticket = await fetchTicket(run, target)
         if (ticket.open) {
-          viewer ??= await viewerLogin(run)
-          blocks.push(describeTicket(ref, ticket, viewer))
+          viewer ??= viewerLogin(run)
+          blocks.push(describeTicket(ref, ticket, await viewer))
         }
         else notes.push(`${$.plugin.name}: ${ref} is closed, not appended`)
       } catch (error) {
