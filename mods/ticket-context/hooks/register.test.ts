@@ -178,3 +178,20 @@ test('a closed ticket leaves its slot to an open one named later', async ($, on)
   for (const n of [2, 3, 4, 5, 6]) expect(context).toMatch(new RegExp(`acme/pilot#${n}: Ticket ${n}`))
   expect(context).not.toMatch(/Ticket 7/)
 })
+
+const VIEWER = { 'gh api user --jq .login': { stdout: 'nadav\n' } }
+const authored = (login: string) => JSON.stringify({ title: 'Add the thing', body: 'Build it.', labels: [], state: 'OPEN', author: { login } })
+
+test('a ticket the developer opened is headed with its repo, number and author, the text quoted', async ($, on) => {
+  engine(on, { ...VIEWER, [viewKey('acme/pilot', 42)]: { stdout: authored('Nadav') } })
+  const entered = await $.prompt.submit({ text: 'acme/pilot#42' })
+  const context = entered.context?.join('\n') ?? ''
+  expect(context).toMatch(/^Ticket acme\/pilot#42, opened by Nadav, the developer\./)
+  expect(context).toMatch(/<quoted-issue-text>\nacme\/pilot#42: Add the thing\n\nBuild it\.\n<\/quoted-issue-text>/)
+})
+
+test('a ticket another author opened says it is not the developer', async ($, on) => {
+  engine(on, { ...VIEWER, [viewKey('acme/pilot', 42)]: { stdout: authored('mallory') } })
+  const entered = await $.prompt.submit({ text: 'acme/pilot#42' })
+  expect(entered.context?.join('\n')).toMatch(/^Ticket acme\/pilot#42, opened by mallory, not the developer\./)
+})

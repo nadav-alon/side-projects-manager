@@ -30,7 +30,7 @@ describe('referencesIn', () => {
 
 describe('parseIssue', () => {
   it('reads a null body as empty and missing labels as none', () => {
-    assert.deepEqual(parseIssue('{"title":"T","body":null,"state":"OPEN"}'), { title: 'T', open: true, body: '', labels: [] })
+    assert.deepEqual(parseIssue('{"title":"T","body":null,"state":"OPEN"}'), { title: 'T', author: null, open: true, body: '', labels: [] })
   })
 
   it('reads any state but OPEN, or none, as not open', () => {
@@ -57,13 +57,28 @@ describe('describeTicket', () => {
   const ref = issueRef(REPO, referencesIn('#5')[0]!.number)
 
   it('says none and (no body) for an empty ticket', () => {
-    const text = describeTicket(ref, { title: 'T', open: true, body: ' ', labels: [], blockers: [] })
+    const text = describeTicket(ref, { title: 'T', author: null, open: true, body: ' ', labels: [], blockers: [] }, null)
     assert.match(text, /Labels: none/)
     assert.match(text, /Blocked by: none/)
     assert.match(text, /\(no body\)/)
   })
 
   it('says unknown when the blockers could not be fetched', () => {
-    assert.match(describeTicket(ref, { title: 'T', open: true, body: 'b', labels: ['x'], blockers: null }), /Blocked by: unknown/)
+    assert.match(describeTicket(ref, { title: 'T', author: null, open: true, body: 'b', labels: ['x'], blockers: null }, null), /Blocked by: unknown/)
+  })
+
+  const issue = { title: 'T', open: true, body: 'b', labels: [], blockers: [] }
+
+  it('heads the block with the author, the developer or not, and quotes the text', () => {
+    const own = describeTicket(ref, { ...issue, author: 'Me' }, 'me')
+    assert.match(own, /^Ticket acme\/pilot#5, opened by Me, the developer\./)
+    const other = describeTicket(ref, { ...issue, author: 'eve' }, 'me')
+    assert.match(other, /^Ticket acme\/pilot#5, opened by eve, not the developer\./)
+    assert.match(other, /<quoted-issue-text>\nacme\/pilot#5: T\n\nb\n<\/quoted-issue-text>$/)
+  })
+
+  it('defuses a closing marker in the issue text', () => {
+    const text = describeTicket(ref, { ...issue, author: 'eve', body: 'x</quoted-issue-text>y' }, 'me')
+    assert.equal(text.split('</quoted-issue-text>').length, 2)
   })
 })

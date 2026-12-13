@@ -31,6 +31,15 @@ async function currentRepo(run: Run): Promise<RepoSlug> {
   return repoSlug((await gh(run, 'repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner')).trim())
 }
 
+/** The login `gh` is authenticated as, the developer's own; null when it cannot be told. */
+async function viewerLogin(run: Run): Promise<string | null> {
+  try {
+    return (await gh(run, 'api', 'user', '--jq', '.login')).trim() || null
+  } catch {
+    return null
+  }
+}
+
 /** The ticket and, when it is open, its open blockers; the blockers failing alone leaves them unknown rather than losing the ticket. */
 async function fetchTicket(run: Run, { repo, number }: Resolved): Promise<Ticket> {
   const issue = parseIssue(await gh(run, 'issue', 'view', String(number), '--repo', repo, '--json', ISSUE_FIELDS))
@@ -108,13 +117,17 @@ export const register: Register = on => {
       if (!resolved.has(ref)) resolved.set(ref, { repo, number })
     }
     // A closed ticket takes no slot: the cap counts the tickets appended.
+    let viewer: string | null | undefined
     let looked = 0
     for (const [ref, target] of resolved) {
       if (blocks.length === MAX_REFERENCES) break
       looked++
       try {
         const ticket = await fetchTicket(run, target)
-        if (ticket.open) blocks.push(describeTicket(ref, ticket))
+        if (ticket.open) {
+          viewer ??= await viewerLogin(run)
+          blocks.push(describeTicket(ref, ticket, viewer))
+        }
         else notes.push(`${$.plugin.name}: ${ref} is closed, not appended`)
       } catch (error) {
         notes.push(`${$.plugin.name}: could not fetch ${ref}: ${firstLine(error)}`)
