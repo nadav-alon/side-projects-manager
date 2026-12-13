@@ -350,6 +350,46 @@ describe("gatherUiChanges per app", () => {
     ]);
   });
 
+  it("counts a kit file renamed into or out of a test or doc by its other name", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, {
+      files: [
+        { path: "ui/a.ts", previous: "ui/a.md", status: "renamed", patch: "x" },
+        { path: "ui/b.test.ts", previous: "ui/b.ts", status: "renamed", patch: "x" },
+        { path: "ui/c.md", previous: "ui/c.test.ts", status: "renamed", patch: "x" },
+      ],
+      cutOff: false,
+    });
+
+    const recipes = await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW, appName("recipes"));
+
+    assert.deepEqual(recipes.outcome === "changes" && recipes.files.map(({ path }) => path), ["ui/a.ts", "ui/b.test.ts"]);
+  });
+
+  it("keeps the extension rule for kit files when no app is given", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [ui("ui/button.ts"), ui("ui/button.css")], cutOff: false });
+
+    const all = await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW);
+
+    assert.deepEqual(all.outcome === "changes" && all.files.map(({ path }) => path), ["ui/button.css"]);
+  });
+
+  it("reports a patchless kit font as too big, since a binary file cannot be told from an oversized one", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    repoHost.setFirstCommit(PILOT, FIRST);
+    repoHost.setComparison(PILOT, FIRST, { files: [{ path: "ui/fonts/a.woff2" }], cutOff: false });
+
+    const recipes = await gatherUiChanges({ tracker, repoHost }, PILOT, "ux-review", NOW, appName("recipes"));
+
+    assert.equal(recipes.outcome === "changes" && recipes.tooBig, true);
+  });
+
   it("counts any kit file but tests and docs toward an app", async () => {
     const tracker = new FakeIssueTracker();
     const repoHost = new FakeRepoHost();
