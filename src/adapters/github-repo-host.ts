@@ -125,6 +125,11 @@ export function githubRepoHost(
       );
     },
 
+    async visibilityOf(repo: RepoSlug): Promise<Visibility> {
+      const { stdout } = await run("gh", ["api", `repos/${repo}`, "--jq", ".private"]);
+      return stdout.trim() === "false" ? "public" : "private";
+    },
+
     async create(
       repo: RepoSlug,
       description: string,

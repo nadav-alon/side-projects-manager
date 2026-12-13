@@ -623,6 +623,12 @@ export type Visibility = "public" | "private";
 export interface RepoHost {
   /** Whether `repo` already exists on the host. */
   exists(repo: RepoSlug): Promise<boolean>;
+  /**
+   * Whether `repo` is world-readable on the host, as the host says now. Rejects
+   * on any failure, a repo the credential cannot see included: a caller that
+   * must not publish about a private repo reads a rejection as private.
+   */
+  visibilityOf(repo: RepoSlug): Promise<Visibility>;
   /** Creates `repo`, with the given {@link Visibility}. */
   create(
     repo: RepoSlug,

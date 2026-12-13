@@ -49,6 +49,9 @@ import {
   conflictSweepReport,
   failingWorkflowsReport,
   packageBumpSweepReport,
+  settledMergesReport,
+  settledReadiesReport,
+  type SweepReport,
   triageSweepReport,
   specReviewSweepReport,
   summaryBody,
@@ -67,6 +70,9 @@ import {
 
 const REPO = repoSlug("nadav-alon/pilot");
 const PULL_REQUEST = pullRequestUrl("https://github.com/nadav-alon/pilot/pull/171");
+
+/** A repo host that says every repo is public. */
+const PUBLIC_HOST = { visibilityOf: async () => "public" as const };
 
 function implementationTicket(number: number): Ticket {
   return { repo: REPO, number: issueNumber(number), title: `Ticket ${number}` };
@@ -3102,6 +3108,288 @@ describe("freed from a dead invocation", () => {
   });
 });
 
+describe("a summary published about a private project", () => {
+  const STARTED_AT = new Date("2026-03-05T14:37:00.000Z");
+  const PRIVATE = repoSlug("nadav-alon/vault");
+
+  function privateTicket(number: number): Ticket {
+    return { repo: PRIVATE, number: issueNumber(number), title: "Rotate the secret keys" };
+  }
+
+  /** A private project's run that gave up with an error naming a branch and a host path. */
+  const privateFailure: IterationOutcome = {
+    repo: PRIVATE,
+    ticket: privateTicket(4),
+    kind: "failed",
+    failure: { kind: "gave-up", reason: "wrote /home/node/vault/keys.txt on rotate-keys" },
+    handedBack: { outcome: "handed-back" },
+  };
+
+  /** A public project's run that gave up the same way. */
+  const publicFailure: IterationOutcome = {
+    repo: REPO,
+    ticket: implementationTicket(7),
+    kind: "failed",
+    failure: { kind: "gave-up", reason: "left the tests red" },
+    handedBack: { outcome: "handed-back" },
+  };
+
+  const host = {
+    visibilityOf: async (repo: string) => (repo === PRIVATE ? ("private" as const) : ("public" as const)),
+  };
+
+  function publishing(): SummaryTracker & { bodies: string[] } {
+    const bodies: string[] = [];
+    return {
+      bodies,
+      async publishSummary(_title, body) {
+        bodies.push(body);
+        return issueUrl("https://github.com/nadav-alon/side-projects-manager/issues/1");
+      },
+    };
+  }
+
+  const mixed: SummaryFacts = {
+    ...facts([privateFailure, publicFailure]),
+    projects: [
+      { repo: PRIVATE, verdict: "selected" },
+      { repo: REPO, verdict: "selected" },
+    ],
+  };
+
+  it("names its tickets by number and outcome, without title, branch or error text", async () => {
+    const tracker = publishing();
+
+    await composeInvocationReport(tracker, {
+      startedAt: STARTED_AT,
+      facts: mixed,
+      repoHost: host,
+      alreadyAnnouncedToday: false,
+    });
+
+    const [body = ""] = tracker.bodies;
+    assert.match(body, /nadav-alon\/vault#4/);
+    assert.doesNotMatch(body, /Rotate the secret keys|rotate-keys|keys\.txt/);
+  });
+
+  it("leaves a public project's detail in the same summary as it is today", async () => {
+    const tracker = publishing();
+
+    await composeInvocationReport(tracker, {
+      startedAt: STARTED_AT,
+      facts: mixed,
+      repoHost: host,
+      alreadyAnnouncedToday: false,
+    });
+
+    assert.match(tracker.bodies[0] ?? "", /left the tests red/);
+  });
+
+  it("publishes a public-only invocation as it is today", async () => {
+    const tracker = publishing();
+    const built = facts([publicFailure]);
+
+    await composeInvocationReport(tracker, {
+      startedAt: STARTED_AT,
+      facts: built,
+      repoHost: host,
+      alreadyAnnouncedToday: false,
+    });
+
+    assert.equal(tracker.bodies[0], summaryBody(built, summaryLine(built)));
+  });
+
+  it("treats a project whose visibility the host will not say as private", async () => {
+    const tracker = publishing();
+
+    await composeInvocationReport(tracker, {
+      startedAt: STARTED_AT,
+      facts: mixed,
+      repoHost: {
+        visibilityOf: async () => {
+          throw new Error("HTTP 403");
+        },
+      },
+      alreadyAnnouncedToday: false,
+    });
+
+    assert.doesNotMatch(tracker.bodies[0] ?? "", /left the tests red/);
+  });
+
+  it("keeps the whole summary, host paths and all, when it could not be published", async () => {
+    const report = await composeInvocationReport(
+      {
+        async publishSummary() {
+          throw new Error("HTTP 502");
+        },
+      },
+      { startedAt: STARTED_AT, facts: mixed, repoHost: host, alreadyAnnouncedToday: false },
+    );
+
+    const kept = report.summaryFailure?.body ?? "";
+    assert.match(kept, /Rotate the secret keys|keys\.txt/);
+    assert.match(kept, /rotate-keys/);
+  });
+
+  it("withholds a private project's sweep detail too, keeping a public project's", async () => {
+    const tracker = publishing();
+    const sweeps: ConflictSweepOutcome[] = [
+      {
+        repo: PRIVATE,
+        changes: [],
+        settled: [],
+        refusals: [
+          {
+            action: "unsettled",
+            pullRequest: pullRequestUrl("https://github.com/nadav-alon/vault/pull/9"),
+            error: "mergeability of rotate-keys still unknown",
+          },
+        ],
+      },
+      {
+        repo: REPO,
+        changes: [],
+        settled: [],
+        refusals: [{ action: "unsettled", pullRequest: PULL_REQUEST, error: "mergeability still unknown after 3 reads" }],
+      },
+    ];
+
+    await composeInvocationReport(tracker, {
+      startedAt: STARTED_AT,
+      facts: { ...facts([]), sweepReports: [conflictSweepReport(sweeps)] },
+      repoHost: host,
+      alreadyAnnouncedToday: false,
+    });
+
+    const [body = ""] = tracker.bodies;
+    assert.match(body, /nadav-alon\/vault\/pull\/9/);
+    assert.doesNotMatch(body, /rotate-keys/);
+    assert.match(body, /still unknown after 3 reads/);
+  });
+
+  /** Publishes `report` with a private and a public project's outcomes in it; returns the body. */
+  async function publishedWith(report: SweepReport): Promise<string> {
+    const tracker = publishing();
+    await composeInvocationReport(tracker, {
+      startedAt: STARTED_AT,
+      facts: { ...facts([]), sweepReports: [report] },
+      repoHost: host,
+      alreadyAnnouncedToday: false,
+    });
+    return tracker.bodies[0] ?? "";
+  }
+
+  it("withholds a package bump's error and ticket title when only its pinning project is private", async () => {
+    const publisher = repoSlug("nadav-alon/household-ui");
+    const body = await publishedWith(
+      packageBumpSweepReport([
+        { publisher, project: PRIVATE, result: { kind: "refused", error: "secret-token rejected" } },
+        { publisher, project: PRIVATE, result: { kind: "opened", ticket: privateTicket(5) } },
+        { publisher, project: REPO, result: { kind: "refused", error: "HTTP 403" } },
+      ]),
+    );
+
+    assert.doesNotMatch(body, /secret-token|Rotate the secret keys/);
+    assert.match(body, /HTTP 403/);
+  });
+
+  it("withholds a settled merge's reason when only its pull request address names the private project", async () => {
+    const body = await publishedWith(
+      settledMergesReport([
+        {
+          pullRequest: pullRequestUrl("https://github.com/nadav-alon/vault/pull/9"),
+          merge: { kind: "left-for-human", reason: "vault checks leaked rotate-keys" },
+        },
+        { pullRequest: PULL_REQUEST, merge: { kind: "left-for-human", reason: "the checks failed" } },
+      ]),
+    );
+
+    assert.match(body, /nadav-alon\/vault\/pull\/9/);
+    assert.doesNotMatch(body, /rotate-keys/);
+    assert.match(body, /the checks failed/);
+  });
+
+  it("names a settled ready of a private project by its address only", async () => {
+    const body = await publishedWith(
+      settledReadiesReport([
+        {
+          pullRequest: pullRequestUrl("https://github.com/nadav-alon/vault/pull/9"),
+          outcome: { kind: "no-checks", head: "rotate-keys" },
+        },
+        { pullRequest: PULL_REQUEST, outcome: { kind: "no-checks", head: "main-head" } },
+      ]),
+    );
+
+    assert.match(body, /nadav-alon\/vault\/pull\/9/);
+    assert.doesNotMatch(body, /rotate-keys/);
+    assert.match(body, /main-head/);
+  });
+
+  it("withholds a private project's triage fact and failing workflow's name", async () => {
+    const triaged = await publishedWith(
+      triageSweepReport([
+        {
+          repo: PRIVATE,
+          applied: [{ ticket: privateTicket(6), action: "close", fact: "duplicate of rotate-keys" } as never],
+        },
+      ]),
+    );
+    assert.match(triaged, /nadav-alon\/vault#6/);
+    assert.doesNotMatch(triaged, /rotate-keys/);
+
+    const failing = await publishedWith(
+      failingWorkflowsReport([
+        { repo: PRIVATE, name: "rotate-keys deploy", url: "https://github.com/nadav-alon/vault/actions/runs/1?x=rotate-keys" },
+        { repo: REPO, name: "ci", url: "https://github.com/nadav-alon/pilot/actions/runs/2" },
+      ] as never),
+    );
+    assert.doesNotMatch(failing, /rotate-keys/);
+    assert.match(failing, /"ci" workflow/);
+  });
+
+  it("withholds a private project's report that was built without how to redact it", async () => {
+    const body = await publishedWith({ section: "## Hand-made\n- nadav-alon/vault: rotate-keys" });
+
+    assert.doesNotMatch(body, /rotate-keys/);
+  });
+
+  it("leaves no host path of any shape in a published summary", async () => {
+    const shapes = [
+      "C:\\Users\\me\\x.log",
+      "\\\\wsl$\\Ubuntu\\home\\me",
+      "error:/home/a/b",
+      "path:/home/a/b",
+      "file:///home/a/b",
+      "cwd=/tmp",
+      '"/home/node/side projects/x"',
+      "~/x",
+      "/home/ñandú/proyecto",
+    ];
+    for (const shape of shapes) {
+      const body = await publishedWith({ section: `## Paths\n- ${shape} then more` });
+      assert.doesNotMatch(body, /home\/|Users|wsl|\/tmp|~\/x|ñandú|side projects/, shape);
+    }
+  });
+
+  it("carries no host path for any project, public or private", async () => {
+    const tracker = publishing();
+    const leaky: IterationOutcome = {
+      ...publicFailure,
+      failure: { kind: "gave-up", reason: "could not write /home/node/work/pilot/out.log" },
+    };
+
+    await composeInvocationReport(tracker, {
+      startedAt: STARTED_AT,
+      facts: facts([leaky, privateFailure]),
+      repoHost: host,
+      alreadyAnnouncedToday: false,
+    });
+
+    assert.doesNotMatch(tracker.bodies[0] ?? "", /\/home\/node/);
+    assert.match(tracker.bodies[0] ?? "", /see the local journal/);
+  });
+});
+
 describe("composeInvocationReport", () => {
   const STARTED_AT = new Date("2026-03-05T14:37:00.000Z");
 
@@ -3175,6 +3463,7 @@ describe("composeInvocationReport", () => {
     const report = await composeInvocationReport(tracker, {
       startedAt: STARTED_AT,
       facts: built,
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: false,
     });
 
@@ -3193,6 +3482,7 @@ describe("composeInvocationReport", () => {
     const report = await composeInvocationReport(tracker, {
       startedAt: STARTED_AT,
       facts: facts([gaveUp(7)]),
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: true,
     });
 
@@ -3213,6 +3503,7 @@ describe("composeInvocationReport", () => {
         ...facts([gaveUp(7), limitRefused(8, { kind: "none" })]),
         standDown: { reason: "stopped" },
       },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: true,
     });
 
@@ -3224,6 +3515,7 @@ describe("composeInvocationReport", () => {
     const report = await composeInvocationReport(recordingTracker(), {
       startedAt: STARTED_AT,
       facts: { ...facts([]), standDown: { reason: "stopped" } },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: false,
     });
 
@@ -3234,6 +3526,7 @@ describe("composeInvocationReport", () => {
     const report = await composeInvocationReport(recordingTracker(), {
       startedAt: STARTED_AT,
       facts: { ...facts([aheadOfGate(7)]), standDown: { reason: "stopped" } },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: false,
     });
 
@@ -3247,6 +3540,7 @@ describe("composeInvocationReport", () => {
         ...facts([limitRefused(7, { kind: "none" }), aheadOfGate(8)]),
         standDown: LIMIT_REFUSED_STAND_DOWN,
       },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: false,
     });
 
@@ -3265,6 +3559,7 @@ describe("composeInvocationReport", () => {
         ]),
         standDown: LIMIT_REFUSED_STAND_DOWN,
       },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: true,
     });
 
@@ -3281,6 +3576,7 @@ describe("composeInvocationReport", () => {
         ...facts([limitRefused(7, { kind: "none" })]),
         standDown: LIMIT_REFUSED_STAND_DOWN,
       },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: true,
     });
 
@@ -3297,6 +3593,7 @@ describe("composeInvocationReport", () => {
         ...facts([limitRefused(7, { kind: "discarded" })]),
         standDown: LIMIT_REFUSED_STAND_DOWN,
       },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: true,
     });
 
@@ -3313,6 +3610,7 @@ describe("composeInvocationReport", () => {
         ...facts([limitRefused(7, { kind: "none" })]),
         standDown: LIMIT_REFUSED_STAND_DOWN,
       },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: false,
     });
 
@@ -3331,6 +3629,7 @@ describe("composeInvocationReport", () => {
         ]),
         standDown: LIMIT_REFUSED_STAND_DOWN,
       },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: true,
     });
 
@@ -3349,6 +3648,7 @@ describe("composeInvocationReport", () => {
         ]),
         standDown: LIMIT_REFUSED_STAND_DOWN,
       },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: true,
     });
 
@@ -3370,6 +3670,7 @@ describe("composeInvocationReport", () => {
         ]),
         standDown: LIMIT_REFUSED_STAND_DOWN,
       },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: true,
     });
 
@@ -3388,6 +3689,7 @@ describe("composeInvocationReport", () => {
         ]),
         standDown: LIMIT_REFUSED_STAND_DOWN,
       },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: true,
     });
 
@@ -3404,6 +3706,7 @@ describe("composeInvocationReport", () => {
         ...facts([]),
         selfUpdateFailure: "error: Your local changes to registry.json would be overwritten by merge.",
       },
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: true,
     });
 
@@ -3453,6 +3756,7 @@ describe("composeInvocationReport", () => {
     const report = await composeInvocationReport(tracker, {
       startedAt: STARTED_AT,
       facts: facts([]),
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: true,
     });
 
@@ -3479,6 +3783,7 @@ describe("composeInvocationReport", () => {
     const report = await composeInvocationReport(tracker, {
       startedAt: STARTED_AT,
       facts: freed,
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: true,
     });
 
@@ -3493,6 +3798,7 @@ describe("composeInvocationReport", () => {
     const report = await composeInvocationReport(tracker, {
       startedAt: STARTED_AT,
       facts: facts([]),
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: false,
     });
 
@@ -3509,6 +3815,7 @@ describe("composeInvocationReport", () => {
     const report = await composeInvocationReport(tracker, {
       startedAt: STARTED_AT,
       facts: facts([]),
+      repoHost: PUBLIC_HOST,
       alreadyAnnouncedToday: false,
     });
 
@@ -3536,6 +3843,7 @@ describe("composeInvocationReport", () => {
       const report = await composeInvocationReport(tracker, {
         startedAt: STARTED_AT,
         facts: facts(iterations),
+        repoHost: PUBLIC_HOST,
         alreadyAnnouncedToday: true,
       });
       return { report, published: tracker.published };
@@ -3609,6 +3917,7 @@ describe("composeInvocationReport", () => {
       const report = await composeInvocationReport(recordingTracker(), {
         startedAt: STARTED_AT,
         facts: broken,
+        repoHost: PUBLIC_HOST,
         alreadyAnnouncedToday: false,
       });
 
@@ -3619,6 +3928,7 @@ describe("composeInvocationReport", () => {
       const report = await composeInvocationReport(recordingTracker(), {
         startedAt: STARTED_AT,
         facts: facts([infrastructureFailure(7)]),
+        repoHost: PUBLIC_HOST,
         alreadyAnnouncedToday: false,
       });
 
@@ -3629,6 +3939,7 @@ describe("composeInvocationReport", () => {
       const report = await composeInvocationReport(refusingTracker("rate limited"), {
         startedAt: STARTED_AT,
         facts: facts([]),
+        repoHost: PUBLIC_HOST,
         alreadyAnnouncedToday: false,
       });
 
@@ -3639,6 +3950,7 @@ describe("composeInvocationReport", () => {
       const report = await composeInvocationReport(recordingTracker(), {
         startedAt: STARTED_AT,
         facts: facts([gaveUp(7)]),
+        repoHost: PUBLIC_HOST,
         alreadyAnnouncedToday: false,
       });
 
@@ -3649,6 +3961,7 @@ describe("composeInvocationReport", () => {
       const report = await composeInvocationReport(recordingTracker(), {
         startedAt: STARTED_AT,
         facts: facts([]),
+        repoHost: PUBLIC_HOST,
         alreadyAnnouncedToday: false,
       });
 
