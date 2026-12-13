@@ -3145,7 +3145,7 @@ describe("ghIssueTracker.wasTurboableAt", () => {
     );
   });
 
-  it("refuses, inside a run span, where the grant falls inside another ticket's run span in the same repo", async (t) => {
+  it("refuses, inside a run span, where the grant falls inside another ticket's run span", async (t) => {
     await recordingGh(
       t,
       timeline([

@@ -635,7 +635,7 @@ is still **in flight** there but is not the invocation now holding the **invocat
 ended at its own `startedAt`, not in progress, rather than assumed to be the journal's last-seen one.
 What "The manager merges a turboable ticket's pull request" (ADR 0009)'s merge gate
 reads a ticket's own implementation run started at, to check a `turboable` label's timeline against
-it, and also reads every ticket's span in the same repo, to check whether a grant falls inside any of
+it, and also reads every ticket's span in every project, to check whether a grant falls inside any of
 them — see **Turboable**.
 _Avoid_: run history, run window
 
@@ -939,7 +939,7 @@ Checked three ways, each closing a gap the others leave: against the label's own
 — labeled before that ticket's implementation run started, not merely present now — which stops
 a run granting its own ticket consent mid-run; the manager also strips `turboable` from every
 ticket it opens, so one it opens can never start out carrying it; and against every run span (see
-**Run span**) in the ticket's own repo — the granting event must fall inside none of them —
+**Run span**) in every project — the granting event must fall inside none of them —
 which stops a run on one ticket (posting with the developer's own identity) from labeling a
 *different*, not-yet-run ticket `turboable` before that ticket's own run starts, since the timeline
 check and stripping alone cannot tell that grant from a human's. Known gap: recording a span is
@@ -977,7 +977,7 @@ _Avoid_: auto-merge, merge flag, greenlight
 Per-ticket consent, the `live-write` label set by a human on an implementation ticket, starting its
 run with the project's registry `mounts` bound read-write instead of read-only. Granted with
 `npm run grant -- owner/repo#n live-write`, and read through the same gate as **Turboable**: the
-`labeled` event must come before the run starts and fall inside no run span in the repo, unless a
+`labeled` event must come before the run starts and fall inside no run span in any project, unless a
 **grant record** for `live-write` — a record vouches only for the label it names — lies within 2
 minutes of it. Whole mounts only: every mount of the project is writable, or none is. A consent, not
 a default: nothing in `registry.json` makes a mount writable, so its schema is unchanged, and every
