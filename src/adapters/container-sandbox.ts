@@ -86,6 +86,7 @@ import {
 } from "./branch-reservations.ts";
 import { withCheckoutLock } from "./checkout-lock.ts";
 import { remoteDefaultBranch } from "./default-branch.ts";
+import { hostGit } from "./hardened-git.ts";
 import { cliSettings, managerDenyRules } from "./manager-settings.ts";
 import { isErrorWithCode } from "./error-code.ts";
 import { usageFromStreamLine } from "./rate-limit-usage.ts";
@@ -105,6 +106,9 @@ import {
 } from "./prompt-builders.ts";
 
 const run = promisify(execFile);
+
+/** The credential helper the host sets on a clone it pushes from, answering from `GH_TOKEN`. */
+const GH_CREDENTIAL_HELPER = "!gh auth git-credential";
 
 /**
  * Removes `directory` and everything in it; a failure — permissions, a file
@@ -1975,7 +1979,7 @@ async function cloneOntoPullRequestHead(
     clone,
     "config",
     "credential.helper",
-    "!gh auth git-credential",
+    GH_CREDENTIAL_HELPER,
   ]);
   await run("git", [
     "-C",
@@ -2216,14 +2220,16 @@ async function revertPushIfUniformFilesTouched(
     return uniformFilesRevertedOutcome(outcome, touched);
   }
   try {
-    await run("git", [
-      "-C",
+    await hostGit(
       clone,
-      "push",
-      `--force-with-lease=refs/heads/${head}:${landed}`,
-      "origin",
-      `${before}:refs/heads/${head}`,
-    ]);
+      [
+        "push",
+        `--force-with-lease=refs/heads/${head}:${landed}`,
+        "origin",
+        `${before}:refs/heads/${head}`,
+      ],
+      { trusted: { "credential.helper": GH_CREDENTIAL_HELPER } },
+    );
   } catch (error: unknown) {
     return uniformFilesRevertedOutcome(outcome, touched, errorMessage(error));
   }
@@ -2251,7 +2257,9 @@ function uniformFilesRevertedOutcome(
 
 /** The commit `head` carries on the repo host right now, absent when git names none. */
 async function currentRemoteHead(clone: Checkout, head: Branch): Promise<CommitSha | undefined> {
-  const { stdout } = await run("git", ["-C", clone, "ls-remote", "origin", `refs/heads/${head}`]);
+  const { stdout } = await hostGit(clone, ["ls-remote", "origin", `refs/heads/${head}`], {
+    trusted: { "credential.helper": GH_CREDENTIAL_HELPER },
+  });
   const sha = stdout.split(/\s+/, 1)[0];
   return sha === undefined || sha === "" ? undefined : commitSha(sha);
 }
@@ -2275,15 +2283,11 @@ async function touchedSinceBefore(
   base: Branch,
   before: CommitSha,
 ): Promise<string[]> {
-  await run("git", [
-    "-C",
+  await hostGit(
     clone,
-    "fetch",
-    "--quiet",
-    "--no-tags",
-    "origin",
-    `+refs/heads/${base}:refs/remotes/origin/${base}`,
-  ]);
+    ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`],
+    { trusted: { "credential.helper": GH_CREDENTIAL_HELPER } },
+  );
   const [beforeChanged, afterChanged] = await Promise.all([
     changedAgainstBase(clone, base, before),
     changedAgainstBase(clone, base, "HEAD"),
@@ -2297,10 +2301,9 @@ async function changedAgainstBase(
   base: Branch,
   at: string,
 ): Promise<Set<string>> {
-  const { stdout } = await run("git", [
-    "-C",
-    clone,
+  const { stdout } = await hostGit(clone, [
     "diff",
+    "--no-ext-diff",
     "--name-only",
     `origin/${base}...${at}`,
   ]);
@@ -2514,14 +2517,12 @@ const SANDBOX_GIT_IDENTITY = {
  * doing, not the developer's.
  */
 async function salvageUncommitted(clone: Checkout): Promise<void> {
-  const { stdout } = await run("git", ["-C", clone, "status", "--porcelain"]);
+  const { stdout } = await hostGit(clone, ["status", "--porcelain"]);
   if (stdout.trim() === "") {
     return;
   }
-  await run("git", ["-C", clone, "add", "--all"]);
-  await run("git", [
-    "-C",
-    clone,
+  await hostGit(clone, ["add", "--all"]);
+  await hostGit(clone, [
     "-c",
     `user.name=${SANDBOX_GIT_IDENTITY.name}`,
     "-c",
@@ -2537,11 +2538,9 @@ async function commitsSince(
   clone: Checkout,
   base: CommitSha,
 ): Promise<CommitSha[]> {
-  const { stdout } = await run(
-    "git",
-    ["-C", clone, "rev-list", "--reverse", `${base}..HEAD`],
-    { maxBuffer: OUTPUT_LIMIT },
-  );
+  const { stdout } = await hostGit(clone, ["rev-list", "--reverse", `${base}..HEAD`], {
+    maxBuffer: OUTPUT_LIMIT,
+  });
   return stdout
     .split("\n")
     .filter((line) => line !== "")
