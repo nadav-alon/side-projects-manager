@@ -332,6 +332,17 @@ export class FakeRepoHost implements RepoHost {
     return this.#existing.has(repo);
   }
 
+  readonly #visibilities = new Map<RepoSlug, Visibility>();
+
+  /** Sets what `visibilityOf` answers for `repo`. Public, unless a test says otherwise. */
+  setVisibility(repo: RepoSlug, visibility: Visibility): void {
+    this.#visibilities.set(repo, visibility);
+  }
+
+  async visibilityOf(repo: RepoSlug): Promise<Visibility> {
+    return this.#visibilities.get(repo) ?? "public";
+  }
+
   async create(
     repo: RepoSlug,
     _description: string,

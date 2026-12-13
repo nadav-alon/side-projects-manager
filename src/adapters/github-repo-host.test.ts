@@ -3234,6 +3234,27 @@ describe("enabling Pages", () => {
   });
 });
 
+describe("githubRepoHost.visibilityOf", () => {
+  it("answers public for a repo the host says is not private", async (t) => {
+    const gh = await recordingGh(t, "echo false");
+
+    assert.equal(await githubRepoHost().visibilityOf(PILOT), "public");
+    assert.deepEqual(callWith(await gh.calls(), "api"), ["api", `repos/${PILOT}`, "--jq", ".private"]);
+  });
+
+  it("answers private for a repo the host says is private", async (t) => {
+    await recordingGh(t, "echo true");
+
+    assert.equal(await githubRepoHost().visibilityOf(PILOT), "private");
+  });
+
+  it("rejects with gh's own error when it is refused", async (t) => {
+    await recordingGh(t, [`echo 'HTTP 403: forbidden' >&2`, `exit 1`].join("\n"));
+
+    await assert.rejects(githubRepoHost().visibilityOf(PILOT), /HTTP 403/);
+  });
+});
+
 describe("githubRepoHost.readLatestRelease", () => {
   it("answers the latest release's tag", async (t) => {
     const gh = await recordingGh(t, "echo v0.5.1");
