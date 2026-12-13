@@ -50,6 +50,14 @@ it, so a grant that crashed run itself made between its own start and its death 
 its own span too, and counts as consent. ADR 0012 amends this third check: a grant inside a span
 still counts when a host-only grant record, written by `npm run grant`, matches it.
 
+**The manager's own repo asks for more.** A pull request to the manager's own repo becomes host
+code at the next self-update, so there the `turboable` grant counts only when a grant record
+(ADR 0012) vouches for the ticket — any unused record for that ticket and label, not one matched
+to the label event's time, since the label alone is never enough there. Every gate caller, a
+rebased pull request's promotion included, asks the same. The label alone, however it was applied — even outside every
+run span — leaves the pull request for the developer; the summary says the grant did not count and
+names `npm run grant`. Every other project is unaffected.
+
 **One pass, bounded the same way apply-review and rebase already are.** "Merge once finished" could
 otherwise cycle indefinitely through rebase and apply-review chasing a moving mergeable state. Only
 the single apply-review run already in the loop is trusted — or, when the review needed nothing
@@ -86,6 +94,7 @@ it is, turboable assumes every pull request stands alone.
   earlier run's span; and a span a crash left open reads as ended at its own start, so a grant that
   crashed run itself made before its death now falls outside its own span too. Amended by ADR 0012:
   a matching grant record lets a grant inside a span count.
+- **Manager's own repo**: also needs a grant record for the ticket; the label alone is declined.
 - **Fires once**, with a bounded wait on pending checks, right after the one apply-review run a
   turboable ticket's pull request already gets, or, when its review comes back clean, right after
   that review's own run instead: merge — mergeable and green — or `ready-for-human` on the pull
