@@ -970,8 +970,8 @@ timeline says: the label alone leaves the pull request for the developer, and th
 grant did not count and names `npm run grant`. A merge the gate makes there carries a
 `Grant-Record: owner/repo#n` trailer, naming the implementation ticket, in the merge commit's
 body, so master's history shows which merges a grant record vouched for once the record is used up.
-Once
-a turboable ticket's apply-review ticket finishes, or its review comes back clean (see **Clean
+Once a turboable
+ticket's apply-review ticket finishes, or its review comes back clean (see **Clean
 review**) — whichever happens, and only the one that does — one pass: the manager merges the pull
 request, with a merge commit, and deletes its branch, but only if it is mergeable and green. It never
 merges a pull request whose diff touches anything under `.sandbox/`, whoever consented; that one,

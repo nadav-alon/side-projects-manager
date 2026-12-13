@@ -3746,7 +3746,7 @@ describe("morningLoop", () => {
         });
 
         describe("on the manager's own repo", () => {
-          it("merges a turboable ticket that has a grant record", async () => {
+          it("merges a turboable ticket that has a grant record, stamping the Grant-Record trailer", async () => {
             const ports = fakePorts();
             const implementation = queuedTurboableReview(ports, { manager: true });
             ports.store.markGranted({ repo: PILOT, number: IMPLEMENTATION }, GRANTED_IN_TIME);
@@ -6670,7 +6670,7 @@ describe("morningLoop", () => {
       }
 
       describe("on the manager's own repo", () => {
-        it("merges a turboable ticket that has a grant record", async () => {
+        it("merges a turboable ticket that has a grant record, stamping the Grant-Record trailer", async () => {
           const ports = fakePorts();
           const implementation = queuedTurboable(ports, { manager: true });
           ports.store.markGranted({ repo: PILOT, number: IMPLEMENTATION }, GRANTED_IN_TIME);
@@ -6678,6 +6678,7 @@ describe("morningLoop", () => {
           const report = await morningLoop(ports);
 
           assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+          assert.deepEqual(ports.repoHost.mergedTrailers, [`Grant-Record: ${PILOT}#${IMPLEMENTATION}`]);
           const outcome = report.iterations[0];
           assert.deepEqual(
             outcome?.kind === "applied-review" ? outcome.merge : undefined,
@@ -8270,7 +8271,7 @@ describe("morningLoop", () => {
           );
         });
 
-        it("merges it with a grant record", async () => {
+        it("merges it with a grant record, stamping the Grant-Record trailer", async () => {
           const ports = fakePorts();
           handedBack(ports, { manager: true });
           ports.store.markGranted({ repo: PILOT, number: IMPLEMENTATION }, GRANTED_IN_TIME);
@@ -8278,6 +8279,7 @@ describe("morningLoop", () => {
           await morningLoop(ports);
 
           assert.deepEqual(ports.repoHost.merged, [PULL_REQUEST]);
+          assert.deepEqual(ports.repoHost.mergedTrailers, [`Grant-Record: ${PILOT}#${IMPLEMENTATION}`]);
         });
       });
 

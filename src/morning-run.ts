@@ -95,6 +95,8 @@ import {
   grantsFor,
   TURBOABLE_LABEL,
   ticketReference,
+  grantRecordTrailer,
+  type MergeTrailer,
   tokenCount,
   type EffortLevel,
   type ModelName,
@@ -3472,7 +3474,7 @@ async function decideMerge(
     // A merge on the manager's own repo only got here with a grant record, so
     // the merge commit says so for a later reader of master's history.
     context.requireGrantRecord === true
-      ? `Grant-Record: ${ticketReference(implementation)}`
+      ? grantRecordTrailer(implementation)
       : undefined,
   );
 }
@@ -3488,7 +3490,7 @@ async function mergeWhenGreen(
   pullRequest: PullRequestUrl,
   implementation: Ticket,
   readChecks: (head: CommitSha) => Promise<ChecksStatus>,
-  trailer?: string,
+  trailer?: MergeTrailer,
 ): Promise<MergeGate> {
   let head: CommitSha;
   try {

@@ -329,6 +329,8 @@ export type {
 export { FORCE_PUSH_RUN_KINDS } from "./sandbox.ts";
 export { isTicketGist, ticketGist } from "./ticket-gist.ts";
 export type { TicketGist } from "./ticket-gist.ts";
+export { grantRecordTrailer, isMergeTrailer, mergeTrailer } from "./merge-trailer.ts";
+export type { MergeTrailer } from "./merge-trailer.ts";
 export { isTicketPriority, ticketPriority } from "./ticket-priority.ts";
 export type { TicketPriority } from "./ticket-priority.ts";
 export {

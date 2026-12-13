@@ -26,6 +26,7 @@ import type {
   ReviewFinding,
   Ticket,
   Login,
+  MergeTrailer,
   TicketGist,
   Visibility,
 } from "../ports/index.ts";
@@ -764,9 +765,9 @@ export class FakeRepoHost implements RepoHost {
   readonly mergedHeads: (string | undefined)[] = [];
 
   /** The `trailer` each `mergePullRequest` call carried, in order; `undefined` for one with none. */
-  readonly mergedTrailers: (string | undefined)[] = [];
+  readonly mergedTrailers: (MergeTrailer | undefined)[] = [];
 
-  async mergePullRequest(pullRequest: PullRequestUrl, head?: string, trailer?: string): Promise<void> {
+  async mergePullRequest(pullRequest: PullRequestUrl, head?: string, trailer?: MergeTrailer): Promise<void> {
     this.merged.push(pullRequest);
     this.mergedHeads.push(head);
     this.mergedTrailers.push(trailer);

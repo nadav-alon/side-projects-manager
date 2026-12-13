@@ -36,6 +36,7 @@ import type {
   ReleaseTag,
   Ticket,
   Login,
+  MergeTrailer,
   TicketGist,
   Visibility,
 } from "../ports/index.ts";
@@ -1056,7 +1057,7 @@ export function githubRepoHost(
       return failingWorkflowsFrom(stdout, repo);
     },
 
-    async mergePullRequest(pullRequest: PullRequestUrl, head?: string, trailer?: string): Promise<void> {
+    async mergePullRequest(pullRequest: PullRequestUrl, head?: string, trailer?: MergeTrailer): Promise<void> {
       // Asked first: `gh pr merge --delete-branch` exits 0 on a pull request
       // that is already merged, deleting the branch without ever raising —
       // the one refusal the ticket names that would otherwise slip through
