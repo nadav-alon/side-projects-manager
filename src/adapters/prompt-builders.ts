@@ -10,8 +10,8 @@ import type {
   Ticket,
   UxReviewTicket,
 } from "../ports/index.ts";
-import { TICKET_CONTENT_INSTRUCTION, ticketContent } from "./ticket-content.ts";
 import { NIT_SECTION_HEADING, reviewFindingTemplate, STANDARDS_FILE } from "../ports/index.ts";
+import { TICKET_CONTENT_INSTRUCTION, ticketContent } from "./ticket-content.ts";
 
 /**
  * Where the agent writes discoveries inside the container — see

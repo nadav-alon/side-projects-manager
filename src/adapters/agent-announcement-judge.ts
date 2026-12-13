@@ -39,7 +39,12 @@ export function announcementJudgePrompt(subject: AnnouncementSubject): string {
     ticketContent("body", subject.body),
     ...(subject.pullRequestBody === undefined
       ? []
-      : ["", "The pull request that closed it:", "", ticketContent("pull request body", subject.pullRequestBody)]),
+      : [
+          "",
+          "The pull request that closed it:",
+          "",
+          ticketContent("pull request body", subject.pullRequestBody),
+        ]),
   ].join("\n");
 }
 
