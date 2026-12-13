@@ -3,7 +3,8 @@ import { isIssueNumber, type IssueNumber } from "./issue-number.ts";
 import { isModelName, type ModelName } from "./model-name.ts";
 import { isReleaseTag, type ReleaseTag } from "./release-tag.ts";
 import { pullRequestNumber, type PullRequestUrl } from "./pull-request-url.ts";
-import { isRepoSlug, sameRepo, type Login, type RepoSlug } from "./repo-slug.ts";
+import type { Login } from "./login.ts";
+import { isRepoSlug, sameRepo, type RepoSlug } from "./repo-slug.ts";
 import { isSize, largerSize, type Size } from "./size.ts";
 import {
   type GrantLabel,

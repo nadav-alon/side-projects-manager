@@ -70,6 +70,7 @@ import {
   ticketReference,
   repoOwner,
   isRepoOwner,
+  login,
   type RepoOwner,
   grantConsentAt,
 } from "../ports/index.ts";
@@ -1083,7 +1084,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       return [
         {
           ticket,
-          author: entry.triage?.openedBy ?? repoOwner(repo),
+          author: login(entry.triage?.openedBy ?? repoOwner(repo)),
           body: entry.body ?? "",
           comments: (entry.triage?.comments ?? (entry.comments ?? []).map((body) => ({ author: repoOwner(repo), body })))
             .filter(({ author }) => isRepoOwner(repo, author))
