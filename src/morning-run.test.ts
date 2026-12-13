@@ -523,6 +523,29 @@ describe("morningLoop", () => {
     });
   });
 
+  describe("a project with no run credential of its own", () => {
+    it("is warned of once in the summary", async () => {
+      const ports = fakePorts();
+      ports.store.register(PILOT);
+
+      await morningLoop(ports);
+
+      const body = ports.tracker.summaries[0]?.body ?? "";
+      const warnings = body.split("\n").filter((line) => line.startsWith(`- ${PILOT}: its runs carry your account-wide`));
+      assert.equal(warnings.length, 1);
+    });
+
+    it("is not warned of once the registry names one, or while paused", async () => {
+      const ports = fakePorts();
+      ports.store.register(PILOT, { credential: projectCredential("GH_TOKEN_PILOT") });
+      ports.store.register(repoSlug("nadav-alon/paused"), { paused: true });
+
+      await morningLoop(ports);
+
+      assert.doesNotMatch(ports.tracker.summaries[0]?.body ?? "", /Runs not yet scoped/);
+    });
+  });
+
   describe("a ui project's missing ux script", () => {
     it("is asked for in one ticket, which the same morning's loop may then pick", async () => {
       const ports = fakePorts();
@@ -634,7 +657,7 @@ describe("morningLoop", () => {
   describe("a truncated backlog", () => {
     it("names the truncated project in the waiting section, even when nothing else is waiting", async () => {
       const ports = fakePorts();
-      ports.store.register(PILOT);
+      ports.store.register(PILOT, { credential: projectCredential("GH_TOKEN_PILOT") });
       ports.tracker.addSupertask(
         PILOT,
         { number: issueNumber(66), title: "Too big for one run" },
