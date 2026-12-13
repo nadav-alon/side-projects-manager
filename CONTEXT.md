@@ -138,7 +138,12 @@ under Waiting on you; the summary that carries it marks the streak announced. A 
 failure is part of an invocation where nothing landed, so it publishes only once a day, as it does
 beside a stand-down; a hand-back on its own always publishes. The title carries the local time to the
 minute beside the date, since more than one summary can land on one day. A summary the invocation
-composed but could not publish is a summary failure instead.
+composed but could not publish is a summary failure instead. Published where anyone who can read the
+manager repo can read it, so it says of a private project, as the repo host reports its visibility,
+only what is already public: ticket and pull request numbers and outcomes, with no title, branch
+name or error text — a project whose visibility the host will not say is treated as private. For
+every project, a host path or raw error output is replaced by a pointer to the local journal. The
+kept summary is not redacted: see Kept summary.
 _Avoid_: report, digest, changelog
 
 **Summary failure**:
@@ -151,7 +156,8 @@ _Avoid_: publish failure, error
 **Kept summary**:
 The composed text of a summary failure, written into the manager home as its own plain text file,
 named for the local day and time the invocation started, and gitignored like `trigger.log` rather
-than committed. Absent from the invocation record when that write itself also failed — the reason
+than committed. Unlike the published summary it is complete: private projects' titles, branches and
+error text, and host paths, stay in it, since it is only ever read on the host. Absent from the invocation record when that write itself also failed — the reason
 the publish failed is still worth recording even then.
 _Avoid_: failed summary, backup
 
