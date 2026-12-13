@@ -11,6 +11,7 @@ import {
 } from "../ports/index.ts";
 
 import { AGENT } from "./agent-command.ts";
+import { TICKET_CONTENT_INSTRUCTION, ticketContent } from "./ticket-content.ts";
 
 /** The cheap model the sweep judges with. */
 const JUDGE_MODEL = modelName("haiku");
@@ -29,11 +30,12 @@ export function triageJudgePrompt(subject: TriageSubject): string {
     "",
     "Reply on one line, nothing else: the action, then a colon and the fact in the ticket that forces it, as one clause that follows the word 'because' — for example `READY-FOR-AGENT: it names one seam and lists its acceptance criteria`. Or reply with the single word " + FORK + ".",
     "You have no tools and no access to the repository: judge from the text below alone.",
+    TICKET_CONTENT_INSTRUCTION,
     "",
-    `Ticket: ${subject.ticket.title}`,
+    `Ticket: ${ticketContent("title", subject.ticket.title)}`,
     "",
-    subject.body,
-    ...subject.comments.flatMap((comment) => ["", "Comment:", comment]),
+    ticketContent("body", subject.body),
+    ...subject.comments.flatMap((comment) => ["", "Comment:", ticketContent("comment", comment)]),
     ...(subject.openBlockers.length === 0
       ? []
       : [
