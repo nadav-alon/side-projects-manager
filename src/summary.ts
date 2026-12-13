@@ -91,7 +91,6 @@ import {
   REBASE_COMMENT,
   REVIEWED_LABEL,
   isRebaseTicket,
-  isRepoSlug,
   isReviewTicket,
   localDay,
   localTimeOfMinute,
@@ -463,7 +462,8 @@ export interface SweepReport {
   waiting?: string[];
   /**
    * How the report reads in public, for a report rendered from outcomes. Not
-   * enumerable, so a report compares as the text it carries.
+   * enumerable, so a report compares as the text it carries. A report
+   * without it is withheld from the published summary.
    */
   redaction?: SweepRedaction;
 }
@@ -471,9 +471,9 @@ export interface SweepReport {
 /** What a sweep report needs to be re-rendered for a public reader. */
 interface SweepRedaction {
   /** Every project the report's outcomes name. */
-  repos: Set<string>;
+  repos: Set<RepoSlug>;
   /** The report rendered from its outcomes with a private project's detail withheld. */
-  publicly(isPrivate: (repo: string) => boolean): SweepReport;
+  publicly(isPrivate: (repo: RepoSlug) => boolean): SweepReport;
 }
 
 /**
@@ -904,18 +904,18 @@ async function publicBody(
   facts: SummaryFacts,
   repoHost: Pick<RepoHost, "visibilityOf">,
 ): Promise<string> {
-  const publicRepos = new Set<string>();
+  const publicRepos = new Set<RepoSlug>();
   await Promise.all(
-    [...reposNamed(facts), ...facts.sweepReports.flatMap((report) => [...(report.redaction?.repos ?? [])])].filter(isRepoSlug).map(async (repo) => {
+    [...reposNamed(facts), ...facts.sweepReports.flatMap((report) => [...(report.redaction?.repos ?? [])])].map(async (repo) => {
       if ((await repoHost.visibilityOf(repo).catch(() => "private")) === "public") {
         publicRepos.add(repo);
       }
     }),
   );
-  const isPrivate = (repo: string): boolean => !publicRepos.has(repo);
+  const isPrivate = (repo: RepoSlug): boolean => !publicRepos.has(repo);
   const redacted: SummaryFacts = {
     ...redactedForPublication(facts, isPrivate),
-    sweepReports: facts.sweepReports.map((report) => report.redaction?.publicly(isPrivate) ?? report),
+    sweepReports: facts.sweepReports.flatMap((report) => (report.redaction === undefined ? [] : [report.redaction.publicly(isPrivate)])),
   };
   return withoutHostPaths(summaryBody(redacted, summaryLine(redacted)));
 }

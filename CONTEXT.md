@@ -157,8 +157,9 @@ _Avoid_: publish failure, error
 The composed text of a summary failure, written into the manager home as its own plain text file,
 named for the local day and time the invocation started, and gitignored like `trigger.log` rather
 than committed. Unlike the published summary it is complete: private projects' titles, branches and
-error text, and host paths, stay in it, since it is only ever read on the host. Absent from the invocation record when that write itself also failed — the reason
-the publish failed is still worth recording even then.
+error text, and host paths, stay in it, since it is only ever read on the host.
+Absent from the invocation record when that write itself also failed — the reason the publish failed
+is still worth recording even then.
 _Avoid_: failed summary, backup
 
 **Needs attention**:
