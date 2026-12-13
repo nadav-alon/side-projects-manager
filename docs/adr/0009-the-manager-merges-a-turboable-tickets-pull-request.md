@@ -56,7 +56,10 @@ code at the next self-update, so there the `turboable` grant counts only when a 
 to the label event's time, since the label alone is never enough there. Every gate caller, a
 rebased pull request's promotion included, asks the same. The label alone, however it was applied — even outside every
 run span — leaves the pull request for the developer; the summary says the grant did not count and
-names `npm run grant`. Every other project is unaffected.
+names `npm run grant`. The merge commit the gate makes there ends its body with a
+`Grant-Record: owner/repo#n` trailer naming the implementation ticket, since the record is used up
+once the gate fires and nothing else durable shows the developer consented. Every other project is
+unaffected: its merge commit has no trailer.
 
 **One pass, bounded the same way apply-review and rebase already are.** "Merge once finished" could
 otherwise cycle indefinitely through rebase and apply-review chasing a moving mergeable state. Only

@@ -967,7 +967,10 @@ is used up once the gate fires, and is pruned on the sweep once its ticket close
 on GitHub inside a span has none, and still declines. On the manager's own repo — whose pull
 requests become host code at the next self-update — a grant record is required whatever the
 timeline says: the label alone leaves the pull request for the developer, and the summary says the
-grant did not count and names `npm run grant`. Once
+grant did not count and names `npm run grant`. A merge the gate makes there carries a
+`Grant-Record: owner/repo#n` trailer, naming the implementation ticket, in the merge commit's
+body, so master's history shows which merges a grant record vouched for once the record is used up.
+Once
 a turboable ticket's apply-review ticket finishes, or its review comes back clean (see **Clean
 review**) — whichever happens, and only the one that does — one pass: the manager merges the pull
 request, with a merge commit, and deletes its branch, but only if it is mergeable and green. It never
