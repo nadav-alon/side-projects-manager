@@ -18,6 +18,9 @@ export const JOURNAL_POINTER = "(see the local journal)";
  */
 const PUBLIC_KEYS: ReadonlySet<string> = new Set(["kind", "repo", "publisher", "url", "action", "outcome", "verdict"]);
 
+/** A pull request or issue address: nothing in it but the project and a number. */
+const NUMBERED_ADDRESS = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/\d+$/;
+
 /** An absolute or home-relative path on this host: at least two segments, not part of a longer word or URL. */
 const HOST_PATH = /(?<![\w:/.@#-])(?:~|\/)(?:[\w.@+-]+\/)+[\w.@+-]*/g;
 
@@ -55,7 +58,8 @@ function walk(
   key: string | undefined,
 ): unknown {
   if (typeof value === "string") {
-    return inPrivate && !(key !== undefined && PUBLIC_KEYS.has(key)) ? JOURNAL_POINTER : value;
+    const public_ = (key !== undefined && PUBLIC_KEYS.has(key)) || NUMBERED_ADDRESS.test(value);
+    return inPrivate && !public_ ? JOURNAL_POINTER : value;
   }
   if (typeof value !== "object" || value === null || value instanceof Date) {
     return value;

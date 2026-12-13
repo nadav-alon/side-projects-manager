@@ -461,6 +461,33 @@ export interface SweepReport {
   aside?: string;
   section?: string;
   waiting?: string[];
+  /**
+   * How the report reads in public, for a report rendered from outcomes. Not
+   * enumerable, so a report compares as the text it carries.
+   */
+  redaction?: SweepRedaction;
+}
+
+/** What a sweep report needs to be re-rendered for a public reader. */
+interface SweepRedaction {
+  /** Every project the report's outcomes name. */
+  repos: Set<string>;
+  /** The report rendered from its outcomes with a private project's detail withheld. */
+  publicly(isPrivate: (repo: string) => boolean): SweepReport;
+}
+
+/**
+ * `render`'s report of `outcomes`, carrying how to render the same outcomes
+ * for a public reader — see {@link SweepReport.redaction}.
+ */
+function renderedFrom<T>(outcomes: T, render: (outcomes: T) => SweepReport): SweepReport {
+  const report = render(outcomes);
+  const redaction: SweepRedaction = {
+    repos: reposNamed(outcomes),
+    publicly: (isPrivate) => render(redactedForPublication(outcomes, isPrivate)),
+  };
+  Object.defineProperty(report, "redaction", { value: redaction, enumerable: false });
+  return report;
 }
 
 /**
@@ -879,13 +906,17 @@ async function publicBody(
 ): Promise<string> {
   const publicRepos = new Set<string>();
   await Promise.all(
-    [...reposNamed(facts)].filter(isRepoSlug).map(async (repo) => {
+    [...reposNamed(facts), ...facts.sweepReports.flatMap((report) => [...(report.redaction?.repos ?? [])])].filter(isRepoSlug).map(async (repo) => {
       if ((await repoHost.visibilityOf(repo).catch(() => "private")) === "public") {
         publicRepos.add(repo);
       }
     }),
   );
-  const redacted = redactedForPublication(facts, (repo) => !publicRepos.has(repo));
+  const isPrivate = (repo: string): boolean => !publicRepos.has(repo);
+  const redacted: SummaryFacts = {
+    ...redactedForPublication(facts, isPrivate),
+    sweepReports: facts.sweepReports.map((report) => report.redaction?.publicly(isPrivate) ?? report),
+  };
   return withoutHostPaths(summaryBody(redacted, summaryLine(redacted)));
 }
 
@@ -1293,6 +1324,10 @@ function asideAndSection(aside: string, section: string | undefined): SweepRepor
 
 /** The report of the uniform sync sweep over every project it swept. */
 export function uniformSyncSweepReport(outcomes: UniformSyncSweepOutcome[]): SweepReport {
+  return renderedFrom(outcomes, renderUniformSyncSweepReport);
+}
+
+function renderUniformSyncSweepReport(outcomes: UniformSyncSweepOutcome[]): SweepReport {
   const aside = uniformSyncSweepAside(outcomes);
   const section = uniformSyncSweepSection(outcomes);
   return asideAndSection(aside, section);
@@ -1300,6 +1335,10 @@ export function uniformSyncSweepReport(outcomes: UniformSyncSweepOutcome[]): Swe
 
 /** The report of the package bump sweep over every project it swept. */
 export function packageBumpSweepReport(outcomes: PackageBumpOutcome[]): SweepReport {
+  return renderedFrom(outcomes, renderPackageBumpSweepReport);
+}
+
+function renderPackageBumpSweepReport(outcomes: PackageBumpOutcome[]): SweepReport {
   const aside = packageBumpAside(outcomes);
   const section = packageBumpSection(outcomes);
   return asideAndSection(aside, section);
@@ -1311,6 +1350,10 @@ export function packageBumpSweepReport(outcomes: PackageBumpOutcome[]): SweepRep
  * — what standup's gather reads. Nothing applied reports nothing.
  */
 export function triageSweepReport(outcomes: TriageSweepOutcome[]): SweepReport {
+  return renderedFrom(outcomes, renderTriageSweepReport);
+}
+
+function renderTriageSweepReport(outcomes: TriageSweepOutcome[]): SweepReport {
   const lines = outcomes.flatMap(({ applied }) =>
     applied.map(({ ticket, action, fact }) => `- ${ticket.repo}#${ticket.number} → ${triageActionText(action)}, because ${fact}`),
   );
@@ -1319,6 +1362,10 @@ export function triageSweepReport(outcomes: TriageSweepOutcome[]): SweepReport {
 
 /** The report of the failing-workflow read: one waiting bullet per failing workflow. */
 export function failingWorkflowsReport(failing: ProjectFailingWorkflow[]): SweepReport {
+  return renderedFrom(failing, renderFailingWorkflowsReport);
+}
+
+function renderFailingWorkflowsReport(failing: ProjectFailingWorkflow[]): SweepReport {
   return failing.length === 0 ? {} : { waiting: failing.map(failingWorkflowLine) };
 }
 
@@ -1327,6 +1374,10 @@ export function failingWorkflowsReport(failing: ProjectFailingWorkflow[]): Sweep
  * together: deduplicated per project, as {@link conflictSweepProjects} says.
  */
 export function conflictSweepReport(outcomes: ConflictSweepOutcome[]): SweepReport {
+  return renderedFrom(outcomes, renderConflictSweepReport);
+}
+
+function renderConflictSweepReport(outcomes: ConflictSweepOutcome[]): SweepReport {
   return asideAndSection(conflictSweepAside(outcomes), conflictSweepSection(outcomes));
 }
 
@@ -1336,16 +1387,28 @@ export function conflictSweepReport(outcomes: ConflictSweepOutcome[]): SweepRepo
  * says.
  */
 export function specReviewSweepReport(outcomes: SpecReviewSweepOutcome[]): SweepReport {
+  return renderedFrom(outcomes, renderSpecReviewSweepReport);
+}
+
+function renderSpecReviewSweepReport(outcomes: SpecReviewSweepOutcome[]): SweepReport {
   return asideAndSection(specReviewSweepAside(outcomes), specReviewSweepSection(outcomes));
 }
 
 /** The report of the merges the loop-turn sweeps settled: a section, absent when none was. */
 export function settledMergesReport(settledMerges: SettledMerge[]): SweepReport {
+  return renderedFrom(settledMerges, renderSettledMergesReport);
+}
+
+function renderSettledMergesReport(settledMerges: SettledMerge[]): SweepReport {
   return asideAndSection("", settledMergesSection(settledMerges));
 }
 
 /** The report of the ready-for-review marks the loop-turn sweeps settled: a section, absent when none was. */
 export function settledReadiesReport(settledReadies: SettledReady[]): SweepReport {
+  return renderedFrom(settledReadies, renderSettledReadiesReport);
+}
+
+function renderSettledReadiesReport(settledReadies: SettledReady[]): SweepReport {
   return asideAndSection("", settledReadiesSection(settledReadies));
 }
 

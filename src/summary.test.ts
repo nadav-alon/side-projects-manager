@@ -3228,6 +3228,42 @@ describe("a summary published about a private project", () => {
     assert.match(kept, /rotate-keys/);
   });
 
+  it("withholds a private project's sweep detail too, keeping a public project's", async () => {
+    const tracker = publishing();
+    const sweeps: ConflictSweepOutcome[] = [
+      {
+        repo: PRIVATE,
+        changes: [],
+        settled: [],
+        refusals: [
+          {
+            action: "unsettled",
+            pullRequest: pullRequestUrl("https://github.com/nadav-alon/vault/pull/9"),
+            error: "mergeability of rotate-keys still unknown",
+          },
+        ],
+      },
+      {
+        repo: REPO,
+        changes: [],
+        settled: [],
+        refusals: [{ action: "unsettled", pullRequest: PULL_REQUEST, error: "mergeability still unknown after 3 reads" }],
+      },
+    ];
+
+    await composeInvocationReport(tracker, {
+      startedAt: STARTED_AT,
+      facts: { ...facts([]), sweepReports: [conflictSweepReport(sweeps)] },
+      repoHost: host,
+      alreadyAnnouncedToday: false,
+    });
+
+    const [body = ""] = tracker.bodies;
+    assert.match(body, /nadav-alon\/vault\/pull\/9/);
+    assert.doesNotMatch(body, /rotate-keys/);
+    assert.match(body, /still unknown after 3 reads/);
+  });
+
   it("carries no host path for any project, public or private", async () => {
     const tracker = publishing();
     const leaky: IterationOutcome = {
