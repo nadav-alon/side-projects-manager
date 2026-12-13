@@ -1474,10 +1474,22 @@ describe("reading a pull request's apply-review answers", () => {
   const AFTER = "2026-09-15T01:00:00Z";
   const LATER = "2026-09-15T02:00:00Z";
 
-  interface Comment {
+  const DEVELOPER = "the-developer";
+
+  /** A comment or review's author: the developer unless a test names another. */
+  interface Authored {
+    author?: string;
+  }
+
+  interface Comment extends Authored {
     body: string;
     createdAt: string;
   }
+
+  const authored = <T extends Authored>({ author = DEVELOPER, ...rest }: T) => ({
+    ...rest,
+    author: { login: author },
+  });
 
   /** What `gh api graphql` answers with for a pull request carrying these. */
   function response({
@@ -1485,8 +1497,13 @@ describe("reading a pull request's apply-review answers", () => {
     reviews = [],
     comments = [],
   }: {
-    reviewThreads?: { isResolved: boolean; comments: Comment[] }[];
-    reviews?: { body: string; submittedAt: string | null }[];
+    reviewThreads?: {
+      isResolved: boolean;
+      path?: string;
+      line?: number | null;
+      comments: Comment[];
+    }[];
+    reviews?: (Authored & { body: string; submittedAt: string | null })[];
     comments?: Comment[];
   }): string {
     return JSON.stringify({
@@ -1496,11 +1513,13 @@ describe("reading a pull request's apply-review answers", () => {
             reviewThreads: {
               nodes: reviewThreads.map((thread) => ({
                 isResolved: thread.isResolved,
-                comments: { nodes: thread.comments },
+                path: thread.path ?? "src/index.ts",
+                line: thread.line === undefined ? 3 : thread.line,
+                comments: { nodes: thread.comments.map(authored) },
               })),
             },
-            reviews: { nodes: reviews },
-            comments: { nodes: comments },
+            reviews: { nodes: reviews.map(authored) },
+            comments: { nodes: comments.map(authored) },
           },
         },
       },
@@ -1513,8 +1532,12 @@ describe("reading a pull request's apply-review answers", () => {
     return { body: `${body}\n${APPLY_REVIEW_MARKER}`, createdAt };
   }
 
+  /** `gh` signed in as the developer, answering the pull request query with `answer`. */
+  const signedIn = (answer: string) =>
+    `if [ "$2" = user ]; then echo ${DEVELOPER}; else cat <<'JSON'\n${answer}\nJSON\nfi`;
+
   async function answersTo(t: TestContext, answer: string) {
-    await recordingGh(t, `cat <<'JSON'\n${answer}\nJSON`);
+    await recordingGh(t, signedIn(answer));
     return githubRepoHost().readApplyReviewAnswers(PULL_REQUEST, SINCE);
   }
 
@@ -1538,6 +1561,7 @@ describe("reading a pull request's apply-review answers", () => {
       appliedSince: 1,
       declinedSince: 1,
       unanswered: 1,
+      skipped: [],
     });
   });
 
@@ -1558,7 +1582,62 @@ describe("reading a pull request's apply-review answers", () => {
       appliedSince: 0,
       declinedSince: 1,
       unanswered: 1,
+      skipped: [],
     });
+  });
+
+  it("skips another account's review thread and review body instead of reading them as unanswered, naming each by author and location", async (t) => {
+    const answers = await answersTo(
+      t,
+      response({
+        reviewThreads: [
+          {
+            isResolved: false,
+            path: "src/b.ts",
+            line: 9,
+            comments: [{ ...ASKED, author: "reviewer-bot" }],
+          },
+        ],
+        reviews: [{ author: "someone-else", body: "Rename the helper.", submittedAt: BEFORE }],
+      }),
+    );
+
+    assert.deepEqual(answers, {
+      appliedSince: 0,
+      declinedSince: 0,
+      unanswered: 0,
+      skipped: [
+        { author: "reviewer-bot", location: "src/b.ts:9" },
+        { author: "someone-else", location: "review body" },
+      ],
+    });
+  });
+
+  it("reads a thread of the developer's alongside another account's as the only unanswered one", async (t) => {
+    const answers = await answersTo(
+      t,
+      response({
+        reviewThreads: [
+          { isResolved: false, comments: [ASKED] },
+          { isResolved: false, comments: [{ ...ASKED, author: "reviewer-bot" }] },
+        ],
+      }),
+    );
+
+    assert.equal(answers.unanswered, 1);
+    assert.equal(answers.skipped.length, 1);
+  });
+
+  it("asks `gh` which account is signed in, and takes that one as the developer", async (t) => {
+    const gh = await recordingGh(
+      t,
+      `if [ "$2" = user ]; then echo reviewer-bot; else cat <<'JSON'\n${response({ reviewThreads: [{ isResolved: false, comments: [{ ...ASKED, author: "reviewer-bot" }] }] })}\nJSON\nfi`,
+    );
+
+    const answers = await githubRepoHost().readApplyReviewAnswers(PULL_REQUEST, SINCE);
+
+    assert.ok(callWith(await gh.calls(), "user", "--jq", ".login"));
+    assert.equal(answers.unanswered, 1);
   });
 
   it("answers a review body's thread with a marked reply that opens with no quote at all", async (t) => {
@@ -1574,6 +1653,7 @@ describe("reading a pull request's apply-review answers", () => {
       appliedSince: 1,
       declinedSince: 0,
       unanswered: 0,
+      skipped: [],
     });
   });
 
@@ -1593,6 +1673,7 @@ describe("reading a pull request's apply-review answers", () => {
       appliedSince: 1,
       declinedSince: 0,
       unanswered: 1,
+      skipped: [],
     });
   });
 
@@ -1612,6 +1693,7 @@ describe("reading a pull request's apply-review answers", () => {
       appliedSince: 1,
       declinedSince: 0,
       unanswered: 0,
+      skipped: [],
     });
   });
 
@@ -1632,6 +1714,7 @@ describe("reading a pull request's apply-review answers", () => {
       appliedSince: 1,
       declinedSince: 0,
       unanswered: 0,
+      skipped: [],
     });
   });
 
@@ -1651,6 +1734,7 @@ describe("reading a pull request's apply-review answers", () => {
       appliedSince: 0,
       declinedSince: 1,
       unanswered: 0,
+      skipped: [],
     });
   });
 
@@ -1669,6 +1753,7 @@ describe("reading a pull request's apply-review answers", () => {
       appliedSince: 0,
       declinedSince: 0,
       unanswered: 1,
+      skipped: [],
     });
   });
 
@@ -1702,13 +1787,14 @@ describe("reading a pull request's apply-review answers", () => {
       appliedSince: 1,
       declinedSince: 0,
       unanswered: 0,
+      skipped: [],
     });
   });
 
   it("names the field a response it cannot read is missing", async (t) => {
     await recordingGh(
       t,
-      `echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]},"reviews":{"nodes":[]}}}}}'`,
+      signedIn('{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]},"reviews":{"nodes":[]}}}}}'),
     );
 
     await assert.rejects(
@@ -1718,7 +1804,7 @@ describe("reading a pull request's apply-review answers", () => {
   });
 
   it("asks the pull request named by its own URL, not a repo it has to guess", async (t) => {
-    const gh = await recordingGh(t, `cat <<'JSON'\n${RESPONSE}\nJSON`);
+    const gh = await recordingGh(t, signedIn(RESPONSE));
 
     await githubRepoHost().readApplyReviewAnswers(PULL_REQUEST, SINCE);
 

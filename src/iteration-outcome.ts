@@ -20,6 +20,7 @@ import type {
   ReviewLimitRefused,
   ReviewProviderFailed,
   ReviewTicket,
+  ApplyReviewSkipped,
   RunBudgetExhausted,
   RunFinished,
   RunLimitRefused,
@@ -757,6 +758,11 @@ export interface AppliedReview {
    * they could not be read — `notClosed` says so.
    */
   answers?: { applied: number; declined: number };
+  /**
+   * The threads, by author and location, that another account wrote and the
+   * run therefore left alone. Empty or absent when there were none.
+   */
+  skipped?: ApplyReviewSkipped[];
   /**
    * Set when the loop could not finish the ticket off: the answers could not
    * be read, a still-open `Blocked on:` the run left could not be demoted off

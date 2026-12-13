@@ -834,7 +834,7 @@ ticket. A developer's `/apply-review` never counts toward that. Red again once t
 ticket is handed back, not closed, the pull request stays a draft, and it is labelled
 `checks-handed-back`, the marker a rebase reads to tell a draft left for red checks from one whose retry
 was merely queued (one handed back before the label existed lacks it, and a rebase never promotes it).
-The run works only the developer's own threads and lists every other account's as skipped, neither replying to nor resolving them.
+The run works only the developer's own threads and lists every other account's as skipped, neither replying to nor resolving them. The loop counts only the developer's threads as unanswered, and the closing comment carries the skipped list.
 _Avoid_: apply ticket, fix-review ticket, action ticket
 
 **Spec review ticket**:

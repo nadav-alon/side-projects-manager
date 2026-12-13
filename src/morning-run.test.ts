@@ -36,6 +36,7 @@ import {
   hostPath,
   iterationLimit,
   issueNumber,
+  login,
   pullRequestNumber,
   sameInvocation,
   localDay,
@@ -5652,6 +5653,47 @@ describe("morningLoop", () => {
       assert.ok(comment.includes(PULL_REQUEST));
       assert.match(comment, /1 applied, 1 declined/);
       assert.match(comment, /ready for review/);
+    });
+
+    it("runs no agent for a pull request whose only open threads are another account's, and closes clean listing them as skipped", async () => {
+      const ports = fakePorts();
+      queued(ports, 0);
+      ports.repoHost.openApplyReviewThread(PULL_REQUEST, login("someone-else"), "src/b.ts:9");
+
+      const report = await morningLoop(ports);
+
+      assert.deepEqual(ports.sandbox.applyReviews, []);
+      assert.deepEqual(ports.tracker.handbacks, []);
+      assert.equal(failureOf(report.iterations[0]), undefined);
+      const comment = ports.tracker.closedApplyReviewTickets[0]?.comment ?? "";
+      assert.match(comment, /nothing left to apply/);
+      assert.match(comment, /- someone-else, src\/b\.ts:9/);
+      assert.deepEqual(ports.repoHost.readyMarked, [PULL_REQUEST]);
+    });
+
+    it("closes a mixed pull request after the run answers the developer's thread, listing the other account's as skipped", async () => {
+      const ports = fakePorts();
+      queued(ports, 1);
+      ports.repoHost.openApplyReviewThread(PULL_REQUEST, login("someone-else"), "review body");
+      answering(ports, ["applied"]);
+
+      await morningLoop(ports);
+
+      assert.deepEqual(ports.tracker.handbacks, []);
+      const comment = ports.tracker.closedApplyReviewTickets[0]?.comment ?? "";
+      assert.match(comment, /1 applied, 0 declined/);
+      assert.match(comment, /- someone-else, review body/);
+    });
+
+    it("says nothing of skipped threads when there were none", async () => {
+      const ports = fakePorts();
+      queued(ports, 1);
+      answering(ports, ["applied"]);
+
+      await morningLoop(ports);
+
+      const comment = ports.tracker.closedApplyReviewTickets[0]?.comment ?? "";
+      assert.doesNotMatch(comment, /another account/);
     });
 
     it("counts only the replies the run posted, not an earlier pass's", async () => {

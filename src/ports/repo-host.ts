@@ -7,6 +7,7 @@ import { isIssueNumber, type IssueNumber } from "./issue-number.ts";
 import type { Ticket } from "./issue-tracker.ts";
 import { milliseconds, type Milliseconds } from "./milliseconds.ts";
 import type { Announcement } from "./announcement.ts";
+import type { Login } from "./login.ts";
 import type { Nits } from "./nits.ts";
 import { pullRequestLabel, type PullRequestLabel } from "./pull-request-label.ts";
 import type { PullRequestUrl } from "./pull-request-url.ts";
@@ -105,8 +106,10 @@ export function reviewFindingTemplate(): string {
   return `{${REVIEW_FINDING_FIELDS.map((field) => `"${field}": <${field}>`).join(", ")}}`;
 }
 
-/** One comment in an {@link ApplyReviewThread}: what it says, and when. */
+/** One comment in an {@link ApplyReviewThread}: who wrote it, what it says, and when. */
 export interface ApplyReviewComment {
+  /** The account's login. */
+  author: Login;
   body: string;
   postedAt: Date;
 }
@@ -119,10 +122,25 @@ export interface ApplyReviewComment {
  * `resolved` threads are no longer open, so none of them is unanswered; but
  * the skill resolves a review thread as soon as it applies it, so their
  * marked replies still count.
+ *
+ * `author` is the login that opened the thread: a review thread's first
+ * comment's, or a review body's reviewer. `location` says where it sits:
+ * `path:line`, or `review body`.
  */
 export interface ApplyReviewThread {
   resolved: boolean;
+  author: Login;
+  location: string;
   comments: ApplyReviewComment[];
+}
+
+/**
+ * A thread, or a comment inside the developer's own thread, that the
+ * apply-pr-review skill leaves alone because another account wrote it.
+ */
+export interface ApplyReviewSkipped {
+  author: Login;
+  location: string;
 }
 
 /**
@@ -133,6 +151,9 @@ export interface ApplyReviewThread {
  * `unanswered` is the threads' standing state, whatever instant the caller
  * reads from: a thread a marked reply answered days ago is still answered,
  * and one a later, unmarked comment spoke in is unanswered again.
+ *
+ * Only the developer's threads and comments are counted; every other
+ * account's is listed in `skipped`, never counted as unanswered.
  */
 export interface ApplyReviewAnswers {
   /** Applied replies posted since the read's instant. */
@@ -141,6 +162,8 @@ export interface ApplyReviewAnswers {
   declinedSince: number;
   /** Open threads whose last comment is not a marked reply. */
   unanswered: number;
+  /** What the pass leaves alone because another account wrote it. */
+  skipped: ApplyReviewSkipped[];
 }
 
 /**
@@ -148,34 +171,66 @@ export interface ApplyReviewAnswers {
  * interprets the marker and the two reply prefixes. Both the GitHub adapter
  * and the fake call this rather than each deciding for itself what a marked
  * reply says.
+ *
+ * `developer` is the login the skill works for: an open thread opened by any
+ * other login, and any other login's comment inside an open thread of the
+ * developer's, is skipped rather than counted. A thread resolved, or whose
+ * last comment is a marked reply, is not open and so is never skipped; the
+ * last comment decides whoever wrote it, as the skill does. `skipped` lists
+ * each author and location once.
  */
 export function summarizeApplyReviewThreads(
   threads: ApplyReviewThread[],
   since: Date,
+  developer: Login,
 ): ApplyReviewAnswers {
   let applied = 0;
   let declined = 0;
   let unanswered = 0;
+  const skipped: ApplyReviewSkipped[] = [];
+
+  const skip = (entry: ApplyReviewSkipped): void => {
+    if (
+      !skipped.some(
+        ({ author, location }) =>
+          author === entry.author && location === entry.location,
+      )
+    ) {
+      skipped.push(entry);
+    }
+  };
 
   for (const thread of threads) {
-    for (const comment of thread.comments) {
-      if (comment.postedAt <= since) {
-        continue;
-      }
-      const verdict = verdictOf(comment.body);
-      if (verdict === "applied") {
-        applied++;
-      } else if (verdict === "declined") {
-        declined++;
+    if (thread.author === developer) {
+      for (const comment of thread.comments) {
+        if (comment.author !== developer || comment.postedAt <= since) {
+          continue;
+        }
+        const verdict = verdictOf(comment.body);
+        if (verdict === "applied") {
+          applied++;
+        } else if (verdict === "declined") {
+          declined++;
+        }
       }
     }
 
-    if (thread.resolved) {
+    // Resolved threads, and those whose last comment, whoever wrote it, is a
+    // marked reply, are not open: the skill drops them before it splits the
+    // rest by author, so neither counts nor lists them.
+    const last = thread.comments.at(-1);
+    if (thread.resolved || (last !== undefined && isMarkedReply(last.body))) {
       continue;
     }
-    const last = thread.comments.at(-1);
-    if (last === undefined || !isMarkedReply(last.body)) {
-      unanswered++;
+    if (thread.author !== developer) {
+      skip({ author: thread.author, location: thread.location });
+      continue;
+    }
+    unanswered++;
+    for (const comment of thread.comments) {
+      if (comment.author !== developer) {
+        skip({ author: comment.author, location: thread.location });
+      }
     }
   }
 
@@ -183,6 +238,7 @@ export function summarizeApplyReviewThreads(
     appliedSince: applied,
     declinedSince: declined,
     unanswered,
+    skipped,
   };
 }
 

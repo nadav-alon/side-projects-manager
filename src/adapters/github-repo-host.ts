@@ -35,11 +35,14 @@ import type {
   ReviewFinding,
   ReleaseTag,
   Ticket,
+  Login,
   TicketGist,
   Visibility,
 } from "../ports/index.ts";
 import {
   ANNOUNCEMENT_MARKER,
+  GHOST_LOGIN,
+  login,
   COMPARE_FILE_LIMIT,
   branch,
   checkout,
@@ -556,6 +559,14 @@ export function githubRepoHost(
       since: Date,
     ): Promise<ApplyReviewAnswers> {
       const { owner, repo, number } = pullRequestParts(pullRequest);
+      // The account `gh` is signed in as: the one the skill works for.
+      const { stdout: signedInAs } = await run("gh", [
+        "api",
+        "user",
+        "--jq",
+        ".login",
+      ]);
+      const developer = login(signedInAs.trim());
       const { stdout } = await run("gh", [
         "api",
         "graphql",
@@ -572,6 +583,7 @@ export function githubRepoHost(
       return summarizeApplyReviewThreads(
         applyReviewThreadsFrom(parseApplyReviewAnswers(stdout, pullRequest)),
         since,
+        developer,
       );
     },
 
@@ -1315,13 +1327,14 @@ interface OpenThread {
  */
 const APPLY_REVIEW_ANSWERS_QUERY = `
 query($owner:String!,$repo:String!,$pr:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$pr){
-  reviewThreads(first:100){nodes{isResolved comments(first:50){nodes{body createdAt}}}}
-  reviews(first:100){nodes{body submittedAt}}
-  comments(first:100){nodes{body createdAt}}
+  reviewThreads(first:100){nodes{isResolved path line comments(first:50){nodes{author{login} body createdAt}}}}
+  reviews(first:100){nodes{author{login} body submittedAt}}
+  comments(first:100){nodes{author{login} body createdAt}}
 }}}`;
 
 /** One comment as {@link APPLY_REVIEW_ANSWERS_QUERY} asks for it. */
 interface RawComment {
+  author: Login;
   body: string;
   createdAt: string;
 }
@@ -1329,11 +1342,13 @@ interface RawComment {
 /** One review thread as {@link APPLY_REVIEW_ANSWERS_QUERY} asks for it. */
 interface RawReviewThread {
   isResolved: boolean;
+  location: string;
   comments: RawComment[];
 }
 
 /** One review as {@link APPLY_REVIEW_ANSWERS_QUERY} asks for it. */
 interface RawReview {
+  author: Login;
   body: string;
   submittedAt: string | null;
 }
@@ -1367,13 +1382,13 @@ function parseApplyReviewAnswers(
     reviewThreads: nodesField(found, "reviewThreads", where).map(
       (thread, index) => {
         const at = `${where}: review thread ${index + 1}`;
+        const { isResolved, path, line } = objectAt(thread, at);
         return {
-          isResolved: expectField(
-            objectAt(thread, at).isResolved,
-            "boolean",
-            "isResolved",
-            at,
-          ),
+          isResolved: expectField(isResolved, "boolean", "isResolved", at),
+          location:
+            typeof line === "number"
+              ? `${expectField(path, "string", "path", at)}:${line}`
+              : expectField(path, "string", "path", at),
           comments: nodesField(thread, "comments", at).map((comment, i) =>
             parseComment(comment, `${at}: comment ${i + 1}`),
           ),
@@ -1384,6 +1399,7 @@ function parseApplyReviewAnswers(
       const at = `${where}: review ${index + 1}`;
       const { body, submittedAt } = objectAt(review, at);
       return {
+        author: authorOf(review, at),
         body: expectField(body, "string", "body", at),
         submittedAt:
           submittedAt === null
@@ -1400,9 +1416,24 @@ function parseApplyReviewAnswers(
 function parseComment(value: unknown, at: string): RawComment {
   const { body, createdAt } = objectAt(value, at);
   return {
+    author: authorOf(value, at),
     body: expectField(body, "string", "body", at),
     createdAt: expectField(createdAt, "string", "createdAt", at),
   };
+}
+
+/**
+ * The login of `value`'s `author`. GitHub answers `null` for an account
+ * since deleted, which reads as GitHub's own `ghost` stand-in for one.
+ */
+function authorOf(value: unknown, at: string): Login {
+  const { author } = objectAt(value, at);
+  if (author === null) {
+    return GHOST_LOGIN;
+  }
+  return login(
+    expectField(objectAt(author, `${at}: author`).login, "string", "login", `${at}: author`),
+  );
 }
 
 function objectAt(value: unknown, at: string): Record<string, unknown> {
@@ -1435,6 +1466,7 @@ function nodesField(value: unknown, field: string, at: string): unknown[] {
 
 function commentsFrom(nodes: RawComment[]): ApplyReviewComment[] {
   return nodes.map((comment) => ({
+    author: comment.author,
     body: comment.body,
     postedAt: new Date(comment.createdAt),
   }));
@@ -1466,6 +1498,8 @@ function applyReviewThreadsFrom(
   for (const thread of pullRequest.reviewThreads) {
     threads.push({
       resolved: thread.isResolved,
+      author: thread.comments[0]?.author ?? GHOST_LOGIN,
+      location: thread.location,
       comments: commentsFrom(thread.comments),
     });
   }
@@ -1478,9 +1512,12 @@ function applyReviewThreadsFrom(
       const submittedAt = new Date(review.submittedAt);
       return [
         {
+          author: review.author,
           body: review.body,
           submittedAt,
-          comments: [{ body: review.body, postedAt: submittedAt }],
+          comments: [
+            { author: review.author, body: review.body, postedAt: submittedAt },
+          ],
         },
       ];
     })
@@ -1509,7 +1546,12 @@ function applyReviewThreadsFrom(
   }
 
   for (const review of reviews) {
-    threads.push({ resolved: false, comments: review.comments });
+    threads.push({
+      resolved: false,
+      author: review.author,
+      location: "review body",
+      comments: review.comments,
+    });
   }
 
   return threads;

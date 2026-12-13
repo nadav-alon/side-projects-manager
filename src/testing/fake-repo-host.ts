@@ -25,6 +25,7 @@ import type {
   RepoSlug,
   ReviewFinding,
   Ticket,
+  Login,
   TicketGist,
   Visibility,
 } from "../ports/index.ts";
@@ -32,6 +33,7 @@ import {
   APPLIED_REPLY_PREFIX,
   APPLY_REVIEW_MARKER,
   DECLINED_REPLY_PREFIX,
+  login,
   checkout,
   commitSha,
   pullRequestUrl,
@@ -484,13 +486,21 @@ export class FakeRepoHost implements RepoHost {
     return posted;
   }
 
+  /** The login the fake's apply-review reads work for, and answers post as. */
+  readonly developer: Login = login("the-developer");
+
   /**
    * Opens a new, unanswered apply-review thread on `pullRequest`, returning
-   * the index a test answers or comments on it by.
+   * the index a test answers or comments on it by. `author` is the account
+   * that opened it: the developer unless a test says otherwise.
    */
-  openApplyReviewThread(pullRequest: PullRequestUrl): number {
+  openApplyReviewThread(
+    pullRequest: PullRequestUrl,
+    author: Login = this.developer,
+    location = "src/index.ts:1",
+  ): number {
     const threads = this.#threadsOn(pullRequest);
-    threads.push({ resolved: false, comments: [] });
+    threads.push({ resolved: false, author, location, comments: [] });
     return threads.length - 1;
   }
 
@@ -525,15 +535,17 @@ export class FakeRepoHost implements RepoHost {
 
   /**
    * Posts a plain, unmarked comment on thread `index` of `pullRequest` —
-   * what reopens a thread an earlier marked reply had answered.
+   * what reopens a thread an earlier marked reply had answered. `author` is
+   * the developer unless a test says otherwise.
    */
   commentOnApplyReviewThread(
     pullRequest: PullRequestUrl,
     index: number,
     body: string,
     postedAt = new Date(),
+    author: Login = this.developer,
   ): void {
-    this.#threadAt(pullRequest, index).comments.push({ body, postedAt });
+    this.#threadAt(pullRequest, index).comments.push({ author, body, postedAt });
   }
 
   #threadAt(pullRequest: PullRequestUrl, index: number): ApplyReviewThread {
@@ -548,7 +560,11 @@ export class FakeRepoHost implements RepoHost {
     pullRequest: PullRequestUrl,
     since: Date,
   ): Promise<ApplyReviewAnswers> {
-    return summarizeApplyReviewThreads(this.#threadsOn(pullRequest), since);
+    return summarizeApplyReviewThreads(
+      this.#threadsOn(pullRequest),
+      since,
+      this.developer,
+    );
   }
 
   async markPullRequestReady(pullRequest: PullRequestUrl): Promise<void> {
