@@ -16,14 +16,19 @@ FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27
 # scripts under `.github/workflows/scripts/` shell out to it, and `npm test`
 # runs them for real here.
 #
+# jq and its library are pinned together, and to the security archive's release:
+# the jq package depends on exactly its own libjq1, and apt refuses (held broken
+# packages) when the library it would pick is a different build.
+#
 # The gh apt keyring is checked against a recorded sha256, and gh itself is
 # held at an exact version: that repository keeps only its latest release, so
 # the pin goes stale when gh releases and the build fails until it is bumped.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       git=1:2.39.5-0+deb12u3 \
       curl=7.88.1-10+deb12u15 \
-      ca-certificates=20230311+deb12u1 \
-      jq=1.6-2.1+deb12u2 \
+      ca-certificates=20250419~deb12u2 \
+      jq=1.6-2.1+deb12u3 \
+      libjq1=1.6-2.1+deb12u3 \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && echo "6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b  /usr/share/keyrings/githubcli-archive-keyring.gpg" | sha256sum -c - \
     && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
