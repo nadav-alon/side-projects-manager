@@ -4,22 +4,31 @@
 # a plugin is a git clone plus a local file write with no Anthropic call in
 # it, so the build needs no credential; only running the built image does,
 # via the CLAUDE_CODE_OAUTH_TOKEN environment variable at `docker run` time.
-FROM node:22-slim
+# Everything below is pinned to an exact version, revision or digest, so a
+# run's toolchain changes only through a reviewed change. A test fails on an
+# unpinned install (src/adapters/sandbox-pins.test.ts); docs/sandbox-pins.md
+# says how to bump a pin.
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
 
 # git and gh: the skills the harness ships shell out to both for every
 # tracker and branch operation (docs/agents/issue-tracker.md). git doubles
 # as how the plugin install below clones the marketplace. jq: the workflow
 # scripts under `.github/workflows/scripts/` shell out to it, and `npm test`
 # runs them for real here.
+#
+# The gh apt keyring is checked against a recorded sha256, and gh itself is
+# held at an exact version: that repository keeps only its latest release, so
+# the pin goes stale when gh releases and the build fails until it is bumped.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      git \
-      curl \
-      ca-certificates \
-      jq \
+      git=1:2.39.5-0+deb12u3 \
+      curl=7.88.1-10+deb12u15 \
+      ca-certificates=20230311+deb12u1 \
+      jq=1.6-2.1+deb12u2 \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && echo "6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b  /usr/share/keyrings/githubcli-archive-keyring.gpg" | sha256sum -c - \
     && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
-    && apt-get update && apt-get install -y --no-install-recommends gh \
+    && apt-get update && apt-get install -y --no-install-recommends gh=2.107.0 \
     && rm -rf /var/lib/apt/lists/*
 
 # A Java 21 runtime: the Firebase emulators are Java programs, and a project
@@ -28,17 +37,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # run, and CI is the first place they ever execute. Copied from the Temurin
 # image because firebase-tools refuses anything before 21 and this base's
 # Debian release packages only 17.
-COPY --from=eclipse-temurin:21-jre /opt/java/openjdk /opt/java/openjdk
+COPY --from=eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b /opt/java/openjdk /opt/java/openjdk
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
 
-# The CLI version is a build argument so the layer's cache key carries it.
-# Installed unversioned, the command text never changes, so docker reuses the
-# layer and a rebuild keeps whatever CLI the first build fetched, while the
-# build reports success. `npm run sandbox:build` passes npm's current release,
-# so a rebuild after a CLI release reinstalls, and one before it stays cached.
-# `latest` is only the fallback for a bare `docker build`, which caches the old way.
-ARG CLAUDE_CODE_VERSION=latest
+# The CLI version is a build argument whose default is the pin, so the layer's
+# cache key carries it and a bump rebuilds the layer.
+ARG CLAUDE_CODE_VERSION=2.1.346
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cache clean --force
 
 # A browser the agent can drive: Chromium with its system libraries, and the
@@ -48,8 +53,9 @@ RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cac
 # only a run that enables the server (`ux-review`, `design-review`) ever starts the browser —
 # for every other run it is dead weight on disk, never a process.
 #
-# Version is a build argument for the reason CLAUDE_CODE_VERSION's is: an
-# unversioned install never changes the layer's cache key. Installed as root
+# Version is a build argument for the reason CLAUDE_CODE_VERSION's is. Its
+# dependencies, `playwright` and `playwright-core`, are exact in its own
+# manifest, so the browser revision below follows from this one pin. Installed as root
 # because `--with-deps` runs apt; the browser goes to a fixed, world-readable
 # PLAYWRIGHT_BROWSERS_PATH rather than the installer's per-user cache, since
 # the uid that launches it is the developer's and need not be the one that
@@ -57,7 +63,7 @@ RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cac
 # the browser revision downloaded is the one the server will ask for. The
 # server's default browser is Google Chrome, which this image does not carry,
 # so PLAYWRIGHT_MCP_BROWSER points it at the Chromium that is installed.
-ARG PLAYWRIGHT_MCP_VERSION=latest
+ARG PLAYWRIGHT_MCP_VERSION=0.0.87
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 ENV PLAYWRIGHT_MCP_BROWSER=chromium
 RUN npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
@@ -105,9 +111,17 @@ ENV HARNESS_PLUGIN=mattpocock-skills@claude-plugins-official
 
 # `install` enables the plugin as a side effect; a separate `enable` call
 # fails the build with "already enabled".
+#
+# The marketplace itself cannot be pinned: the CLI refuses a commit for the
+# reserved `claude-plugins-official` name, which follows its default branch. The
+# marketplace's entry for the plugin names a commit, though, so the build
+# installs, then fails unless the commit installed is HARNESS_PLUGIN_SHA. A
+# marketplace that moves the plugin therefore breaks the build rather than
+# changing the harness.
+ARG HARNESS_PLUGIN_SHA=49dd158d1076134a641b33efb035946536778336
 RUN claude plugin marketplace add anthropics/claude-plugins-official \
-    && claude plugin marketplace update claude-plugins-official \
-    && claude plugin install "$HARNESS_PLUGIN" -y
+    && claude plugin install "$HARNESS_PLUGIN" -y \
+    && test "$(jq -r --arg id "$HARNESS_PLUGIN" '.plugins[$id][0].gitCommitSha' "$HOME/.claude/plugins/installed_plugins.json")" = "${HARNESS_PLUGIN_SHA}"
 
 # The skill for a run that applies a pull request's review. It is invoked as
 # `/apply-pr-review <pull request url>` rather than discovered by the model

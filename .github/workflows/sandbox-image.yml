@@ -45,11 +45,11 @@ on:
       - .claude/skills/ux-review/SKILL.md
       - .claude/skills/design-review/SKILL.md
   # The likeliest way the harness disappears changes no file here: the image
-  # installs the CLI, the plugin and @playwright/mcp (with the Chromium it
-  # pulls in) unpinned, so a marketplace that drops the plugin, a CLI release
-  # that moves where plugins live, or an MCP release that breaks the screenshot
-  # breaks a build the paths above would never trigger. The weekly build is what
-  # notices that.
+  # pins the CLI, the plugin's commit and @playwright/mcp, but
+  # not what they sit on: the marketplace can drop the plugin, an apt mirror can
+  # drop a pinned package version, and gh's repository keeps only its latest
+  # release. Those break a build the paths above would never trigger. The weekly
+  # build is what notices that.
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
