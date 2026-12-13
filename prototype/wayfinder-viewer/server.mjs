@@ -1,4 +1,4 @@
-// PROTOTYPE — throwaway. Viewer for a wayfinder map: three UI variants via ?variant=A|B|C.
+// PROTOTYPE — throwaway. Viewer for a wayfinder map: day-plan blocks as columns of a dependency graph.
 // Run: npm run prototype:wayfinder  → http://localhost:4312/?repo=owner/repo&map=N
 // Read-only: every call is a gh GET.
 import { createServer } from "node:http";
