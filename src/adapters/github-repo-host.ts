@@ -856,7 +856,7 @@ export function githubRepoHost(
         "--state",
         "open",
         "--json",
-        "url,body,labels",
+        "url,body,labels,isCrossRepository",
         "--limit",
         String(OPEN_PULL_REQUEST_LIMIT),
       ]);
@@ -877,7 +877,7 @@ export function githubRepoHost(
         "--head",
         branch,
         "--json",
-        "url,body,labels",
+        "url,body,labels,isCrossRepository",
         "--limit",
         "1",
       ]);
@@ -1853,7 +1853,7 @@ function reviewsPostedIn(stdout: string, pullRequest: PullRequestUrl): Date[] {
 }
 
 /**
- * The {@link OpenPullRequest}s `stdout` — `gh pr list --json url,body,labels`
+ * The {@link OpenPullRequest}s `stdout` — `gh pr list --json url,body,labels,isCrossRepository`
  * — carries for `repo`. Read against the declared shape: a malformed entry
  * throws naming which one and why, rather than silently reporting fewer open
  * pull requests than the repo actually has.
@@ -1871,13 +1871,17 @@ function openPullRequestsFrom(
 
   return payload.map((raw, index) => {
     const at = `${where}: pull request ${index + 1}`;
-    const { url, body, labels } = objectAt(raw, at);
+    const { url, body, labels, isCrossRepository } = objectAt(raw, at);
     const closes = closedTicketIn(expectField(body, "string", "body", at));
     const pullRequest: OpenPullRequest = {
       url: pullRequestUrl(expectField(url, "string", "url", at)),
       labels: labelsIn(labels, at),
     };
-    return closes === undefined ? pullRequest : { ...pullRequest, closes };
+    return {
+      ...pullRequest,
+      ...(closes === undefined ? {} : { closes }),
+      ...(isCrossRepository === true ? { crossRepository: true as const } : {}),
+    };
   });
 }
 
