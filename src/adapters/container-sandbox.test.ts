@@ -23,6 +23,7 @@ import { REASON_QUOTED } from "../hand-back.ts";
 import { epochMilliseconds } from "../ports/epoch-milliseconds.ts";
 import { epochSeconds } from "../ports/epoch-seconds.ts";
 import { imageTag, type ImageTag } from "../ports/image-tag.ts";
+import { projectCredential, type ProjectCredential } from "../ports/project-credential.ts";
 import { usedPercentage } from "../ports/used-percentage.ts";
 import { withCheckoutLock } from "./checkout-lock.ts";
 import { MANAGER_HOME } from "./manager-home.ts";
@@ -78,6 +79,7 @@ import {
   type Milliseconds,
   type RebaseOutcome,
   type RebaseTicket,
+  type RunRequest,
   type ReviewOutcome,
   type ReviewTicket,
   type RunOutcome,
@@ -5864,6 +5866,109 @@ fi`;
     const [call] = await docker.calls();
     assert.ok(call?.includes("GH_TOKEN"));
     assert.ok(call?.includes("GITHUB_TOKEN"));
+  });
+
+  describe("a project's own run credential", () => {
+    const NAMED = projectCredential("GH_TOKEN_PILOT");
+
+    /** Sets `GH_TOKEN`, `GITHUB_TOKEN` and `GH_TOKEN_PILOT` to distinct values for one test, restoring them after. */
+    function withTokens(t: TestContext, projectToken: string | undefined): void {
+      const names = ["GH_TOKEN", "GITHUB_TOKEN", "GH_TOKEN_PILOT"];
+      const saved = new Map(names.map((name) => [name, process.env[name]]));
+      t.after(() => {
+        for (const [name, value] of saved) {
+          if (value === undefined) {
+            delete process.env[name];
+          } else {
+            process.env[name] = value;
+          }
+        }
+      });
+      process.env["GH_TOKEN"] = "developer-token";
+      process.env["GITHUB_TOKEN"] = "developer-token";
+      if (projectToken === undefined) {
+        delete process.env["GH_TOKEN_PILOT"];
+      } else {
+        process.env["GH_TOKEN_PILOT"] = projectToken;
+      }
+    }
+
+    /** The `GH_TOKEN GITHUB_TOKEN` pair every run in `docker` saw, one line per run. */
+    async function runSeeing(
+      t: TestContext,
+      request: Partial<RunRequest>,
+    ): Promise<string> {
+      const seen = path.join(await mkdtemp(path.join(tmpdir(), "tokens-")), "seen");
+      withCredential(t);
+      const directory = await project();
+      await recordingDocker(
+        t,
+        [
+          `printf '%s %s\\n' "$GH_TOKEN" "$GITHUB_TOKEN" >> ${shQuote(seen)}`,
+          dockerAnswering(JSON.stringify({ result: "" })),
+        ].join("\n"),
+      );
+      await testSandbox().run({
+        image: TEST_IMAGE,
+        ticket: TICKET,
+        checkout: directory,
+        spendCeiling: CEILING,
+        ...request,
+      });
+      return readFile(seen, "utf8");
+    }
+
+    it("hands the container the project's token and not the developer's", async (t) => {
+      withTokens(t, "pilot-token");
+
+      const seen = await runSeeing(t, { projectCredential: NAMED });
+
+      assert.equal(seen, "pilot-token pilot-token\n");
+    });
+
+    it("hands the container the developer's token when the project names none", async (t) => {
+      withTokens(t, "pilot-token");
+
+      const seen = await runSeeing(t, {});
+
+      assert.equal(seen, "developer-token developer-token\n");
+    });
+
+    it("refuses to start rather than fall back to the developer's token when the named variable is unset", async (t) => {
+      withTokens(t, undefined);
+
+      await assert.rejects(
+        runSeeing(t, { projectCredential: NAMED }),
+        (error: unknown) => error instanceof AgentNeverRan && /GH_TOKEN_PILOT/.test(error.message),
+      );
+    });
+
+    it("passes an apply-review and a rebase run's project credential to the container", async (t) => {
+      withTokens(t, "pilot-token");
+      const seen: (ProjectCredential | undefined)[] = [];
+      const sandbox = testSandbox(async ({ projectCredential: named }) => {
+        seen.push(named);
+        return { output: "", tokensUsed: tokenCount(0) };
+      }, headIsBranch);
+      const { directory } = await hostedProject();
+
+      await sandbox.applyReview({
+        ticket: APPLY_REVIEW_TICKET,
+        checkout: directory,
+        spendCeiling: CEILING,
+        image: TEST_IMAGE,
+        projectCredential: NAMED,
+      });
+      await sandbox.rebase({
+        ticket: REBASE_TICKET,
+        checkout: directory,
+        spendCeiling: CEILING,
+        image: TEST_IMAGE,
+        projectCredential: NAMED,
+      });
+
+      assert.deepEqual(seen, [NAMED, NAMED]);
+    });
   });
 
   /**
