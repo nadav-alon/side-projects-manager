@@ -36,6 +36,7 @@ import {
   hostPath,
   iterationLimit,
   issueNumber,
+  login,
   pullRequestNumber,
   sameInvocation,
   localDay,
@@ -5657,7 +5658,7 @@ describe("morningLoop", () => {
     it("runs no agent for a pull request whose only open threads are another account's, and closes clean listing them as skipped", async () => {
       const ports = fakePorts();
       queued(ports, 0);
-      ports.repoHost.openApplyReviewThread(PULL_REQUEST, "someone-else", "src/b.ts:9");
+      ports.repoHost.openApplyReviewThread(PULL_REQUEST, login("someone-else"), "src/b.ts:9");
 
       const report = await morningLoop(ports);
 
@@ -5673,7 +5674,7 @@ describe("morningLoop", () => {
     it("closes a mixed pull request after the run answers the developer's thread, listing the other account's as skipped", async () => {
       const ports = fakePorts();
       queued(ports, 1);
-      ports.repoHost.openApplyReviewThread(PULL_REQUEST, "someone-else", "review body");
+      ports.repoHost.openApplyReviewThread(PULL_REQUEST, login("someone-else"), "review body");
       answering(ports, ["applied"]);
 
       await morningLoop(ports);

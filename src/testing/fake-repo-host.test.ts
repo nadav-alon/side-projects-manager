@@ -7,6 +7,7 @@ import {
   branch,
   checkout,
   issueNumber,
+  login,
   MergeabilityUnknown,
   pullRequestUrl,
   commitSha,
@@ -47,7 +48,7 @@ describe("FakeRepoHost apply-review answers", () => {
 
   it("lists a thread another account opened as skipped, not as unanswered", async () => {
     const host = new FakeRepoHost();
-    host.openApplyReviewThread(PULL_REQUEST, "someone-else", "src/b.ts:9");
+    host.openApplyReviewThread(PULL_REQUEST, login("someone-else"), "src/b.ts:9");
 
     const answers = await host.readApplyReviewAnswers(PULL_REQUEST, SINCE);
 

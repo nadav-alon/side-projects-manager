@@ -7,6 +7,7 @@ import { isIssueNumber, type IssueNumber } from "./issue-number.ts";
 import type { Ticket } from "./issue-tracker.ts";
 import { milliseconds, type Milliseconds } from "./milliseconds.ts";
 import type { Announcement } from "./announcement.ts";
+import type { Login } from "./login.ts";
 import type { Nits } from "./nits.ts";
 import { pullRequestLabel, type PullRequestLabel } from "./pull-request-label.ts";
 import type { PullRequestUrl } from "./pull-request-url.ts";
@@ -108,7 +109,7 @@ export function reviewFindingTemplate(): string {
 /** One comment in an {@link ApplyReviewThread}: who wrote it, what it says, and when. */
 export interface ApplyReviewComment {
   /** The account's login. */
-  author: string;
+  author: Login;
   body: string;
   postedAt: Date;
 }
@@ -128,7 +129,7 @@ export interface ApplyReviewComment {
  */
 export interface ApplyReviewThread {
   resolved: boolean;
-  author: string;
+  author: Login;
   location: string;
   comments: ApplyReviewComment[];
 }
@@ -138,7 +139,7 @@ export interface ApplyReviewThread {
  * apply-pr-review skill leaves alone because another account wrote it.
  */
 export interface ApplyReviewSkipped {
-  author: string;
+  author: Login;
   location: string;
 }
 
@@ -171,53 +172,65 @@ export interface ApplyReviewAnswers {
  * and the fake call this rather than each deciding for itself what a marked
  * reply says.
  *
- * `developer` is the login the skill works for: a thread opened by any other
- * login, and any other login's comment inside a thread of the developer's,
- * is skipped rather than counted.
+ * `developer` is the login the skill works for: an open thread opened by any
+ * other login, and any other login's comment inside an open thread of the
+ * developer's, is skipped rather than counted. A thread resolved, or whose
+ * last comment is a marked reply, is not open and so is never skipped; the
+ * last comment decides whoever wrote it, as the skill does. `skipped` lists
+ * each author and location once.
  */
 export function summarizeApplyReviewThreads(
   threads: ApplyReviewThread[],
   since: Date,
-  developer: string,
+  developer: Login,
 ): ApplyReviewAnswers {
   let applied = 0;
   let declined = 0;
   let unanswered = 0;
   const skipped: ApplyReviewSkipped[] = [];
 
-  for (const whole of threads) {
-    if (whole.author !== developer) {
-      skipped.push({ author: whole.author, location: whole.location });
-      continue;
+  const skip = (entry: ApplyReviewSkipped): void => {
+    if (
+      !skipped.some(
+        ({ author, location }) =>
+          author === entry.author && location === entry.location,
+      )
+    ) {
+      skipped.push(entry);
     }
-    const thread = {
-      ...whole,
-      comments: whole.comments.filter((comment) => {
-        if (comment.author === developer) {
-          return true;
+  };
+
+  for (const thread of threads) {
+    if (thread.author === developer) {
+      for (const comment of thread.comments) {
+        if (comment.author !== developer || comment.postedAt <= since) {
+          continue;
         }
-        skipped.push({ author: comment.author, location: whole.location });
-        return false;
-      }),
-    };
-    for (const comment of thread.comments) {
-      if (comment.postedAt <= since) {
-        continue;
-      }
-      const verdict = verdictOf(comment.body);
-      if (verdict === "applied") {
-        applied++;
-      } else if (verdict === "declined") {
-        declined++;
+        const verdict = verdictOf(comment.body);
+        if (verdict === "applied") {
+          applied++;
+        } else if (verdict === "declined") {
+          declined++;
+        }
       }
     }
 
-    if (thread.resolved) {
+    // Resolved threads, and those whose last comment, whoever wrote it, is a
+    // marked reply, are not open: the skill drops them before it splits the
+    // rest by author, so neither counts nor lists them.
+    const last = thread.comments.at(-1);
+    if (thread.resolved || (last !== undefined && isMarkedReply(last.body))) {
       continue;
     }
-    const last = thread.comments.at(-1);
-    if (last === undefined || !isMarkedReply(last.body)) {
-      unanswered++;
+    if (thread.author !== developer) {
+      skip({ author: thread.author, location: thread.location });
+      continue;
+    }
+    unanswered++;
+    for (const comment of thread.comments) {
+      if (comment.author !== developer) {
+        skip({ author: comment.author, location: thread.location });
+      }
     }
   }
 

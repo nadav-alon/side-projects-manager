@@ -35,11 +35,14 @@ import type {
   ReviewFinding,
   ReleaseTag,
   Ticket,
+  Login,
   TicketGist,
   Visibility,
 } from "../ports/index.ts";
 import {
   ANNOUNCEMENT_MARKER,
+  GHOST_LOGIN,
+  login,
   COMPARE_FILE_LIMIT,
   branch,
   checkout,
@@ -557,16 +560,13 @@ export function githubRepoHost(
     ): Promise<ApplyReviewAnswers> {
       const { owner, repo, number } = pullRequestParts(pullRequest);
       // The account `gh` is signed in as: the one the skill works for.
-      const { stdout: login } = await run("gh", [
+      const { stdout: signedInAs } = await run("gh", [
         "api",
         "user",
         "--jq",
         ".login",
       ]);
-      const developer = login.trim();
-      if (developer === "") {
-        throw new Error("gh api user answered no login.");
-      }
+      const developer = login(signedInAs.trim());
       const { stdout } = await run("gh", [
         "api",
         "graphql",
@@ -1334,7 +1334,7 @@ query($owner:String!,$repo:String!,$pr:Int!){repository(owner:$owner,name:$repo)
 
 /** One comment as {@link APPLY_REVIEW_ANSWERS_QUERY} asks for it. */
 interface RawComment {
-  author: string;
+  author: Login;
   body: string;
   createdAt: string;
 }
@@ -1348,7 +1348,7 @@ interface RawReviewThread {
 
 /** One review as {@link APPLY_REVIEW_ANSWERS_QUERY} asks for it. */
 interface RawReview {
-  author: string;
+  author: Login;
   body: string;
   submittedAt: string | null;
 }
@@ -1426,12 +1426,14 @@ function parseComment(value: unknown, at: string): RawComment {
  * The login of `value`'s `author`. GitHub answers `null` for an account
  * since deleted, which reads as GitHub's own `ghost` stand-in for one.
  */
-function authorOf(value: unknown, at: string): string {
+function authorOf(value: unknown, at: string): Login {
   const { author } = objectAt(value, at);
   if (author === null) {
-    return "ghost";
+    return GHOST_LOGIN;
   }
-  return expectField(objectAt(author, `${at}: author`).login, "string", "login", `${at}: author`);
+  return login(
+    expectField(objectAt(author, `${at}: author`).login, "string", "login", `${at}: author`),
+  );
 }
 
 function objectAt(value: unknown, at: string): Record<string, unknown> {
@@ -1496,7 +1498,7 @@ function applyReviewThreadsFrom(
   for (const thread of pullRequest.reviewThreads) {
     threads.push({
       resolved: thread.isResolved,
-      author: thread.comments[0]?.author ?? "ghost",
+      author: thread.comments[0]?.author ?? GHOST_LOGIN,
       location: thread.location,
       comments: commentsFrom(thread.comments),
     });

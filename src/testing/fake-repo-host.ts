@@ -25,6 +25,7 @@ import type {
   RepoSlug,
   ReviewFinding,
   Ticket,
+  Login,
   TicketGist,
   Visibility,
 } from "../ports/index.ts";
@@ -32,6 +33,7 @@ import {
   APPLIED_REPLY_PREFIX,
   APPLY_REVIEW_MARKER,
   DECLINED_REPLY_PREFIX,
+  login,
   checkout,
   commitSha,
   pullRequestUrl,
@@ -485,7 +487,7 @@ export class FakeRepoHost implements RepoHost {
   }
 
   /** The login the fake's apply-review reads work for, and answers post as. */
-  readonly developer = "the-developer";
+  readonly developer: Login = login("the-developer");
 
   /**
    * Opens a new, unanswered apply-review thread on `pullRequest`, returning
@@ -494,7 +496,7 @@ export class FakeRepoHost implements RepoHost {
    */
   openApplyReviewThread(
     pullRequest: PullRequestUrl,
-    author: string = this.developer,
+    author: Login = this.developer,
     location = "src/index.ts:1",
   ): number {
     const threads = this.#threadsOn(pullRequest);
@@ -541,7 +543,7 @@ export class FakeRepoHost implements RepoHost {
     index: number,
     body: string,
     postedAt = new Date(),
-    author: string = this.developer,
+    author: Login = this.developer,
   ): void {
     this.#threadAt(pullRequest, index).comments.push({ author, body, postedAt });
   }

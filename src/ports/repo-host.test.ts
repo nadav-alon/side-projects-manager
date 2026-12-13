@@ -18,6 +18,7 @@ import {
   type MergeStatus,
 } from "./repo-host.ts";
 import { issueNumber } from "./issue-number.ts";
+import { login } from "./login.ts";
 import type { Milliseconds } from "./milliseconds.ts";
 import { pullRequestUrl } from "./pull-request-url.ts";
 
@@ -26,8 +27,8 @@ const AFTER = new Date("2026-09-15T01:00:00Z");
 const LATER = new Date("2026-09-15T02:00:00Z");
 const BEFORE = new Date("2026-09-14T00:00:00Z");
 
-const DEVELOPER = "the-developer";
-const STRANGER = "someone-else";
+const DEVELOPER = login("the-developer");
+const STRANGER = login("someone-else");
 
 const ASKED: ApplyReviewComment = { author: DEVELOPER, body: "Please fix this.", postedAt: BEFORE };
 
@@ -86,19 +87,35 @@ describe("summarizeApplyReviewThreads", () => {
     assert.deepEqual(answers.skipped, [{ author: STRANGER, location: "review body" }]);
   });
 
-  it("does not let another account's comment after a marked reply reopen the developer's thread", () => {
+  it("reads the developer's thread as unanswered when another account comments after a marked reply, listing that account once", () => {
     const chimedIn: ApplyReviewThread = {
       ...applied("abc123: brand the id"),
       comments: [
         ...applied("abc123: brand the id").comments,
         { author: STRANGER, body: "Me too.", postedAt: LATER },
+        { author: STRANGER, body: "Really.", postedAt: LATER },
       ],
     };
 
     const answers = summarizeApplyReviewThreads([chimedIn], SINCE, DEVELOPER);
 
-    assert.equal(answers.unanswered, 0);
+    assert.equal(answers.unanswered, 1);
     assert.deepEqual(answers.skipped, [{ author: STRANGER, location: "src/a.ts:3" }]);
+  });
+
+  it("does not list another account's resolved thread, or one whose last comment is a marked reply, as skipped", () => {
+    const resolved: ApplyReviewThread = { ...opened(), author: STRANGER, resolved: true };
+    const answered: ApplyReviewThread = {
+      ...opened(),
+      author: STRANGER,
+      location: "review body",
+      comments: [{ ...ASKED, author: STRANGER }, marked("Declined: out of scope")],
+    };
+
+    const answers = summarizeApplyReviewThreads([resolved, answered], SINCE, DEVELOPER);
+
+    assert.deepEqual(answers.skipped, []);
+    assert.equal(answers.unanswered, 0);
   });
 
   it("reads a pull request with every thread answered as zero unanswered, with the applied and declined counts", () => {
