@@ -253,6 +253,7 @@ export {
 export type {
   ApplyReviewAnswers,
   ApplyReviewComment,
+  ApplyReviewSkipped,
   ApplyReviewThread,
   ChecksStatus,
   FailingCheck,

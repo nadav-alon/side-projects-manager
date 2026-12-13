@@ -26,69 +26,123 @@ const AFTER = new Date("2026-09-15T01:00:00Z");
 const LATER = new Date("2026-09-15T02:00:00Z");
 const BEFORE = new Date("2026-09-14T00:00:00Z");
 
-const ASKED: ApplyReviewComment = { body: "Please fix this.", postedAt: BEFORE };
+const DEVELOPER = "the-developer";
+const STRANGER = "someone-else";
+
+const ASKED: ApplyReviewComment = { author: DEVELOPER, body: "Please fix this.", postedAt: BEFORE };
+
+const thread = { resolved: false, author: DEVELOPER, location: "src/a.ts:3" };
 
 function marked(body: string, at = AFTER): ApplyReviewComment {
-  return { body: `${body}\n${APPLY_REVIEW_MARKER}`, postedAt: at };
+  return { author: DEVELOPER, body: `${body}\n${APPLY_REVIEW_MARKER}`, postedAt: at };
 }
 
 function opened(at = AFTER): ApplyReviewThread {
-  return { resolved: false, comments: [{ body: "Please fix this.", postedAt: at }] };
+  return { ...thread, comments: [{ ...ASKED, postedAt: at }] };
 }
 
 function applied(detail: string, at = AFTER): ApplyReviewThread {
   return {
-    resolved: false,
+    ...thread,
     comments: [ASKED, marked(`${APPLIED_REPLY_PREFIX}${detail}`, at)],
   };
 }
 
 function declined(reason: string, at = AFTER): ApplyReviewThread {
   return {
-    resolved: false,
+    ...thread,
     comments: [ASKED, marked(`${DECLINED_REPLY_PREFIX}${reason}`, at)],
   };
 }
 
 describe("summarizeApplyReviewThreads", () => {
+  it("does not read another account's open thread as unanswered, and lists it as skipped by author and location", () => {
+    const theirs: ApplyReviewThread = {
+      ...opened(),
+      author: STRANGER,
+      location: "src/b.ts:9",
+    };
+
+    const answers = summarizeApplyReviewThreads([theirs], SINCE, DEVELOPER);
+
+    assert.deepEqual(answers, {
+      appliedSince: 0,
+      declinedSince: 0,
+      unanswered: 0,
+      skipped: [{ author: STRANGER, location: "src/b.ts:9" }],
+    });
+  });
+
+  it("counts only the developer's thread when another account's sits beside it", () => {
+    const theirs: ApplyReviewThread = {
+      ...opened(),
+      author: STRANGER,
+      location: "review body",
+    };
+
+    const answers = summarizeApplyReviewThreads([opened(), theirs], SINCE, DEVELOPER);
+
+    assert.equal(answers.unanswered, 1);
+    assert.deepEqual(answers.skipped, [{ author: STRANGER, location: "review body" }]);
+  });
+
+  it("does not let another account's comment after a marked reply reopen the developer's thread", () => {
+    const chimedIn: ApplyReviewThread = {
+      ...applied("abc123: brand the id"),
+      comments: [
+        ...applied("abc123: brand the id").comments,
+        { author: STRANGER, body: "Me too.", postedAt: LATER },
+      ],
+    };
+
+    const answers = summarizeApplyReviewThreads([chimedIn], SINCE, DEVELOPER);
+
+    assert.equal(answers.unanswered, 0);
+    assert.deepEqual(answers.skipped, [{ author: STRANGER, location: "src/a.ts:3" }]);
+  });
+
   it("reads a pull request with every thread answered as zero unanswered, with the applied and declined counts", () => {
     const answers = summarizeApplyReviewThreads(
       [applied("abc123: brand the id"), applied("def456: fix the guard"), declined("out of scope")],
       SINCE,
+      DEVELOPER,
     );
 
     assert.deepEqual(answers, {
       appliedSince: 2,
       declinedSince: 1,
       unanswered: 0,
+      skipped: [],
     });
   });
 
   it("reads a thread with no marked reply as unanswered", () => {
-    const answers = summarizeApplyReviewThreads([opened()], SINCE);
+    const answers = summarizeApplyReviewThreads([opened()], SINCE, DEVELOPER);
 
     assert.deepEqual(answers, {
       appliedSince: 0,
       declinedSince: 0,
       unanswered: 1,
+      skipped: [],
     });
   });
 
   it("reads a thread whose last comment came after the marked reply as unanswered, still counting the reply", () => {
     const reopened: ApplyReviewThread = {
-      resolved: false,
+      ...thread,
       comments: [
         ...applied("abc123: brand the id").comments,
-        { body: "Actually, one more thing.", postedAt: LATER },
+        { author: DEVELOPER, body: "Actually, one more thing.", postedAt: LATER },
       ],
     };
 
-    const answers = summarizeApplyReviewThreads([reopened], SINCE);
+    const answers = summarizeApplyReviewThreads([reopened], SINCE, DEVELOPER);
 
     assert.deepEqual(answers, {
       appliedSince: 1,
       declinedSince: 0,
       unanswered: 1,
+      skipped: [],
     });
   });
 
@@ -96,70 +150,76 @@ describe("summarizeApplyReviewThreads", () => {
     const answers = summarizeApplyReviewThreads(
       [{ ...applied("abc123: brand the id"), resolved: true }],
       SINCE,
+      DEVELOPER,
     );
 
     assert.deepEqual(answers, {
       appliedSince: 1,
       declinedSince: 0,
       unanswered: 0,
+      skipped: [],
     });
   });
 
   it("does not read a resolved thread nobody answered as unanswered", () => {
-    const answers = summarizeApplyReviewThreads([{ ...opened(), resolved: true }], SINCE);
+    const answers = summarizeApplyReviewThreads([{ ...opened(), resolved: true }], SINCE, DEVELOPER);
 
     assert.deepEqual(answers, {
       appliedSince: 0,
       declinedSince: 0,
       unanswered: 0,
+      skipped: [],
     });
   });
 
   it("counts every marked reply since the instant, not only a thread's last", () => {
     const answeredTwice: ApplyReviewThread = {
-      resolved: false,
+      ...thread,
       comments: [
         ASKED,
         marked(`${DECLINED_REPLY_PREFIX}out of scope`),
-        { body: "It is in scope: see the ticket.", postedAt: AFTER },
+        { author: DEVELOPER, body: "It is in scope: see the ticket.", postedAt: AFTER },
         marked(`${APPLIED_REPLY_PREFIX}abc123: brand the id`, LATER),
       ],
     };
 
-    const answers = summarizeApplyReviewThreads([answeredTwice], SINCE);
+    const answers = summarizeApplyReviewThreads([answeredTwice], SINCE, DEVELOPER);
 
     assert.deepEqual(answers, {
       appliedSince: 1,
       declinedSince: 1,
       unanswered: 0,
+      skipped: [],
     });
   });
 
   it("reads a reply that opens with a quote by the verdict line after it", () => {
     const quoted: ApplyReviewThread = {
-      resolved: false,
+      ...thread,
       comments: [
         ASKED,
         marked(`> Please fix this.\n\n${DECLINED_REPLY_PREFIX}out of scope`),
       ],
     };
 
-    const answers = summarizeApplyReviewThreads([quoted], SINCE);
+    const answers = summarizeApplyReviewThreads([quoted], SINCE, DEVELOPER);
 
     assert.deepEqual(answers, {
       appliedSince: 0,
       declinedSince: 1,
       unanswered: 0,
+      skipped: [],
     });
   });
 
   it("does not count a marked reply posted before the read's instant as applied or declined", () => {
-    const answers = summarizeApplyReviewThreads([applied("abc123: old pass", BEFORE)], SINCE);
+    const answers = summarizeApplyReviewThreads([applied("abc123: old pass", BEFORE)], SINCE, DEVELOPER);
 
     assert.deepEqual(answers, {
       appliedSince: 0,
       declinedSince: 0,
       unanswered: 0,
+      skipped: [],
     });
   });
 

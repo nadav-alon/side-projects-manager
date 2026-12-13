@@ -41,7 +41,18 @@ describe("FakeRepoHost apply-review answers", () => {
       appliedSince: 1,
       declinedSince: 1,
       unanswered: 1,
+      skipped: [],
     });
+  });
+
+  it("lists a thread another account opened as skipped, not as unanswered", async () => {
+    const host = new FakeRepoHost();
+    host.openApplyReviewThread(PULL_REQUEST, "someone-else", "src/b.ts:9");
+
+    const answers = await host.readApplyReviewAnswers(PULL_REQUEST, SINCE);
+
+    assert.equal(answers.unanswered, 0);
+    assert.deepEqual(answers.skipped, [{ author: "someone-else", location: "src/b.ts:9" }]);
   });
 
   it("keeps each pull request's threads to itself", async () => {
@@ -54,6 +65,7 @@ describe("FakeRepoHost apply-review answers", () => {
       appliedSince: 0,
       declinedSince: 0,
       unanswered: 0,
+      skipped: [],
     });
   });
 

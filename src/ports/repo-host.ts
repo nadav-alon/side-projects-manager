@@ -105,8 +105,10 @@ export function reviewFindingTemplate(): string {
   return `{${REVIEW_FINDING_FIELDS.map((field) => `"${field}": <${field}>`).join(", ")}}`;
 }
 
-/** One comment in an {@link ApplyReviewThread}: what it says, and when. */
+/** One comment in an {@link ApplyReviewThread}: who wrote it, what it says, and when. */
 export interface ApplyReviewComment {
+  /** The account's login. */
+  author: string;
   body: string;
   postedAt: Date;
 }
@@ -119,10 +121,25 @@ export interface ApplyReviewComment {
  * `resolved` threads are no longer open, so none of them is unanswered; but
  * the skill resolves a review thread as soon as it applies it, so their
  * marked replies still count.
+ *
+ * `author` is the login that opened the thread: a review thread's first
+ * comment's, or a review body's reviewer. `location` says where it sits:
+ * `path:line`, or `review body`.
  */
 export interface ApplyReviewThread {
   resolved: boolean;
+  author: string;
+  location: string;
   comments: ApplyReviewComment[];
+}
+
+/**
+ * A thread, or a comment inside the developer's own thread, that the
+ * apply-pr-review skill leaves alone because another account wrote it.
+ */
+export interface ApplyReviewSkipped {
+  author: string;
+  location: string;
 }
 
 /**
@@ -133,6 +150,9 @@ export interface ApplyReviewThread {
  * `unanswered` is the threads' standing state, whatever instant the caller
  * reads from: a thread a marked reply answered days ago is still answered,
  * and one a later, unmarked comment spoke in is unanswered again.
+ *
+ * Only the developer's threads and comments are counted; every other
+ * account's is listed in `skipped`, never counted as unanswered.
  */
 export interface ApplyReviewAnswers {
   /** Applied replies posted since the read's instant. */
@@ -141,6 +161,8 @@ export interface ApplyReviewAnswers {
   declinedSince: number;
   /** Open threads whose last comment is not a marked reply. */
   unanswered: number;
+  /** What the pass leaves alone because another account wrote it. */
+  skipped: ApplyReviewSkipped[];
 }
 
 /**
@@ -148,16 +170,36 @@ export interface ApplyReviewAnswers {
  * interprets the marker and the two reply prefixes. Both the GitHub adapter
  * and the fake call this rather than each deciding for itself what a marked
  * reply says.
+ *
+ * `developer` is the login the skill works for: a thread opened by any other
+ * login, and any other login's comment inside a thread of the developer's,
+ * is skipped rather than counted.
  */
 export function summarizeApplyReviewThreads(
   threads: ApplyReviewThread[],
   since: Date,
+  developer: string,
 ): ApplyReviewAnswers {
   let applied = 0;
   let declined = 0;
   let unanswered = 0;
+  const skipped: ApplyReviewSkipped[] = [];
 
-  for (const thread of threads) {
+  for (const whole of threads) {
+    if (whole.author !== developer) {
+      skipped.push({ author: whole.author, location: whole.location });
+      continue;
+    }
+    const thread = {
+      ...whole,
+      comments: whole.comments.filter((comment) => {
+        if (comment.author === developer) {
+          return true;
+        }
+        skipped.push({ author: comment.author, location: whole.location });
+        return false;
+      }),
+    };
     for (const comment of thread.comments) {
       if (comment.postedAt <= since) {
         continue;
@@ -183,6 +225,7 @@ export function summarizeApplyReviewThreads(
     appliedSince: applied,
     declinedSince: declined,
     unanswered,
+    skipped,
   };
 }
 
