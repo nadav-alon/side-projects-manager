@@ -877,7 +877,7 @@ export function githubRepoHost(
         "--head",
         branch,
         "--json",
-        "url,body,labels,isCrossRepository",
+        "url,body,labels",
         "--limit",
         "1",
       ]);

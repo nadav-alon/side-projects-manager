@@ -56,6 +56,20 @@ describe("conflictSweep", () => {
     assert.deepEqual(outcome.refusals, []);
   });
 
+  it("leaves needs-rebase on a clean pull request whose head is in another repo", async () => {
+    const host = new FakeRepoHost();
+    host.setOpenPullRequests(PILOT, [
+      { url: PULL_REQUEST, labels: [NEEDS_REBASE], closes: issueNumber(1), crossRepository: true },
+    ]);
+    host.labelNeedsRebase(PULL_REQUEST);
+    host.mergeStatus = () => "clean";
+
+    const outcome = await conflictSweep(host, PILOT, true, NO_OPEN_ISSUES);
+
+    assert.equal(host.hasNeedsRebaseLabel(PULL_REQUEST), true);
+    assert.deepEqual(outcome, { repo: PILOT, changes: [], settled: [], refusals: [] });
+  });
+
   it("labels a conflicting pull request that does not carry needs-rebase", async (t) => {
     const host = new FakeRepoHost();
     host.setOpenPullRequests(PILOT, [
