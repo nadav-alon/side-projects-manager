@@ -216,6 +216,12 @@ A side project the developer owns: one GitHub repo, carrying its own backlog and
 instructions.
 _Avoid_: repo (when the project is meant), app, package
 
+**Developer** (as an author):
+The account that owns a project's repo: the `owner` of its repo slug, compared with a comment's
+author login as the repo host reports it. Never read from a comment's text, so a comment that says
+`Decision (developer, …)` counts only when that account wrote it, and no login is hard-coded.
+_Avoid_: user, maintainer
+
 **Repo slug**:
 How a project is named everywhere, as `owner/repo`.
 _Avoid_: repo name, full name, project id, url
@@ -564,7 +570,8 @@ listed in that invocation's summary under **Applied without asking**. It never c
 never grants `turboable` to a needs-triage ticket: a person does (ADR 0009). It also returns to
 `ready-for-agent` a handed-back ticket whose recorded correction or clarification a later
 `Decision (developer, …)` comment answers, dropping the recorded discovery and granting `turboable`
-as standup does on a turbo project.
+as standup does on a turbo project. Only a comment authored by the **developer** answers; a
+decision-shaped comment from any other account has no effect.
 _Avoid_: auto-triage, triage run
 
 **Ready discovery**:
@@ -618,7 +625,11 @@ stopping it: its uncommitted changes committed as they stand, marked as possibly
 branch kept in the project checkout, never pushed, for the ticket's next run to continue on, as that
 run's own branch — except a limit refusal that also filed a blocking discovery, whose branch is
 discarded instead (see **Discovery**). Nothing about the ticket changes otherwise. A run that
-continues on a salvage and then gives up is discarded, salvage and all.
+continues on a salvage and then gives up is discarded, salvage and all. The clone's own settings are not
+trusted: a run can write its hooks and any setting naming a program, so before every host-side git
+command on the clone its config is cut down to what makes it a repository, its remotes and its
+branch tracking, and the command runs with hooks off and the program-naming settings of any other
+config neutralised, the fetch-back of its branch included.
 _Avoid_: leftover, WIP branch, partial run, resume branch
 
 **Run span**:
@@ -635,7 +646,7 @@ is still **in flight** there but is not the invocation now holding the **invocat
 ended at its own `startedAt`, not in progress, rather than assumed to be the journal's last-seen one.
 What "The manager merges a turboable ticket's pull request" (ADR 0009)'s merge gate
 reads a ticket's own implementation run started at, to check a `turboable` label's timeline against
-it, and also reads every ticket's span in the same repo, to check whether a grant falls inside any of
+it, and also reads every ticket's span in every project, to check whether a grant falls inside any of
 them — see **Turboable**.
 _Avoid_: run history, run window
 
@@ -766,7 +777,10 @@ _Avoid_: rebase task, merge ticket, conflict ticket, sync ticket, update-branch 
 
 **Conflict sweep**:
 A pass, before every selection, over the open pull requests of every project that is not paused,
-limited to those naming the ticket they close. Each is asked whether it conflicts with its base
+limited to those naming the ticket they close and whose head branch lives in the project's own
+repo. A pull request whose head is in another repo (a fork; `crossRepository` in the port, GitHub's
+`isCrossRepository`) is left alone: no comment, no label, no rebase ticket, no place in the summary,
+and a `needs-rebase` it already carries stays on. Each is asked whether it conflicts with its base
 branch, and one the repo host has not settled is re-read twice. A conflicting one is labelled
 `needs-rebase`; a clean one has `needs-rebase` taken off, whether a rebase ticket is still open for
 it or not; one still unsettled after that is left as it is, for the next sweep, and reported as a
@@ -807,10 +821,10 @@ _Avoid_: empty review, no-findings review, silent review
 A sub-issue of an implementation ticket asking for the review on its draft pull request to be acted
 on — every open thread applied or declined, commits pushed to that pull request. Opened by a
 workflow in the project repo when the developer comments `/apply-review`, born ready-for-agent, and
-selected after rebase tickets and before review tickets. Finished — every thread answered, as the
+selected after rebase tickets and before review tickets. Finished — every thread of the developer's answered, as the
 repo host reads it — it closes and promotes the pull request, declined threads or not, and the pull
 request is labelled — see the Applied-review label; a refusal is reported on the iteration rather
-than retried, and never reopens the ticket. A pull request with no open thread when the iteration
+than retried, and never reopens the ticket. A pull request with no open thread of the developer's when the iteration
 starts has nothing to apply: no run starts, and the ticket closes, promotes it and labels it all the
 same. One whose own pull request is already merged or closed closes the same way, with no run,
 nothing marked ready and no label. One whose pull request is red when it finishes gets one
@@ -820,6 +834,7 @@ ticket. A developer's `/apply-review` never counts toward that. Red again once t
 ticket is handed back, not closed, the pull request stays a draft, and it is labelled
 `checks-handed-back`, the marker a rebase reads to tell a draft left for red checks from one whose retry
 was merely queued (one handed back before the label existed lacks it, and a rebase never promotes it).
+The run works only the developer's own threads and lists every other account's as skipped, neither replying to nor resolving them.
 _Avoid_: apply ticket, fix-review ticket, action ticket
 
 **Spec review ticket**:
@@ -935,7 +950,7 @@ Checked three ways, each closing a gap the others leave: against the label's own
 — labeled before that ticket's implementation run started, not merely present now — which stops
 a run granting its own ticket consent mid-run; the manager also strips `turboable` from every
 ticket it opens, so one it opens can never start out carrying it; and against every run span (see
-**Run span**) in the ticket's own repo — the granting event must fall inside none of them —
+**Run span**) in every project — the granting event must fall inside none of them —
 which stops a run on one ticket (posting with the developer's own identity) from labeling a
 *different*, not-yet-run ticket `turboable` before that ticket's own run starts, since the timeline
 check and stripping alone cannot tell that grant from a human's. Known gap: recording a span is
@@ -949,7 +964,10 @@ grantedAt}` in `state.json`, written by `npm run grant -- owner/repo#n` alongsid
 refuses a project whose `turbo` is off — and out of any run's reach, since the manager home is not
 mounted. It matches when `grantedAt` lies within 2 minutes of the `labeled` event the gate found,
 is used up once the gate fires, and is pruned on the sweep once its ticket closes; a label clicked
-on GitHub inside a span has none, and still declines. Once
+on GitHub inside a span has none, and still declines. On the manager's own repo — whose pull
+requests become host code at the next self-update — a grant record is required whatever the
+timeline says: the label alone leaves the pull request for the developer, and the summary says the
+grant did not count and names `npm run grant`. Once
 a turboable ticket's apply-review ticket finishes, or its review comes back clean (see **Clean
 review**) — whichever happens, and only the one that does — one pass: the manager merges the pull
 request, with a merge commit, and deletes its branch, but only if it is mergeable and green. It never
@@ -973,7 +991,7 @@ _Avoid_: auto-merge, merge flag, greenlight
 Per-ticket consent, the `live-write` label set by a human on an implementation ticket, starting its
 run with the project's registry `mounts` bound read-write instead of read-only. Granted with
 `npm run grant -- owner/repo#n live-write`, and read through the same gate as **Turboable**: the
-`labeled` event must come before the run starts and fall inside no run span in the repo, unless a
+`labeled` event must come before the run starts and fall inside no run span in any project, unless a
 **grant record** for `live-write` — a record vouches only for the label it names — lies within 2
 minutes of it. Whole mounts only: every mount of the project is writable, or none is. A consent, not
 a default: nothing in `registry.json` makes a mount writable, so its schema is unchanged, and every

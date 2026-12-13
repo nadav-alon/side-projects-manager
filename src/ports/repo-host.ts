@@ -324,12 +324,15 @@ export function closedTicketIn(body: string): IssueNumber | undefined {
 /**
  * One open pull request, as {@link RepoHost.listOpenPullRequests} lists it:
  * its own url, the labels it carries, and the ticket its body closes — see
- * {@link closedTicketIn} — absent when its body names none.
+ * {@link closedTicketIn} — absent when its body names none. `crossRepository`
+ * is `true` when its head branch lives in another repo than the one it is
+ * open against (a fork), and absent otherwise.
  */
 export interface OpenPullRequest {
   url: PullRequestUrl;
   labels: PullRequestLabel[];
   closes?: IssueNumber;
+  crossRepository?: true;
 }
 
 /**

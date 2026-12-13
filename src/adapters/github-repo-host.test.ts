@@ -2557,6 +2557,22 @@ describe("listing a repo's open pull requests", () => {
     ]);
   });
 
+  it("marks a pull request whose head is in another repo, and asks gh for isCrossRepository", async (t) => {
+    const gh = await recordingGh(
+      t,
+      `echo '[{"url": "${OPENED}", "body": "", "labels": [], "isCrossRepository": true}, {"url": "${OTHER}", "body": "", "labels": [], "isCrossRepository": false}]'`,
+    );
+
+    const pullRequests = await githubRepoHost().listOpenPullRequests(PILOT);
+
+    assert.deepEqual(pullRequests, [
+      { url: OPENED, labels: [], crossRepository: true },
+      { url: OTHER, labels: [] },
+    ]);
+    const [call] = await gh.calls();
+    assert.match(valueOf(call, "--json") ?? "", /isCrossRepository/);
+  });
+
   it("lists a pull request whose body names no closing keyword with no closed ticket, not dropped and not an error", async (t) => {
     const { pullRequests } = await listedFrom(t, [
       { url: OPENED, body: "Just some notes, no ticket here." },

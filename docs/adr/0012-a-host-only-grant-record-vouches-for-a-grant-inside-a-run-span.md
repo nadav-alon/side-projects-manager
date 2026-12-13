@@ -5,7 +5,7 @@ status: accepted
 # A host-only grant record vouches for a grant inside a run span
 
 Amends ADR 0009's third check. That check declines a `turboable` grant that falls inside any run
-span in the ticket's repo, because a run posts with the developer's own identity and so its label
+span in any project, because a run posts with the developer's own identity and so its label
 cannot be told from a human's. It cannot tell the reverse either: a developer who labels a ticket
 while an unrelated run is going is declined too. On 2026-10-02 two tickets labelled minutes before
 their own runs were declined that way, inside an unrelated UX review's span. Decided on #1168.

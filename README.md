@@ -497,10 +497,9 @@ the image needs no credential at all:
 npm run sandbox:build
 ```
 
-That passes npm's current CLI release as `CLAUDE_CODE_VERSION`, so a rebuild picks up a new CLI
-instead of reusing the cached install layer, and npm's current `@playwright/mcp` release as
-`PLAYWRIGHT_MCP_VERSION` for the same reason. A bare `docker build -t side-projects-sandbox:latest .`
-installs `latest` once and then keeps whatever that was on every cached rebuild.
+Every tool the image installs is pinned in the Dockerfile, so a rebuild reproduces the same toolchain
+and only a reviewed change moves it. [`docs/sandbox-pins.md`](docs/sandbox-pins.md) lists the pins and
+says how to bump one.
 
 It also builds on the host's network (`--network host`): on WSL, docker's default bridge network
 timed out downloading Playwright's Chrome while the host itself fetched it at full speed.

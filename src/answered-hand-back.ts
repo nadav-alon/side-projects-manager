@@ -67,7 +67,7 @@ export async function returnAnsweredHandBacks(
         await onApplied({
           ticket: issue.ticket,
           action: "ready-for-agent",
-          fact: `a Decision (developer) comment answers its recorded ${first.kind}`,
+          fact: `a Decision (developer) comment by the repo owner answers its recorded ${first.kind}`,
         });
       } catch (error: unknown) {
         console.warn(`Could not return ${ticketReference(issue.ticket)} to ready-for-agent: ${errorMessage(error)}`);
