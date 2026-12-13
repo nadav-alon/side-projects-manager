@@ -759,7 +759,9 @@ _Avoid_: rebase task, merge ticket, conflict ticket, sync ticket, update-branch 
 
 **Conflict sweep**:
 A pass, before every selection, over the open pull requests of every project that is not paused,
-limited to those naming the ticket they close. Each is asked whether it conflicts with its base
+limited to those naming the ticket they close and whose head branch lives in the project's own
+repo — one from another repo (a fork) is left alone: no comment, no label, no rebase ticket, and no
+place in the summary. Each is asked whether it conflicts with its base
 branch, and one the repo host has not settled is re-read twice. A conflicting one is labelled
 `needs-rebase`; a clean one has `needs-rebase` taken off, whether a rebase ticket is still open for
 it or not; one still unsettled after that is left as it is, for the next sweep, and reported as a
