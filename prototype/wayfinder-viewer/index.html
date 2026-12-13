@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<!-- PROTOTYPE — throwaway. Three variants of a wayfinder-map viewer, switchable via ?variant=A|B|C:
+     A day timeline with zoomable blocks, B dependency graph, C outline tree. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wayfinder viewer (prototype)</title>
+<style>
+  :root { --bg:#0f1218; --panel:#171b24; --line:#2a3040; --fg:#dfe3ec; --dim:#8a93a6;
+    --done:#3fb27f; --claimed:#a77bf3; --blocked:#e0605e; --frontier:#4aa3ff; --decide:#e8b04a; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, sans-serif; }
+  a { color:var(--frontier) }
+  header { display:flex; gap:16px; align-items:baseline; padding:12px 18px; border-bottom:1px solid var(--line); flex-wrap:wrap }
+  header h1 { font-size:16px; margin:0 }
+  header .dest { color:var(--dim); flex:1; min-width:280px }
+  header button { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:4px 10px; cursor:pointer }
+  .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:9px; border:1px solid currentColor; white-space:nowrap }
+  .s-done { color:var(--done) } .s-claimed { color:var(--claimed) } .s-blocked { color:var(--blocked) }
+  .s-frontier { color:var(--frontier) } .s-decide { color:var(--decide) }
+  .dot { width:9px; height:9px; border-radius:50%; display:inline-block; background:currentColor; flex:none }
+  .chip { cursor:pointer; font-size:12px; padding:1px 6px; border-radius:5px; background:#232938; margin:2px 3px 2px 0; display:inline-block }
+  .chip.open { outline:1px solid var(--blocked) }
+  .muted { color:var(--dim) }
+  #detail { position:fixed; right:0; top:0; bottom:0; width:min(480px, 92vw); background:var(--panel); border-left:1px solid var(--line);
+    padding:16px 18px 80px; overflow:auto; transform:translateX(100%); transition:transform .18s; z-index:20 }
+  #detail.on { transform:none }
+  #detail h2 { font-size:16px; margin:4px 0 8px }
+  #detail .body { white-space:pre-wrap; font-size:13px; background:#11151d; padding:10px; border-radius:6px; max-height:40vh; overflow:auto }
+  #detail .close { float:right; cursor:pointer; color:var(--dim) }
+  .comment { border-top:1px solid var(--line); padding-top:8px; margin-top:8px; white-space:pre-wrap; font-size:12.5px }
+  #switcher { position:fixed; bottom:14px; left:50%; transform:translateX(-50%); background:#fff; color:#111; border-radius:30px;
+    box-shadow:0 4px 18px #0008; display:flex; align-items:center; gap:10px; padding:6px 10px; z-index:50; font:600 13px system-ui }
+  #switcher button { border:0; background:#eee; border-radius:50%; width:28px; height:28px; cursor:pointer; font-size:15px }
+  main { padding:14px 18px 90px }
+
+  /* A: timeline */
+  .lanes { display:flex; gap:12px; overflow-x:auto; padding-bottom:10px }
+  .lane { flex:0 0 260px; min-width:0; overflow:hidden; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; cursor:zoom-in; transition:transform .12s }
+  .lane:hover { transform:translateY(-2px) }
+  .lane.now { border-color:var(--frontier); box-shadow:0 0 0 1px var(--frontier) }
+  .lane h3 { margin:0 0 4px; font-size:13px; display:flex; justify-content:space-between }
+  .lane .txt { font-size:12px; color:var(--dim); margin-bottom:8px; height:5.8em; overflow:hidden }
+  .bar { height:5px; background:#262c3a; border-radius:3px; overflow:hidden; margin-bottom:8px }
+  .bar > i { display:block; height:100%; background:var(--done) }
+  .mini { display:flex; gap:6px; align-items:center; font-size:12px; padding:2px 0 }
+  .mini span:last-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .zoom { position:fixed; inset:0; background:var(--bg); z-index:10; padding:16px 22px 90px; overflow:auto; animation:zin .18s ease-out }
+  @keyframes zin { from { transform:scale(.92); opacity:0 } }
+  .crumb { color:var(--dim); margin-bottom:10px } .crumb a { cursor:pointer }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:12px }
+  .card { background:var(--panel); border:1px solid var(--line); border-left:4px solid currentColor; border-radius:8px; padding:10px 12px; cursor:pointer; color:var(--fg) }
+  .card .tag { align-self:flex-start; height:fit-content }
+  .card .q { font-size:12.5px; color:var(--dim); margin:6px 0; max-height:7.5em; overflow:hidden }
+  .chain { font-size:12px; margin-top:6px }
+
+  /* B: graph */
+  .gwrap { position:relative; height:calc(100vh - 150px); border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#0c0f14 }
+  .gwrap svg { width:100%; height:100%; cursor:grab }
+  .gfilters { margin-bottom:8px }
+  .gfilters .chip.sel { background:var(--frontier); color:#000 }
+  .node rect { fill:var(--panel); stroke-width:2 }
+  .node text { fill:var(--fg); font-size:12px }
+  .node.dimmed, .edge.dimmed { opacity:.15 }
+  .edge { fill:none; stroke-width:1.6 }
+
+  /* C: outline */
+  .split { display:grid; grid-template-columns:minmax(380px, 1.2fr) 1fr; gap:18px }
+  .tree { overflow-x:auto; font:13px/1.6 ui-monospace, monospace; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; outline:none }
+  .row { display:flex; gap:6px; align-items:center; white-space:nowrap; cursor:pointer; padding:0 4px; border-radius:4px }
+  .row.cur { background:#25304a }
+  .row .tw { width:14px; color:var(--dim) } .row .guide { color:#3a4256 }
+  .now-card { background:var(--panel); border:1px solid var(--frontier); border-radius:10px; padding:12px 14px; margin-bottom:14px }
+  .now-card h3 { margin:0 0 6px; font-size:14px }
+  @media (max-width:800px) { .split { grid-template-columns:1fr } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Wayfinder map</h1>
+  <span class="dest" id="dest"></span>
+  <span class="muted" id="ago"></span>
+  <button id="refresh">Refresh</button>
+</header>
+<main id="app"><p class="muted">Loading from GitHub…</p></main>
+<aside id="detail"></aside>
+<div id="switcher"><button id="prev">←</button><span id="vlabel"></span><button id="next">→</button></div>
+
+<script>
+const VARIANTS = { A: "Day timeline", B: "Dependency graph", C: "Outline tree" };
+const qs = new URLSearchParams(location.search);
+let variant = VARIANTS[qs.get("variant")] ? qs.get("variant") : "A";
+let D = null, zoomBlock = null, selected = null, graphFilter = null;
+
+// ---------- data helpers ----------
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
+const I = (n) => D.issues[n];
+const openBlockers = (i) => i.blockedBy.filter((b) => I(b) && I(b).state === "open");
+const blocking = (n) => Object.values(D.issues).filter((i) => i.blockedBy.includes(n)).map((i) => i.number);
+function status(i) {
+  if (i.state === "closed") return "done";
+  if (i.assignees.length) return "claimed";
+  if (openBlockers(i).length) return "blocked";
+  return i.child ? "frontier" : "decide";
+}
+const STATUS_TEXT = { done:"done", claimed:"claimed", blocked:"blocked", frontier:"frontier", decide:"to decide" };
+const kind = (i) => (i.labels.find((l) => l.startsWith("wayfinder:")) ?? "review").replace("wayfinder:", "");
+const question = (i) => (i.body.match(/## Question\s+([\s\S]*?)(\n## |\nPart of|$)/)?.[1] ?? i.body.split("\n\n")[0] ?? "").trim();
+const blocksOf = (n) => D.blocks.filter((b) => b.refs.includes(n)).map((b) => b.n);
+const blockIssues = (b) => b.refs.filter((n) => I(n));
+const tag = (i) => `<span class="tag s-${status(i)}">${STATUS_TEXT[status(i)]}</span>`;
+const chip = (n) => I(n) ? `<span class="chip ${I(n).state === "open" ? "open" : ""}" data-open="${n}">#${n} ${esc(I(n).title.slice(0, 34))}${I(n).title.length > 34 ? "…" : ""}</span>` : `#${n}`;
+const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>")
+  .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank">$1</a>')
+  .replace(/(^|[^\w/])#(\d+)/g, (m, p, n) => `${p}<a data-open="${n}" href="#">#${n}</a>`);
+const blockDone = (b) => { const xs = blockIssues(b); return xs.length && xs.every((n) => I(n).state === "closed"); };
+const currentBlock = () => D.blocks.find((b) => !blockDone(b));
+const unscheduled = () => Object.values(D.issues).filter((i) => i.child && !blocksOf(i.number).length);
+const BLOCK_COLORS = ["#4aa3ff", "#a77bf3", "#e8b04a", "#3fb27f", "#e0605e", "#4fd1c5", "#f68ab5", "#9fb3c8", "#c7d36f"];
+const bcolor = (n) => BLOCK_COLORS[(n - 1) % BLOCK_COLORS.length];
+
+// ---------- shared detail panel ----------
+async function openDetail(n) {
+  const i = I(n); if (!i) return;
+  selected = n;
+  const el = document.getElementById("detail");
+  el.innerHTML = `<span class="close" id="dclose">✕ esc</span>
+    <div class="muted">#${n} · ${kind(i)} · ${i.child ? "map ticket" : "outside ticket"} ${blocksOf(n).map((b) => `· block ${b}`).join(" ")}</div>
+    <h2><a href="${i.url}" target="_blank">${esc(i.title)}</a></h2>
+    ${tag(i)} ${i.assignees.map((a) => `<span class="tag s-claimed">@${esc(a)}</span>`).join(" ")}
+    <p><b>Blocked by</b><br>${i.blockedBy.map(chip).join("") || '<span class="muted">nothing</span>'}</p>
+    <p><b>Blocks</b><br>${blocking(n).map(chip).join("") || '<span class="muted">nothing</span>'}</p>
+    <div class="body">${inline(question(i) || i.body)}</div>
+    <h3 style="font-size:13px">Comments</h3><div id="comments" class="muted">loading…</div>`;
+  el.classList.add("on");
+  render();
+  const cs = await fetch(`/api/comments?repo=${encodeURIComponent(D.repo)}&n=${n}`).then((r) => r.json()).catch(() => []);
+  if (selected !== n) return;
+  document.getElementById("comments").innerHTML = cs.length
+    ? cs.slice(-4).map((c) => `<div class="comment"><span class="muted">${esc(c.author)} · ${c.at.slice(0, 10)}</span>\n${inline(c.body.slice(0, 1500))}</div>`).join("")
+    : "none";
+}
+function closeDetail() { selected = null; document.getElementById("detail").classList.remove("on"); render(); }
+
+// ---------- variant A: day timeline, zoom into a block ----------
+function miniRow(n) { const i = I(n); return `<div class="mini s-${status(i)}" data-open="${n}"><span class="dot"></span><span style="color:var(--fg)">#${n} ${esc(i.title)}</span></div>`; }
+function renderA() {
+  const cur = currentBlock();
+  const lane = (b) => {
+    const xs = blockIssues(b), done = xs.filter((n) => I(n).state === "closed").length;
+    return `<div class="lane ${b === cur ? "now" : ""}" data-zoom="${b.n}">
+      <h3><span>Block ${b.n}${b === cur ? " · now" : ""}</span><span class="muted">${done}/${xs.length}</span></h3>
+      <div class="bar"><i style="width:${xs.length ? (100 * done) / xs.length : 0}%"></i></div>
+      <div class="txt">${inline(b.text)}</div>${xs.map(miniRow).join("")}</div>`;
+  };
+  const un = unscheduled();
+  let html = `<div class="lanes">${D.blocks.map(lane).join("")}
+    ${un.length ? `<div class="lane" data-zoom="0"><h3><span>Unscheduled</span><span class="muted">${un.length}</span></h3><div class="txt">Map tickets no block names.</div>${un.map((i) => miniRow(i.number)).join("")}</div>` : ""}</div>
+    <h3 style="font-size:13px;margin-top:22px">Not yet specified</h3><div class="muted" style="white-space:pre-wrap">${inline(D.map.sections["Not yet specified"] || "—")}</div>
+    <h3 style="font-size:13px">Decisions so far</h3><div class="muted" style="white-space:pre-wrap">${inline(D.map.sections["Decisions so far"] || "—")}</div>`;
+  if (zoomBlock !== null) {
+    const b = D.blocks.find((x) => x.n === zoomBlock);
+    const ns = b ? blockIssues(b) : un.map((i) => i.number);
+    const card = (n) => { const i = I(n); return `<div class="card s-${status(i)}" data-open="${n}">
+      <div style="display:flex;justify-content:space-between;gap:8px"><b style="color:var(--fg)">#${n} ${esc(i.title)}</b>${tag(i)}</div>
+      <div class="muted" style="font-size:11px">${kind(i)}${i.child ? "" : " · outside map"}</div>
+      <div class="q">${inline(question(i))}</div>
+      <div class="chain">${i.blockedBy.length ? `waits on ${i.blockedBy.map(chip).join("")}` : ""}${blocking(n).length ? `<br>unblocks ${blocking(n).map(chip).join("")}` : ""}</div></div>`; };
+    html += `<div class="zoom"><div class="crumb"><a data-unzoom>${esc(D.map.title)}</a> › ${b ? `Block ${b.n}` : "Unscheduled"} <span class="muted">(esc to zoom out)</span></div>
+      ${b ? `<p>${inline(b.text)}</p>` : ""}<div class="cards">${ns.map(card).join("")}</div></div>`;
+  }
+  return html;
+}
+
+// ---------- variant B: dependency graph ----------
+let view = null;
+function renderB() {
+  const all = Object.values(D.issues);
+  const depth = {};
+  const dep = (n, seen = new Set()) => {
+    if (depth[n] !== undefined) return depth[n];
+    if (seen.has(n)) return 0; seen.add(n);
+    const bs = I(n).blockedBy.filter((b) => I(b));
+    return (depth[n] = bs.length ? 1 + Math.max(...bs.map((b) => dep(b, seen))) : 0);
+  };
+  all.forEach((i) => dep(i.number));
+  const cols = {};
+  const order = (i) => (blocksOf(i.number)[0] ?? 99) * 1000 + i.number;
+  all.sort((a, b) => order(a) - order(b)).forEach((i) => (cols[depth[i.number]] ??= []).push(i.number));
+  const W = 250, H = 58, pos = {};
+  Object.entries(cols).forEach(([d, ns]) => ns.forEach((n, k) => (pos[n] = { x: 40 + d * (W + 120), y: 30 + k * (H + 16) })));
+  // highlight set: selected node's chain, or a block filter's chains
+  let hi = null;
+  const roots = selected ? [selected] : graphFilter ? (D.blocks.find((b) => b.n === graphFilter)?.refs ?? []) : [];
+  if (roots.length) {
+    hi = new Set();
+    const up = (n) => { if (hi.has("u" + n)) return; hi.add("u" + n); hi.add(n); I(n)?.blockedBy.forEach(up); };
+    const down = (n) => { if (hi.has("d" + n)) return; hi.add("d" + n); hi.add(n); blocking(n).forEach(down); };
+    roots.filter((n) => I(n)).forEach((n) => { up(n); down(n); });
+  }
+  const color = (i) => getComputedStyle(document.documentElement).getPropertyValue("--" + status(i));
+  let edges = "", nodes = "";
+  for (const i of all) for (const b of i.blockedBy) {
+    if (!pos[b]) continue;
+    const a = pos[b], z = pos[i.number], x1 = a.x + W, y1 = a.y + H / 2, x2 = z.x, y2 = z.y + H / 2;
+    edges += `<path class="edge ${hi && !(hi.has(b) && hi.has(i.number)) ? "dimmed" : ""}" stroke="${I(b).state === "open" ? "var(--blocked)" : "var(--done)"}"
+      d="M${x1},${y1} C${x1 + 60},${y1} ${x2 - 60},${y2} ${x2},${y2}" marker-end="url(#arr)"/>`;
+  }
+  for (const i of all) {
+    const p = pos[i.number], bs = blocksOf(i.number);
+    nodes += `<g class="node ${hi && !hi.has(i.number) ? "dimmed" : ""}" data-open="${i.number}" transform="translate(${p.x},${p.y})" style="cursor:pointer">
+      <rect width="${W}" height="${H}" rx="8" stroke="${color(i)}" ${selected === i.number ? 'stroke-width="4"' : ""}/>
+      ${bs.map((b, k) => `<rect x="${W - 22 - k * 22}" y="-8" width="20" height="16" rx="4" fill="${bcolor(b)}" stroke="none"/><text x="${W - 12 - k * 22}" y="4" text-anchor="middle" style="font-size:10px;fill:#000;font-weight:700">${b}</text>`).join("")}
+      <text x="10" y="20" style="font-weight:600">#${i.number} · ${kind(i)}</text>
+      <text x="10" y="40" style="fill:var(--dim)">${esc(i.title.length > 34 ? i.title.slice(0, 33) + "…" : i.title)}</text></g>`;
+  }
+  const maxX = Math.max(...Object.values(pos).map((p) => p.x)) + W + 40, maxY = Math.max(...Object.values(pos).map((p) => p.y)) + H + 40;
+  view ??= { x: 0, y: 0, w: maxX, h: maxY };
+  return `<div class="gfilters"><span class="muted">Trace a block: </span>${D.blocks.map((b) => `<span class="chip ${graphFilter === b.n ? "sel" : ""}" data-filter="${b.n}" style="border-left:4px solid ${bcolor(b.n)}">Block ${b.n}</span>`).join("")}
+    <span class="chip" data-filter="0">clear</span> <span class="muted">· drag to pan, wheel to zoom, click a node to trace its chain · red edge = open blocker</span></div>
+    <div class="gwrap"><svg id="g" viewBox="${view.x} ${view.y} ${view.w} ${view.h}">
+    <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10z" fill="#8a93a6"/></marker></defs>
+    ${edges}${nodes}</svg></div>`;
+}
+function wireGraph() {
+  const svg = document.getElementById("g"); if (!svg) return;
+  let drag = null;
+  const scale = () => view.w / svg.clientWidth;
+  svg.onwheel = (e) => { e.preventDefault(); const f = e.deltaY > 0 ? 1.12 : 0.89, r = svg.getBoundingClientRect();
+    const mx = view.x + (e.clientX - r.left) * scale(), my = view.y + (e.clientY - r.top) * scale();
+    view = { x: mx - (mx - view.x) * f, y: my - (my - view.y) * f, w: view.w * f, h: view.h * f }; svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`); };
+  svg.onmousedown = (e) => { drag = { x: e.clientX, y: e.clientY, moved: false }; };
+  window.onmousemove = (e) => { if (!drag) return; const dx = (e.clientX - drag.x) * scale(), dy = (e.clientY - drag.y) * scale();
+    if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true; view.x -= dx; view.y -= dy; drag.x = e.clientX; drag.y = e.clientY;
+    svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`); };
+  window.onmouseup = () => { setTimeout(() => (drag = null)); };
+  svg.addEventListener("click", (e) => { if (drag?.moved) e.stopPropagation(); }, true);
+}
+
+// ---------- variant C: outline tree ----------
+let expanded = new Set(["root", "plan"]), cursor = 0, rows = [];
+function treeModel() {
+  const issueNode = (n, path, depth = 0) => {
+    const i = I(n);
+    const kids = depth < 4 ? i.blockedBy.filter((b) => I(b)).map((b) => issueNode(b, path + "/" + b, depth + 1)) : [];
+    return { id: path, label: `<span class="dot s-${status(i)}"></span> #${n} ${esc(i.title)} ${tag(i)} <span class="muted">${kind(i)}</span>`, n, kids,
+      kidsLabel: kids.length ? "waits on" : null };
+  };
+  const sec = (id, name, text) => ({ id, label: `<b>${name}</b>`, kids: (text || "").split("\n").filter((l) => l.trim().startsWith("-"))
+    .map((l, k) => ({ id: `${id}/${k}`, label: `<span class="muted" style="white-space:normal">${inline(l.replace(/^\s*-\s*/, ""))}</span>`, kids: [] })) });
+  return { id: "root", label: `<b>${esc(D.map.title)}</b>`, kids: [
+    { id: "plan", label: "<b>Day plan</b>", kids: D.blocks.map((b) => ({ id: "b" + b.n,
+      label: `<span class="tag" style="color:${bcolor(b.n)}">Block ${b.n}</span> ${blockDone(b) ? '<span class="s-done">✓</span>' : b === currentBlock() ? '<span class="s-frontier">◀ now</span>' : ""} <span class="muted">${inline(b.text.slice(0, 90))}${b.text.length > 90 ? "…" : ""}</span>`,
+      kids: blockIssues(b).map((n) => issueNode(n, `b${b.n}/${n}`)) })) },
+    { id: "un", label: "<b>Unscheduled map tickets</b>", kids: unscheduled().map((i) => issueNode(i.number, "un/" + i.number)) },
+    sec("dec", "Decisions so far", D.map.sections["Decisions so far"]),
+    sec("fog", "Not yet specified", D.map.sections["Not yet specified"]),
+    sec("oos", "Out of scope", D.map.sections["Out of scope"]),
+  ] };
+}
+function renderC() {
+  rows = [];
+  const walk = (node, prefix, last, depth) => {
+    const has = node.kids.length > 0, open = expanded.has(node.id);
+    rows.push({ node, html: `<span class="guide">${prefix}${depth ? (last ? "└─" : "├─") : ""}</span><span class="tw">${has ? (open ? "▾" : "▸") : " "}</span>${node.label}` });
+    if (has && open) node.kids.forEach((k, idx) => walk(k, prefix + (depth ? (last ? "  " : "│ ") : ""), idx === node.kids.length - 1, depth + 1));
+  };
+  walk(treeModel(), "", true, 0);
+  cursor = Math.min(cursor, rows.length - 1);
+  const cur = currentBlock();
+  const nowItems = cur ? blockIssues(cur).filter((n) => I(n).state === "open") : [];
+  const frontier = Object.values(D.issues).filter((i) => status(i) === "frontier");
+  return `<div class="split"><div class="tree" tabindex="0" id="tree">${rows.map((r, k) => `<div class="row ${k === cursor ? "cur" : ""}" data-row="${k}">${r.html}</div>`).join("")}</div>
+    <div>${cur ? `<div class="now-card"><h3>Now: Block ${cur.n}</h3><div class="muted">${inline(cur.text)}</div><div style="margin-top:8px">${nowItems.map(miniRow).join("")}</div></div>` : ""}
+    <div class="now-card" style="border-color:var(--line)"><h3>Frontier (open, unblocked, unclaimed)</h3>${frontier.map((i) => miniRow(i.number)).join("") || '<span class="muted">empty</span>'}</div>
+    <div class="muted">↑/↓ move · enter toggles · click a ticket for its detail</div></div></div>`;
+}
+
+// ---------- render + events ----------
+function render() {
+  if (!D) return;
+  document.getElementById("title").innerHTML = `<a href="${D.map.url}" target="_blank">${esc(D.map.title)}</a>`;
+  document.getElementById("dest").innerHTML = inline((D.map.sections.Destination || "").split("\n")[0]);
+  document.getElementById("vlabel").textContent = `${variant} (${VARIANTS[variant]})`;
+  document.getElementById("app").innerHTML = { A: renderA, B: renderB, C: renderC }[variant]();
+  if (variant === "B") wireGraph();
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-open],[data-zoom],[data-unzoom],[data-filter],[data-row],#dclose");
+  if (!t) return;
+  if (t.id === "dclose") return closeDetail();
+  if (t.dataset.open) { e.preventDefault(); return openDetail(Number(t.dataset.open)); }
+  if (t.dataset.zoom !== undefined) { zoomBlock = Number(t.dataset.zoom); return render(); }
+  if (t.dataset.unzoom !== undefined) { zoomBlock = null; return render(); }
+  if (t.dataset.filter !== undefined) { graphFilter = Number(t.dataset.filter) || null; selected = null; document.getElementById("detail").classList.remove("on"); return render(); }
+  if (t.dataset.row !== undefined) { cursor = Number(t.dataset.row); const r = rows[cursor].node; if (r.n && !r.kids.length) return openDetail(r.n);
+    expanded.has(r.id) ? expanded.delete(r.id) : expanded.add(r.id); if (r.n) openDetail(r.n); else render(); }
+});
+function setVariant(v) { variant = v; const u = new URL(location); u.searchParams.set("variant", v); history.replaceState(null, "", u); render(); }
+const keys = Object.keys(VARIANTS);
+document.getElementById("prev").onclick = () => setVariant(keys[(keys.indexOf(variant) + keys.length - 1) % keys.length]);
+document.getElementById("next").onclick = () => setVariant(keys[(keys.indexOf(variant) + 1) % keys.length]);
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input,textarea,[contenteditable]")) return;
+  if (e.key === "ArrowLeft") return document.getElementById("prev").click();
+  if (e.key === "ArrowRight") return document.getElementById("next").click();
+  if (e.key === "Escape") { if (selected) return closeDetail(); if (zoomBlock !== null) { zoomBlock = null; return render(); } }
+  if (variant === "C" && rows.length) {
+    if (e.key === "ArrowDown") { e.preventDefault(); cursor = Math.min(rows.length - 1, cursor + 1); render(); }
+    if (e.key === "ArrowUp") { e.preventDefault(); cursor = Math.max(0, cursor - 1); render(); }
+    if (e.key === "Enter") document.querySelector(`[data-row="${cursor}"]`)?.click();
+  }
+});
+
+// ---------- loading ----------
+async function load(fresh) {
+  const p = new URLSearchParams({ repo: qs.get("repo") ?? "", map: qs.get("map") ?? "" });
+  if (!qs.get("repo")) p.delete("repo"); if (!qs.get("map")) p.delete("map"); if (fresh) p.set("fresh", "1");
+  const r = await fetch("/api/map?" + p);
+  if (!r.ok) { document.getElementById("app").innerHTML = `<pre>${esc(await r.text())}</pre>`; return; }
+  D = await r.json(); render();
+}
+setInterval(() => { if (D) document.getElementById("ago").textContent = `fetched ${Math.round((Date.now() - Date.parse(D.fetchedAt)) / 1000)}s ago`; }, 1000);
+setInterval(() => load(false), 60_000);
+document.getElementById("refresh").onclick = () => load(true);
+load(false);
+</script>
+</body>
+</html>
