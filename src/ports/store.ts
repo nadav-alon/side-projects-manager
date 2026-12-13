@@ -495,6 +495,19 @@ export function grantMatches(
 }
 
 /**
+ * The records in `grants` that are `ticket`'s for `label`, whenever they
+ * were written: the one filter `consumeGrant` and the manager-repo merge
+ * check share.
+ */
+export function grantsFor(
+  grants: readonly GrantRecord[] | undefined,
+  ticket: WorkedTicket,
+  label: GrantLabel = TURBOABLE_LABEL,
+): GrantRecord[] {
+  return (grants ?? []).filter((grant) => ticketKey(grant) === ticketKey(ticket) && grantLabelOf(grant) === label);
+}
+
+/**
  * `previous` with `ticket`'s grant of `label` recorded at `grantedAt`, in
  * place of any record of that label it already carried.
  */

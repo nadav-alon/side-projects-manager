@@ -32,6 +32,7 @@ import {
   runSpanFor,
   runSpanInProgress,
   grantLabelOf,
+  grantsFor,
   sameGrant,
   sameInvocation,
   ticketKey,
@@ -456,9 +457,7 @@ export function invocationState(
     runSpans: () => effectiveRunSpans(runSpans, current),
     grants: standingGrants,
     consumeGrant: async (ticket) => {
-      const standing = (await standingGrants()).filter(
-        (grant) => ticketKey(grant) === ticketKey(ticket) && grantLabelOf(grant) === grantLabelOf(ticket),
-      );
+      const standing = grantsFor(await standingGrants(), ticket, grantLabelOf(ticket));
       if (standing.length === 0) {
         return;
       }

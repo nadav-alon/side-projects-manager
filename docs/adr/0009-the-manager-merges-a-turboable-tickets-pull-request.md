@@ -52,7 +52,9 @@ still counts when a host-only grant record, written by `npm run grant`, matches 
 
 **The manager's own repo asks for more.** A pull request to the manager's own repo becomes host
 code at the next self-update, so there the `turboable` grant counts only when a grant record
-(ADR 0012) vouches for the ticket. The label alone, however it was applied — even outside every
+(ADR 0012) vouches for the ticket — any unused record for that ticket and label, not one matched
+to the label event's time, since the label alone is never enough there. Every gate caller, a
+rebased pull request's promotion included, asks the same. The label alone, however it was applied — even outside every
 run span — leaves the pull request for the developer; the summary says the grant did not count and
 names `npm run grant`. Every other project is unaffected.
 

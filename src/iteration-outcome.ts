@@ -811,10 +811,12 @@ export type MergeGate =
    * `timeline-unreadable`. `declinedGrant` is present where `reason` traces
    * to a `turboable` grant the gate rejected — worth naming to the developer
    * — and says why: `too-late`, labelled after its own run started, or
-   * `inside-run-span`, clicked on GitHub while a run was going, which the
-   * summary also names under Waiting on you. Absent where there is no grant
-   * to report at all: the implementation ticket unresolvable, missing a run
-   * span, or never labelled `turboable` in the first place.
+   * `inside-run-span`, clicked on GitHub while a run was going, or
+   * `no-grant-record`, labelled in time on the manager's own repo, which
+   * counts only with a grant record (ADR 0009). The summary also names the
+   * last two under Waiting on you. Absent where there is no grant to report
+   * at all: the implementation ticket unresolvable, missing a run span, or
+   * never labelled `turboable` in the first place.
    */
   | { kind: "not-turboable"; reason: string; declinedGrant?: "too-late" | "inside-run-span" | "no-grant-record" }
   /**

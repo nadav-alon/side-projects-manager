@@ -92,7 +92,7 @@ import {
   declaredSize,
   ticketKind,
   ticketKey,
-  grantLabelOf,
+  grantsFor,
   TURBOABLE_LABEL,
   ticketReference,
   tokenCount,
@@ -2156,9 +2156,7 @@ async function runReview(
   // takes it, and its parent, out of the backlog the lookup reads. Caught
   // by `implementationTicketOrUndefined`.
   const implementation = await implementationTicketOrUndefined(ports, ticket);
-  const mergeGateContext: MergeGateContext | undefined = turbo
-    ? { implementation, invocation, ...(project.manager !== undefined && { requireGrantRecord: true as const }) }
-    : undefined;
+  const mergeGateContext = turbo ? mergeGateContextOf(implementation, invocation, project) : undefined;
 
   const result = await runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
     // As `attemptRun`: two distinct calls so each resolves the `Sandbox.review`
@@ -2613,16 +2611,28 @@ async function mergeGateContextFor(
   ports: MorningLoopPorts,
   ticket: PullRequestTicket,
   invocation: RunRecording,
-  turbo: boolean,
-  manager: boolean,
+  project: Pick<RegisteredProject, "turbo" | "manager">,
 ): Promise<MergeGateContext | undefined> {
-  return turbo
-    ? {
-        implementation: await implementationTicketOrUndefined(ports, ticket),
-        invocation,
-        ...(manager && { requireGrantRecord: true as const }),
-      }
+  return project.turbo
+    ? mergeGateContextOf(await implementationTicketOrUndefined(ports, ticket), invocation, project)
     : undefined;
+}
+
+/**
+ * The one place a `MergeGateContext` is built, so every caller of the gate —
+ * review, apply-review and rebase promotion — sets `requireGrantRecord` on
+ * the manager's own repo alike.
+ */
+function mergeGateContextOf<Invocation extends MergeGateContext["invocation"]>(
+  implementation: Ticket | undefined,
+  invocation: Invocation,
+  project: Pick<RegisteredProject, "manager">,
+): MergeGateContext & { invocation: Invocation } {
+  return {
+    implementation,
+    invocation,
+    ...(project.manager !== undefined && { requireGrantRecord: true as const }),
+  };
 }
 
 /**
@@ -2652,7 +2662,7 @@ async function runApplyReview(
   | PullRequestResolved
   | DiscoveryBlocked
 > {
-  const { turbo, manager } = project;
+  const { manager } = project;
   const pullRequest = ticket.pullRequest.url;
 
   const resolved = await resolvedPullRequestOutcome(ports, ticket, (comment) =>
@@ -2662,7 +2672,7 @@ async function runApplyReview(
     return resolved;
   }
 
-  const mergeGateContext = await mergeGateContextFor(ports, ticket, invocation, turbo, manager !== undefined);
+  const mergeGateContext = await mergeGateContextFor(ports, ticket, invocation, project);
 
   const startedAt = ports.clock.now();
   let before: ApplyReviewAnswers;
@@ -3438,9 +3448,7 @@ async function decideMerge(
 
   if (
     context.requireGrantRecord === true &&
-    !grants.some(
-      (grant) => ticketKey(grant) === ticketKey(implementation) && grantLabelOf(grant) === TURBOABLE_LABEL,
-    )
+    grantsFor(grants, implementation, TURBOABLE_LABEL).length === 0
   ) {
     return {
       kind: "not-turboable",
@@ -3645,7 +3653,7 @@ async function runRebase(
 
   // Read before the ticket closes, as for an apply-review ticket: the
   // implementation ticket is found through the rebase ticket's own parent link.
-  const promotion = turbo ? await rebasePromotionFor(ports, ticket, invocation) : undefined;
+  const promotion = turbo ? await rebasePromotionFor(ports, ticket, invocation, project) : undefined;
 
   let needsRebase: boolean;
   try {
@@ -3778,6 +3786,7 @@ async function rebasePromotionFor(
   ports: MorningLoopPorts,
   ticket: RebaseTicket,
   invocation: RunRecording,
+  project: Pick<RegisteredProject, "manager">,
 ): Promise<RebasePromotion | undefined> {
   try {
     const open = await ports.tracker.listOpenIssues(ticket.repo);
@@ -3791,7 +3800,7 @@ async function rebasePromotionFor(
         issue.ticket.title === retryTitle ||
         (issue.parent === implementation.number && isReviewPassTicket(issue.ticket)),
     );
-    return { context: { implementation, invocation }, queued };
+    return { context: mergeGateContextOf(implementation, invocation, project), queued };
   } catch {
     return undefined;
   }
