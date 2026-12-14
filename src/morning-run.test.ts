@@ -3797,6 +3797,30 @@ describe("morningLoop", () => {
             assert.deepEqual(ports.repoHost.mergedTrailers, [`Grant-Record: ${PILOT}#${IMPLEMENTATION}`]);
           });
 
+          it("records a manager-repo deferral as grant-vouched", async () => {
+            const ports = fakePorts();
+            queuedTurboableReview(ports, { manager: true });
+            ports.store.markGranted({ repo: PILOT, number: IMPLEMENTATION }, GRANTED_IN_TIME);
+            postedACleanReview(ports);
+            ports.repoHost.checksStatus = () => "pending";
+
+            await morningLoop(ports);
+
+            assert.equal(ports.store.pendingMerges()[0]?.grantVouched, true);
+          });
+
+          it("records a deferral on any other project as not grant-vouched", async () => {
+            const ports = fakePorts();
+            queuedTurboableReview(ports);
+            ports.store.markGranted({ repo: PILOT, number: IMPLEMENTATION }, GRANTED_IN_TIME);
+            postedACleanReview(ports);
+            ports.repoHost.checksStatus = () => "pending";
+
+            await morningLoop(ports);
+
+            assert.equal(ports.store.pendingMerges()[0]?.grantVouched, undefined);
+          });
+
           it("asks for no trailer on any other project", async () => {
             const ports = fakePorts();
             queuedTurboableReview(ports);
@@ -7190,6 +7214,25 @@ describe("morningLoop", () => {
           assert.match(summary?.body ?? "", new RegExp(`## Merges settled\\n- ${PULL_REQUEST}: merged`));
         });
 
+        it("asks for the Grant-Record trailer when the deferred merge was vouched for by a grant record", async () => {
+          const ports = fakePorts();
+          const implementation = queuedPendingMerge(ports);
+          ports.store.markMergePending(implementation, PULL_REQUEST, FROZEN_NOW, true);
+
+          await morningLoop(ports);
+
+          assert.deepEqual(ports.repoHost.mergedTrailers, [`Grant-Record: ${PILOT}#${IMPLEMENTATION}`]);
+        });
+
+        it("asks for no trailer when the deferred merge was not vouched for by a grant record", async () => {
+          const ports = fakePorts();
+          queuedPendingMerge(ports);
+
+          await morningLoop(ports);
+
+          assert.deepEqual(ports.repoHost.mergedTrailers, [undefined]);
+        });
+
         it("leaves it pending, reading once with no wait, while the checks still run", async () => {
           const ports = fakePorts();
           queuedPendingMerge(ports);
@@ -7201,6 +7244,17 @@ describe("morningLoop", () => {
           assert.equal(checks.reads(), 1);
           assert.deepEqual(ports.repoHost.merged, []);
           assert.equal(ports.store.pendingMerges().length, 1);
+        });
+
+        it("keeps a grant-vouched merge vouched while its checks still run", async () => {
+          const ports = fakePorts();
+          const implementation = queuedPendingMerge(ports);
+          ports.store.markMergePending(implementation, PULL_REQUEST, FROZEN_NOW, true);
+          ports.repoHost.checksStatus = () => "pending";
+
+          await morningLoop(ports);
+
+          assert.equal(ports.store.pendingMerges()[0]?.grantVouched, true);
         });
 
         it("labels the pull request ready-for-human, and stops waiting, when the checks end failing", async () => {

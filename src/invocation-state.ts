@@ -254,7 +254,7 @@ export interface InvocationState {
    * checks, and saves: a later pass reads them again. Replaces any pending
    * merge `ticket` already carried.
    */
-  deferMerge(ticket: WorkedTicket, pullRequest: PullRequestUrl, at: Date): Promise<void>;
+  deferMerge(ticket: WorkedTicket, pullRequest: PullRequestUrl, at: Date, grantVouched?: true): Promise<void>;
 
   /** The draft pull requests waiting on running checks to be marked ready for review, live. */
   pendingReadies(): readonly PendingReady[];
@@ -465,8 +465,8 @@ export function invocationState(
       await doSave(buildState());
     },
     pendingMerges: () => pendingMerges ?? [],
-    deferMerge: (ticket, pullRequest, at) => {
-      pendingMerges = recordPendingMerge(pendingMerges, ticket, pullRequest, at);
+    deferMerge: (ticket, pullRequest, at, grantVouched) => {
+      pendingMerges = recordPendingMerge(pendingMerges, ticket, pullRequest, at, grantVouched);
       return doSave(buildState());
     },
     pendingReadies: () => pendingReadies ?? [],

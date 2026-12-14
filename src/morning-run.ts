@@ -3300,6 +3300,7 @@ async function mergeGate(
         implementation,
         ticket.pullRequest.url,
         ports.clock.now(),
+        context.requireGrantRecord,
       );
     } catch (error: unknown) {
       console.warn(
@@ -3376,6 +3377,8 @@ export function pendingMergeSweep(
         }
         let verdict = await mergeWhenGreen(ports, pending.pullRequest, implementation, (head) =>
           ports.repoHost.readChecksStatus(pending.pullRequest, head),
+          // A deferred merge keeps the trailer the gate's own merge would have carried.
+          pending.grantVouched === true ? grantRecordTrailer(implementation) : undefined,
         );
         if (
           verdict.kind === "checks-pending" &&

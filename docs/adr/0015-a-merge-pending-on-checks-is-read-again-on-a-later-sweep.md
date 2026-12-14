@@ -12,7 +12,7 @@ never merged. Decided on #1439.
 ## What changed
 
 A pull request whose checks still read `pending` when the 3 minutes end is no longer labelled. The
-gate records the merge as **pending** in `state.json` — `{repo, number, pullRequest, deferredAt}`,
+gate records the merge as **pending** in `state.json` — `{repo, number, pullRequest, deferredAt}`, plus `grantVouched` when a grant record vouched for it,,
 `number` being the implementation ticket — and the grant record is used up as before. The consent
 check has already passed; it is not asked again.
 

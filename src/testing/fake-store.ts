@@ -166,8 +166,8 @@ export class FakeStore implements Store {
   }
 
   /** Records `ticket`'s merge as pending on `pullRequest`, as an earlier invocation's gate would have left it. */
-  markMergePending(ticket: WorkedTicket, pullRequest: PullRequestUrl, deferredAt: Date): void {
-    this.#pendingMerges = recordPendingMerge(this.#pendingMerges, ticket, pullRequest, deferredAt);
+  markMergePending(ticket: WorkedTicket, pullRequest: PullRequestUrl, deferredAt: Date, grantVouched?: true): void {
+    this.#pendingMerges = recordPendingMerge(this.#pendingMerges, ticket, pullRequest, deferredAt, grantVouched);
   }
 
   /** Records `pullRequest` as left draft on running checks, as an earlier invocation would have left it. */

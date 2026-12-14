@@ -989,7 +989,11 @@ function parsePendingMerges(value: unknown, where: string): PendingMerge[] {
       throw new Error(`${at}: "pullRequest" must be a pull request URL: ${JSON.stringify(pullRequest)}`);
     }
     const deferredAt = parseInstant(fieldOf(pending, "deferredAt", at), `${at}: "deferredAt"`);
-    return { repo, number, pullRequest, deferredAt };
+    const grantVouched = fieldOf(pending, "grantVouched", at);
+    if (grantVouched !== undefined && grantVouched !== true) {
+      throw new Error(`${at}: "grantVouched" must be true when present: ${JSON.stringify(grantVouched)}`);
+    }
+    return { repo, number, pullRequest, deferredAt, ...(grantVouched === true && { grantVouched }) };
   });
 }
 
@@ -1362,6 +1366,7 @@ function formatState(state: State): string {
     number: pending.number,
     pullRequest: pending.pullRequest,
     deferredAt: pending.deferredAt.toISOString(),
+    ...(pending.grantVouched === true && { grantVouched: true }),
   }));
 
   const pendingReadies = state.pendingReadies?.map((pending) => ({
