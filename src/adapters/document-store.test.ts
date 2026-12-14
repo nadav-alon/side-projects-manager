@@ -1487,6 +1487,18 @@ describe("the state document", () => {
     await assert.rejects(store.loadState(), /pullRequest/);
   });
 
+  it("rejects a pending merge whose grantVouched is present but not true", async () => {
+    for (const grantVouched of [false, "yes"]) {
+      const store = documentStore(
+        await home({
+          state: JSON.stringify({ projects: {}, pendingMerges: [{ repo: PILOT, number: 7, pullRequest: "https://github.com/o/r/pull/9", deferredAt: "2026-01-01T06:00:00.000Z", grantVouched }] }),
+        }),
+      );
+
+      await assert.rejects(store.loadState(), /grantVouched/);
+    }
+  });
+
   it("reads a document with no grants as none standing", async () => {
     const store = documentStore(await home({ state: JSON.stringify({ projects: {} }) }));
 

@@ -569,7 +569,7 @@ export interface PendingMerge extends WorkedTicket {
   /**
    * Set when the gate's merge was vouched for by a grant record on the
    * manager's own repo: the sweep's later merge then carries the
-   * `Grant-Record:` trailer too. Absent in a state written before it existed.
+   * `Grant-Record:` trailer too. Absent means not vouched.
    */
   grantVouched?: true;
 }
