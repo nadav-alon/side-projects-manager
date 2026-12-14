@@ -751,9 +751,18 @@ describe("turboableConsentAt", () => {
     );
   });
 
-  it("ignores a span in a different repo", () => {
+  it("reads as no consent, naming the run span, where a span in a different repo covers the grant", () => {
     const events = [event("labeled", DAY_2)];
     const spans = [span({ repo: OTHER_REPO, number: OTHER_TICKET.number }, DAY_1, DAY_3)];
+    assert.deepEqual(turboableConsentAt(TICKET, events, DAY_4, spans), {
+      consented: false,
+      reason: "inside-run-span",
+    });
+  });
+
+  it("reads as consent where a span in a different repo ended before the grant", () => {
+    const events = [event("labeled", DAY_3)];
+    const spans = [span({ repo: OTHER_REPO, number: OTHER_TICKET.number }, DAY_1, DAY_2)];
     assert.deepEqual(turboableConsentAt(TICKET, events, DAY_4, spans), { consented: true });
   });
 
@@ -781,6 +790,19 @@ describe("turboableConsentAt", () => {
         turboableConsentAt(TICKET, events, DAY_4, inside, grantAt(TICKET, labeledAt)),
         { consented: true },
       );
+    });
+
+    it("counts a grant inside a run span of a different repo when a record matches, and declines it without one", () => {
+      const events = [event("labeled", labeledAt)];
+      const elsewhere = [span({ repo: OTHER_REPO, number: OTHER_TICKET.number }, DAY_1, DAY_3)];
+      assert.deepEqual(
+        turboableConsentAt(TICKET, events, DAY_4, elsewhere, grantAt(TICKET, labeledAt)),
+        { consented: true },
+      );
+      assert.deepEqual(turboableConsentAt(TICKET, events, DAY_4, elsewhere, []), {
+        consented: false,
+        reason: "inside-run-span",
+      });
     });
 
     it("declines the same grant without a record", () => {
@@ -902,6 +924,19 @@ describe("grantConsentAt for live-write", () => {
     assert.deepEqual(grantConsentAt("live-write", TICKET, events, DAY_4, [span]), inside);
     assert.deepEqual(grantConsentAt("live-write", TICKET, events, DAY_4, [span], turboableRecord), inside);
     assert.deepEqual(grantConsentAt("live-write", TICKET, events, DAY_4, [span], liveWriteRecord), {
+      consented: true,
+    });
+  });
+
+  it("rejects a grant inside a run span of a different repo unless a live-write record vouches for it", () => {
+    const events = [labeled(LIVE_WRITE_LABEL, DAY_2)];
+    const elsewhere: RunSpan = { ...span, repo: repoSlug("nadav-alon/other") };
+    const liveWriteRecord = [{ repo: PILOT, number: TICKET.number, grantedAt: DAY_2, label: "live-write" as const }];
+    assert.deepEqual(grantConsentAt("live-write", TICKET, events, DAY_4, [elsewhere]), {
+      consented: false,
+      reason: "inside-run-span",
+    });
+    assert.deepEqual(grantConsentAt("live-write", TICKET, events, DAY_4, [elsewhere], liveWriteRecord), {
       consented: true,
     });
   });

@@ -11,6 +11,7 @@ import type {
   UxReviewTicket,
 } from "../ports/index.ts";
 import { NIT_SECTION_HEADING, reviewFindingTemplate, STANDARDS_FILE } from "../ports/index.ts";
+import { TICKET_CONTENT_INSTRUCTION, ticketContent } from "./ticket-content.ts";
 
 /**
  * Where the agent writes discoveries inside the container — see
@@ -62,14 +63,20 @@ const DISCOVERY_INSTRUCTIONS = [
  */
 function discoveryInstructionsFor(
   discovered: readonly DiscoveredTicketSummary[] | undefined,
+  /** False for a prompt that already said it before the ticket content. */
+  includeTicketContentInstruction = true,
 ): string {
+  const head = includeTicketContentInstruction
+    ? [DISCOVERY_INSTRUCTIONS, TICKET_CONTENT_INSTRUCTION]
+    : [DISCOVERY_INSTRUCTIONS];
   if (discovered === undefined || discovered.length === 0) {
-    return DISCOVERY_INSTRUCTIONS;
+    return head.join(" ");
   }
   return [
-    DISCOVERY_INSTRUCTIONS,
+    ...head,
     "These open issues were already discovered against the ticket your discoveries are filed on:",
-    discovered.map((issue) => `#${issue.number} ${issue.title}`).join("; ") + ".",
+    discovered.map((issue) => `#${issue.number} ${ticketContent("title", issue.title)}`).join("; ") +
+      ".",
     "Do not file a suggestion one of them already covers.",
   ].join(" ");
 }
@@ -333,7 +340,8 @@ export function promptFor(
   writableMounts: readonly ReadOnlyMount[] | undefined = undefined,
 ): string {
   return [
-    `Implement issue #${ticket.number} in this repository: ${ticket.title}.`,
+    TICKET_CONTENT_INSTRUCTION,
+    `Implement issue #${ticket.number} in this repository: ${ticketContent("title", ticket.title)}.`,
     `Read the issue with \`gh issue view ${ticket.number} --repo ${ticket.repo}\``,
     "first — this clone's origin is a local path, so gh cannot infer the repo",
     "— and follow this repo's own agent instructions and its coding standards,",
@@ -368,7 +376,7 @@ export function promptFor(
     "the `nits` field of your final structured answer, so the pull request",
     "opened from your output carries it for the reviewer. Omit the field if",
     "you have no such nit.",
-    discoveryInstructionsFor(discovered),
+    discoveryInstructionsFor(discovered, false),
     "Finally, give your final answer as the structured output: `gist` is one",
     "sentence saying what the ticket asked for — not what your diff did; the",
     "run is complete either way. Set `gaveUp` to true, with the `reason`, if",

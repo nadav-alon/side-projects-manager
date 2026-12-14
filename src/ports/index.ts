@@ -253,6 +253,7 @@ export {
 export type {
   ApplyReviewAnswers,
   ApplyReviewComment,
+  ApplyReviewSkipped,
   ApplyReviewThread,
   ChecksStatus,
   FailingCheck,
@@ -274,6 +275,8 @@ export type {
 } from "./repo-host.ts";
 export { appName, isAppName } from "./app-name.ts";
 export type { AppName } from "./app-name.ts";
+export { GHOST_LOGIN, isLogin, login } from "./login.ts";
+export type { Login } from "./login.ts";
 export { isRepoSlug, repoName, repoOwner, repoSlug, sameRepo } from "./repo-slug.ts";
 export type { RepoOwner, RepoSlug } from "./repo-slug.ts";
 export { isOlderTag, isReleaseTag, releaseTag, releaseTagOfTitle } from "./release-tag.ts";
@@ -370,6 +373,7 @@ export {
   GRANT_LABELS,
   isGrantLabel,
   grantMatches,
+  grantsFor,
   hasAnnouncedOn,
   withAnnouncementWatermark,
   withTriageJudged,

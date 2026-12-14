@@ -29,9 +29,8 @@ export const CHECKOUT_ROOT = path.join(import.meta.dirname, "..", "..");
  * "Unknown command". Comparing this against the image's label is what makes
  * that loud.
  *
- * The CLI and plugin the image installs unpinned are not covered: nothing in
- * the checkout says what version they should be. The weekly CI build watches
- * those instead.
+ * The CLI, plugin and apt packages are pinned in the Dockerfile itself, so a
+ * bump of any is a change to the text this digest covers.
  */
 export async function imageInputsDigest(root: string): Promise<string> {
   const dockerfile = await readFile(path.join(root, "Dockerfile"), "utf8");

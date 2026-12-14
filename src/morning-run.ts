@@ -92,6 +92,8 @@ import {
   declaredSize,
   ticketKind,
   ticketKey,
+  grantsFor,
+  TURBOABLE_LABEL,
   ticketReference,
   tokenCount,
   type EffortLevel,
@@ -672,6 +674,7 @@ export async function morningLoop(
   const report = await composeInvocationReport(ports.tracker, {
     startedAt,
     facts,
+    repoHost: ports.repoHost,
     alreadyAnnouncedToday: hasAnnouncedOn(announcedOn, today),
   });
 
@@ -2154,7 +2157,7 @@ async function runReview(
   // takes it, and its parent, out of the backlog the lookup reads. Caught
   // by `implementationTicketOrUndefined`.
   const implementation = await implementationTicketOrUndefined(ports, ticket);
-  const mergeGateContext: MergeGateContext | undefined = turbo ? { implementation, invocation } : undefined;
+  const mergeGateContext = turbo ? mergeGateContextOf(implementation, invocation, project) : undefined;
 
   const result = await runInSandbox(ports, project, ticket, spendCeiling, model, invocation, (checkout, onStarted, parts, onProgress) =>
     // As `attemptRun`: two distinct calls so each resolves the `Sandbox.review`
@@ -2583,6 +2586,11 @@ async function announceSupertask(
 interface MergeGateContext {
   implementation: Ticket | undefined;
   invocation: Pick<RunRecording, "runSpans" | "grants" | "consumeGrant" | "deferMerge">;
+  /**
+   * Set on the manager's own repo: its pull requests become host code, so the
+   * `turboable` label counts only with a grant record (ADR 0009).
+   */
+  requireGrantRecord?: true;
 }
 
 /**
@@ -2604,11 +2612,28 @@ async function mergeGateContextFor(
   ports: MorningLoopPorts,
   ticket: PullRequestTicket,
   invocation: RunRecording,
-  turbo: boolean,
+  project: Pick<RegisteredProject, "turbo" | "manager">,
 ): Promise<MergeGateContext | undefined> {
-  return turbo
-    ? { implementation: await implementationTicketOrUndefined(ports, ticket), invocation }
+  return project.turbo
+    ? mergeGateContextOf(await implementationTicketOrUndefined(ports, ticket), invocation, project)
     : undefined;
+}
+
+/**
+ * The one place a `MergeGateContext` is built, so every caller of the gate —
+ * review, apply-review and rebase promotion — sets `requireGrantRecord` on
+ * the manager's own repo alike.
+ */
+function mergeGateContextOf<Invocation extends MergeGateContext["invocation"]>(
+  implementation: Ticket | undefined,
+  invocation: Invocation,
+  project: Pick<RegisteredProject, "manager">,
+): MergeGateContext & { invocation: Invocation } {
+  return {
+    implementation,
+    invocation,
+    ...(project.manager !== undefined && { requireGrantRecord: true as const }),
+  };
 }
 
 /**
@@ -2638,7 +2663,7 @@ async function runApplyReview(
   | PullRequestResolved
   | DiscoveryBlocked
 > {
-  const { turbo, manager } = project;
+  const { manager } = project;
   const pullRequest = ticket.pullRequest.url;
 
   const resolved = await resolvedPullRequestOutcome(ports, ticket, (comment) =>
@@ -2648,7 +2673,7 @@ async function runApplyReview(
     return resolved;
   }
 
-  const mergeGateContext = await mergeGateContextFor(ports, ticket, invocation, turbo);
+  const mergeGateContext = await mergeGateContextFor(ports, ticket, invocation, project);
 
   const startedAt = ports.clock.now();
   let before: ApplyReviewAnswers;
@@ -2674,7 +2699,7 @@ async function runApplyReview(
       ports,
       invocation,
       ticket,
-      { kind: "applied-review" },
+      { kind: "applied-review", skipped: before.skipped },
       mergeGateContext,
       implementation !== undefined && isBlocked(implementation) ? implementation : undefined,
     );
@@ -2773,6 +2798,7 @@ async function runApplyReview(
       review: run,
       tokensUsed: run.tokensUsed,
       answers: { applied: answers.appliedSince, declined: answers.declinedSince },
+      skipped: answers.skipped,
     },
     mergeGateContext,
     routed !== undefined && leavesBlockedOnExisting(routed) ? routed.target : undefined,
@@ -2860,7 +2886,7 @@ async function finishApplyReview(
   try {
     await ports.tracker.closeApplyReviewTicket(
       ticket,
-      appliedReviewComment(pullRequest, applied.answers, stillBlocked),
+      appliedReviewComment(pullRequest, applied.answers, stillBlocked, applied.skipped),
     );
   } catch (error: unknown) {
     // The tracker can report a failure for a close that went through, so the
@@ -3422,6 +3448,17 @@ async function decideMerge(
     }
   }
 
+  if (
+    context.requireGrantRecord === true &&
+    grantsFor(grants, implementation, TURBOABLE_LABEL).length === 0
+  ) {
+    return {
+      kind: "not-turboable",
+      reason: "turboable on the manager's own repo counts only with a grant record",
+      declinedGrant: "no-grant-record",
+    };
+  }
+
   // Checks the caller's ready-mark already read are not waited on again, but
   // only when they are those of the head the merge pins.
   return mergeWhenGreen(ports, ticket.pullRequest.url, implementation, (head) =>
@@ -3618,7 +3655,7 @@ async function runRebase(
 
   // Read before the ticket closes, as for an apply-review ticket: the
   // implementation ticket is found through the rebase ticket's own parent link.
-  const promotion = turbo ? await rebasePromotionFor(ports, ticket, invocation) : undefined;
+  const promotion = turbo ? await rebasePromotionFor(ports, ticket, invocation, project) : undefined;
 
   let needsRebase: boolean;
   try {
@@ -3751,6 +3788,7 @@ async function rebasePromotionFor(
   ports: MorningLoopPorts,
   ticket: RebaseTicket,
   invocation: RunRecording,
+  project: Pick<RegisteredProject, "manager">,
 ): Promise<RebasePromotion | undefined> {
   try {
     const open = await ports.tracker.listOpenIssues(ticket.repo);
@@ -3764,7 +3802,7 @@ async function rebasePromotionFor(
         issue.ticket.title === retryTitle ||
         (issue.parent === implementation.number && isReviewPassTicket(issue.ticket)),
     );
-    return { context: { implementation, invocation }, queued };
+    return { context: mergeGateContextOf(implementation, invocation, project), queued };
   } catch {
     return undefined;
   }

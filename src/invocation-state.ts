@@ -32,6 +32,7 @@ import {
   runSpanFor,
   runSpanInProgress,
   grantLabelOf,
+  grantsFor,
   sameGrant,
   sameInvocation,
   ticketKey,
@@ -219,7 +220,7 @@ export interface InvocationState {
   /**
    * Every ticket's own run span recorded so far, live — CONTEXT.md's "Run
    * span". What the merge gate reads to find when a turboable ticket's
-   * implementation run started, and every span in the same repo to check a
+   * implementation run started, and every span, in any project, to check a
    * grant against — a span a crash left open read as `effectiveRunSpans`
    * reads it, not as stored.
    */
@@ -456,9 +457,7 @@ export function invocationState(
     runSpans: () => effectiveRunSpans(runSpans, current),
     grants: standingGrants,
     consumeGrant: async (ticket) => {
-      const standing = (await standingGrants()).filter(
-        (grant) => ticketKey(grant) === ticketKey(ticket) && grantLabelOf(grant) === grantLabelOf(ticket),
-      );
+      const standing = grantsFor(await standingGrants(), ticket, grantLabelOf(ticket));
       if (standing.length === 0) {
         return;
       }

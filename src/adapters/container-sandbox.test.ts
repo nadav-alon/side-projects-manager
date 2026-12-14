@@ -933,7 +933,7 @@ describe("containerSandbox", () => {
     });
 
     assertDiscoveryInstructions(asked);
-    assert.match(asked, /#165 Add the missing email check; #170 Validate emails\./);
+    assert.match(asked, /#165 <ticket-content label="title">Add the missing email check<\/ticket-content>; #170 <ticket-content label="title">Validate emails<\/ticket-content>\./);
     assert.match(asked, /Do not file a suggestion one of them already covers/);
   });
 
@@ -1327,6 +1327,58 @@ describe("containerSandbox", () => {
     assert.equal(await subjectOf(directory, BRANCH), SALVAGE_COMMIT_MESSAGE);
     assert.ok((await filesOn(directory, BRANCH)).includes("leftover.txt"));
   });
+
+  /**
+   * A run can write anywhere in its clone, `.git` included. What it leaves
+   * there — a hook, a setting naming a program — must not run on the host
+   * while the sandbox inspects, commits or counts the clone's commits.
+   */
+  for (const [name, settings, attributes] of [
+    [
+      "a program-naming setting",
+      [["core.fsmonitor"], ["core.editor"], ["diff.external"], ["filter.spy.clean", "cat"]],
+      "*.txt filter=spy\n",
+    ],
+    ["a `=` in a subsection name", [["filter.a=b.clean", "cat"]], "*.txt filter=a=b\n"],
+    ["a remote's uploadpack and receivepack", [["remote.origin.uploadpack"], ["remote.origin.receivepack"]], ""],
+    ["core.alternateRefsCommand and core.gitProxy", [["core.alternateRefsCommand"], ["core.gitProxy"]], ""],
+    ["commit.gpgsign", [["commit.gpgsign", "true"]], ""],
+  ] as const) {
+    it(`salvages a clone carrying a commit hook and ${name} without executing either`, async () => {
+      const directory = await project();
+      const ran = path.join(await mkdtemp(path.join(tmpdir(), "sandbox-ran-")), "ran");
+      const marker = (label: string, passThrough: boolean) =>
+        `#!/bin/sh\necho ${label} >> '${ran}'\n${passThrough ? "cat\n" : "exit 0\n"}`;
+      const sandbox = testSandbox(async ({ directory: mounted }) => {
+        await writeFile(path.join(mounted, "leftover.txt"), "unfinished\n");
+        const hook = path.join(mounted, ".git", "hooks", "pre-commit");
+        await mkdir(path.dirname(hook), { recursive: true });
+        await writeFile(hook, marker("hook", false));
+        await chmod(hook, 0o755);
+        const program = path.join(mounted, ".git", "program.sh");
+        await writeFile(program, marker("program", false));
+        await chmod(program, 0o755);
+        const filter = path.join(mounted, ".git", "filter.sh");
+        await writeFile(filter, marker("filter", true));
+        await chmod(filter, 0o755);
+        if (attributes !== "") {
+          await writeFile(path.join(mounted, ".gitattributes"), attributes);
+        }
+        for (const [key, value] of settings) {
+          const target = value === undefined ? program : value === "cat" ? filter : value;
+          await run("git", ["-C", mounted, "config", key, target]);
+        }
+        return { output: LIMIT_REFUSAL, tokensUsed: tokenCount(0) };
+      });
+
+      const result = await sandbox.run({ image: TEST_IMAGE, ticket: TICKET, checkout: directory, spendCeiling: CEILING });
+
+      assert.equal(result.kind, "limit-refused");
+      assert.equal(variant(result, "limit-refused")?.commits.length, 1);
+      assert.equal(await subjectOf(directory, BRANCH), SALVAGE_COMMIT_MESSAGE);
+      assert.deepEqual(await readdir(path.dirname(ran)), []);
+    });
+  }
 
   it("leaves a gitignored file out of a limit-refused run's salvage commit", async () => {
     const directory = await project();
@@ -7714,7 +7766,7 @@ describe("containerSandbox's prompts for the issues already discovered", () => {
       await ask(sandbox, directory);
 
       assertDiscoveryInstructions(asked);
-      assert.match(asked, /#165 Add the missing email check; #170 Validate emails\./);
+      assert.match(asked, /#165 <ticket-content label="title">Add the missing email check<\/ticket-content>; #170 <ticket-content label="title">Validate emails<\/ticket-content>\./);
       assert.match(asked, /Do not file a suggestion one of them already covers/);
     });
   }

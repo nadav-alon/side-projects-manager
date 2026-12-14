@@ -40,8 +40,8 @@ from every ticket it opens, so a discovery can never be born with it. Neither co
 ticket labeling a *different*, not-yet-run ticket `turboable` — posting with the developer's own
 identity, so the label still predates that ticket's own run, and the manager did not open that ticket
 itself, so stripping never touches it. A third check closes that gap: the granting event must also
-fall inside no run span, of any ticket, in the same repo (see CONTEXT.md's "Run span"); a run's own
-span covers it from the moment that run starts, so a label it grants any ticket in the project,
+fall inside no run span, of any ticket, in any project (see CONTEXT.md's "Run span"); a run's own
+span covers it from the moment that run starts, so a label it grants any ticket in any project,
 including its own, reads as not in time. Known gaps: recording a span is best-effort, so a run whose
 write failed leaves no span for this check to see; a ticket run more than once keeps only its
 latest run's span, so an earlier run's own grant is no longer covered once that ticket runs again;
@@ -49,6 +49,14 @@ and a span a crash left open reads as ended at its own start rather than coverin
 it, so a grant that crashed run itself made between its own start and its death now falls outside
 its own span too, and counts as consent. ADR 0012 amends this third check: a grant inside a span
 still counts when a host-only grant record, written by `npm run grant`, matches it.
+
+**The manager's own repo asks for more.** A pull request to the manager's own repo becomes host
+code at the next self-update, so there the `turboable` grant counts only when a grant record
+(ADR 0012) vouches for the ticket — any unused record for that ticket and label, not one matched
+to the label event's time, since the label alone is never enough there. Every gate caller, a
+rebased pull request's promotion included, asks the same. The label alone, however it was applied — even outside every
+run span — leaves the pull request for the developer; the summary says the grant did not count and
+names `npm run grant`. Every other project is unaffected.
 
 **One pass, bounded the same way apply-review and rebase already are.** "Merge once finished" could
 otherwise cycle indefinitely through rebase and apply-review chasing a moving mergeable state. Only
@@ -80,12 +88,13 @@ it is, turboable assumes every pull request stands alone.
 - **Timeline-checked**, against the label's timeline: on before the ticket's own implementation run
   started, not merely present now.
 - **Stripped**: the manager never opens a ticket carrying it.
-- **Run-span-checked**: the granting event must also fall inside no run span, of any ticket, in the
-  same repo — closes the gap a run labeling a *different*, not-yet-run ticket leaves in the other two.
+- **Run-span-checked**: the granting event must also fall inside no run span, of any ticket, in any
+  project — closes the gap a run labeling a *different*, not-yet-run ticket leaves in the other two.
   Known gaps: a failed span write leaves no span to check; a ticket's later run replaces its
   earlier run's span; and a span a crash left open reads as ended at its own start, so a grant that
   crashed run itself made before its death now falls outside its own span too. Amended by ADR 0012:
   a matching grant record lets a grant inside a span count.
+- **Manager's own repo**: also needs a grant record for the ticket; the label alone is declined.
 - **Fires once**, with a bounded wait on pending checks, right after the one apply-review run a
   turboable ticket's pull request already gets, or, when its review comes back clean, right after
   that review's own run instead: merge — mergeable and green — or `ready-for-human` on the pull

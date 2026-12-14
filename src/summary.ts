@@ -11,6 +11,7 @@ import type { PackageBumpOutcome } from "./package-bump-sweep.ts";
 import { triageActionText, type TriageSweepOutcome } from "./triage-sweep.ts";
 import type { DiscoveryReport, DiscoveryRouting } from "./discovery-routing.ts";
 import { errorMessage } from "./error-message.ts";
+import { redactedForPublication, reposNamed, withoutHostPaths } from "./publication.ts";
 import { uniformFilesTouchedPhrase } from "./failure-reason.ts";
 import type {
   SpecReviewSweepLink,
@@ -68,6 +69,7 @@ import type {
   PullRequestUrl,
   RebaseTicket,
   FailingWorkflow,
+  RepoHost,
   RepoSlug,
   ReviewTicket,
   RunFinished,
@@ -458,6 +460,34 @@ export interface SweepReport {
   aside?: string;
   section?: string;
   waiting?: string[];
+  /**
+   * How the report reads in public, for a report rendered from outcomes. Not
+   * enumerable, so a report compares as the text it carries. A report
+   * without it is withheld from the published summary.
+   */
+  redaction?: SweepRedaction;
+}
+
+/** What a sweep report needs to be re-rendered for a public reader. */
+interface SweepRedaction {
+  /** Every project the report's outcomes name. */
+  repos: Set<RepoSlug>;
+  /** The report rendered from its outcomes with a private project's detail withheld. */
+  publicly(isPrivate: (repo: RepoSlug) => boolean): SweepReport;
+}
+
+/**
+ * `render`'s report of `outcomes`, carrying how to render the same outcomes
+ * for a public reader — see {@link SweepReport.redaction}.
+ */
+function renderedFrom<T>(outcomes: T, render: (outcomes: T) => SweepReport): SweepReport {
+  const report = render(outcomes);
+  const redaction: SweepRedaction = {
+    repos: reposNamed(outcomes),
+    publicly: (isPrivate) => render(redactedForPublication(outcomes, isPrivate)),
+  };
+  Object.defineProperty(report, "redaction", { value: redaction, enumerable: false });
+  return report;
 }
 
 /**
@@ -775,6 +805,8 @@ function needsAttention(
 export interface InvocationReportInputs {
   startedAt: Date;
   facts: SummaryFacts;
+  /** Where each project's visibility is read from, so the published summary says no more of a private one than is public. */
+  repoHost: Pick<RepoHost, "visibilityOf">;
   alreadyAnnouncedToday: boolean;
 }
 
@@ -812,7 +844,7 @@ function limitRefusalLeftSomethingToName(iteration: IterationOutcome): boolean {
  */
 export async function composeInvocationReport(
   tracker: SummaryTracker,
-  { startedAt, facts, alreadyAnnouncedToday }: InvocationReportInputs,
+  { startedAt, facts, repoHost, alreadyAnnouncedToday }: InvocationReportInputs,
 ): Promise<InvocationReport> {
   const outcome = outcomeOf(facts);
   const line = summaryLine(facts);
@@ -829,6 +861,7 @@ export async function composeInvocationReport(
   ) {
     published = true;
     const body = summaryBody(facts, line);
+    const publishedBody = await publicBody(facts, repoHost);
     // Never thrown: a summary issue that could not be written must not cost
     // the developer the account of everything else the invocation did — said
     // in `message`, and kept whole in `summaryFailure`, the same way a
@@ -836,7 +869,7 @@ export async function composeInvocationReport(
     try {
       summaryLocation = await tracker.publishSummary(
         summaryTitle(startedAt),
-        body,
+        publishedBody,
       );
     } catch (error: unknown) {
       summaryFailure = { reason: errorMessage(error), body };
@@ -859,6 +892,32 @@ export async function composeInvocationReport(
         ? line
         : `${line} The summary issue could not be published: ${summaryFailure.reason}.`,
   };
+}
+
+/**
+ * The body the summary issue carries, which anyone who can read the manager
+ * repo can read: the kept body, with a private project's titles, branches and
+ * error text withheld, and no host path for any project. A project whose
+ * visibility the host would not say is private.
+ */
+async function publicBody(
+  facts: SummaryFacts,
+  repoHost: Pick<RepoHost, "visibilityOf">,
+): Promise<string> {
+  const publicRepos = new Set<RepoSlug>();
+  await Promise.all(
+    [...reposNamed(facts), ...facts.sweepReports.flatMap((report) => [...(report.redaction?.repos ?? [])])].map(async (repo) => {
+      if ((await repoHost.visibilityOf(repo).catch(() => "private")) === "public") {
+        publicRepos.add(repo);
+      }
+    }),
+  );
+  const isPrivate = (repo: RepoSlug): boolean => !publicRepos.has(repo);
+  const redacted: SummaryFacts = {
+    ...redactedForPublication(facts, isPrivate),
+    sweepReports: facts.sweepReports.flatMap((report) => (report.redaction === undefined ? [] : [report.redaction.publicly(isPrivate)])),
+  };
+  return withoutHostPaths(summaryBody(redacted, summaryLine(redacted)));
 }
 
 /**
@@ -1265,6 +1324,10 @@ function asideAndSection(aside: string, section: string | undefined): SweepRepor
 
 /** The report of the uniform sync sweep over every project it swept. */
 export function uniformSyncSweepReport(outcomes: UniformSyncSweepOutcome[]): SweepReport {
+  return renderedFrom(outcomes, renderUniformSyncSweepReport);
+}
+
+function renderUniformSyncSweepReport(outcomes: UniformSyncSweepOutcome[]): SweepReport {
   const aside = uniformSyncSweepAside(outcomes);
   const section = uniformSyncSweepSection(outcomes);
   return asideAndSection(aside, section);
@@ -1272,6 +1335,10 @@ export function uniformSyncSweepReport(outcomes: UniformSyncSweepOutcome[]): Swe
 
 /** The report of the package bump sweep over every project it swept. */
 export function packageBumpSweepReport(outcomes: PackageBumpOutcome[]): SweepReport {
+  return renderedFrom(outcomes, renderPackageBumpSweepReport);
+}
+
+function renderPackageBumpSweepReport(outcomes: PackageBumpOutcome[]): SweepReport {
   const aside = packageBumpAside(outcomes);
   const section = packageBumpSection(outcomes);
   return asideAndSection(aside, section);
@@ -1283,6 +1350,10 @@ export function packageBumpSweepReport(outcomes: PackageBumpOutcome[]): SweepRep
  * — what standup's gather reads. Nothing applied reports nothing.
  */
 export function triageSweepReport(outcomes: TriageSweepOutcome[]): SweepReport {
+  return renderedFrom(outcomes, renderTriageSweepReport);
+}
+
+function renderTriageSweepReport(outcomes: TriageSweepOutcome[]): SweepReport {
   const lines = outcomes.flatMap(({ applied }) =>
     applied.map(({ ticket, action, fact }) => `- ${ticket.repo}#${ticket.number} → ${triageActionText(action)}, because ${fact}`),
   );
@@ -1291,6 +1362,10 @@ export function triageSweepReport(outcomes: TriageSweepOutcome[]): SweepReport {
 
 /** The report of the failing-workflow read: one waiting bullet per failing workflow. */
 export function failingWorkflowsReport(failing: ProjectFailingWorkflow[]): SweepReport {
+  return renderedFrom(failing, renderFailingWorkflowsReport);
+}
+
+function renderFailingWorkflowsReport(failing: ProjectFailingWorkflow[]): SweepReport {
   return failing.length === 0 ? {} : { waiting: failing.map(failingWorkflowLine) };
 }
 
@@ -1299,6 +1374,10 @@ export function failingWorkflowsReport(failing: ProjectFailingWorkflow[]): Sweep
  * together: deduplicated per project, as {@link conflictSweepProjects} says.
  */
 export function conflictSweepReport(outcomes: ConflictSweepOutcome[]): SweepReport {
+  return renderedFrom(outcomes, renderConflictSweepReport);
+}
+
+function renderConflictSweepReport(outcomes: ConflictSweepOutcome[]): SweepReport {
   return asideAndSection(conflictSweepAside(outcomes), conflictSweepSection(outcomes));
 }
 
@@ -1308,16 +1387,28 @@ export function conflictSweepReport(outcomes: ConflictSweepOutcome[]): SweepRepo
  * says.
  */
 export function specReviewSweepReport(outcomes: SpecReviewSweepOutcome[]): SweepReport {
+  return renderedFrom(outcomes, renderSpecReviewSweepReport);
+}
+
+function renderSpecReviewSweepReport(outcomes: SpecReviewSweepOutcome[]): SweepReport {
   return asideAndSection(specReviewSweepAside(outcomes), specReviewSweepSection(outcomes));
 }
 
 /** The report of the merges the loop-turn sweeps settled: a section, absent when none was. */
 export function settledMergesReport(settledMerges: SettledMerge[]): SweepReport {
+  return renderedFrom(settledMerges, renderSettledMergesReport);
+}
+
+function renderSettledMergesReport(settledMerges: SettledMerge[]): SweepReport {
   return asideAndSection("", settledMergesSection(settledMerges));
 }
 
 /** The report of the ready-for-review marks the loop-turn sweeps settled: a section, absent when none was. */
 export function settledReadiesReport(settledReadies: SettledReady[]): SweepReport {
+  return renderedFrom(settledReadies, renderSettledReadiesReport);
+}
+
+function renderSettledReadiesReport(settledReadies: SettledReady[]): SweepReport {
   return asideAndSection("", settledReadiesSection(settledReadies));
 }
 
@@ -2250,8 +2341,8 @@ function demotedNote(pullRequest: PullRequestUrl, demoted: Ticket | undefined): 
  * or never carried `turboable` in the first place — the sentence stays the
  * ordinary `now ready for review`, the same as on a project that isn't
  * turbo. Either way the sentence is all it says of a decline: only a grant
- * declined `inside-run-span` also gets a Waiting-on-you line
- * (`mergeGateWaitingLine`), saying why the grant did not count. A
+ * declined `inside-run-span` or `no-grant-record` also gets a Waiting-on-you
+ * line (`mergeGateWaitingLine`), saying why the grant did not count. A
  * `timeline-unreadable` gate gets its own note too, since a read failure is
  * not proof the pull request was ineligible, unlike `not-turboable`.
  */
@@ -2297,11 +2388,17 @@ function timelineUnreadableWaitingLine(repo: RepoSlug, pullRequest: PullRequestU
 /** How the developer grants a ticket turboable so the merge gate counts it. */
 const GRANT_COMMAND = "npm run grant -- O/R#n";
 
+/** The Waiting-on-you line for a pull request whose `turboable` grant did not count, for `because`. */
+function grantDidNotCountLine(repo: RepoSlug, pullRequest: PullRequestUrl, because: string): string {
+  return `- ${repo}: ${pullRequest} — ready for review; its turboable grant didn't count, since ${because} — grant future tickets with \`${GRANT_COMMAND}\``;
+}
+
 /**
  * The Waiting-on-you line for what the merge gate left the developer to do
  * themselves: merge a pull request it left for human review, or check
  * turboable itself for one whose timeline it could not read, or review one
- * whose `turboable` grant fell inside a run span and so did not count.
+ * whose `turboable` grant fell inside a run span, or lacked the grant record
+ * the manager's own repo requires, and so did not count.
  * Undefined for every other verdict — merged or any other not-turboable
  * leave nothing to add, and a caller with no merge gate at all has nothing
  * to ask this about. Shared by `waitingSection`'s `reviewed` case and
@@ -2319,9 +2416,14 @@ function mergeGateWaitingLine(
     case "timeline-unreadable":
       return timelineUnreadableWaitingLine(repo, pullRequest, merge.error);
     case "not-turboable":
-      return merge.declinedGrant === "inside-run-span"
-        ? `- ${repo}: ${pullRequest} — ready for review; its turboable grant didn't count, since it was clicked on GitHub while a run was going — grant future tickets with \`${GRANT_COMMAND}\``
-        : undefined;
+      switch (merge.declinedGrant) {
+        case "inside-run-span":
+          return grantDidNotCountLine(repo, pullRequest, "it was clicked on GitHub while a run was going");
+        case "no-grant-record":
+          return grantDidNotCountLine(repo, pullRequest, "the manager's own repo needs a grant record");
+        default:
+          return undefined;
+      }
     default:
       return undefined;
   }
