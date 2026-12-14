@@ -49,7 +49,7 @@ First apply every **forced** item without asking: one whose facts on the tracker
 - A blocker a ticket names in its text without the `blocked_by` edge → the edge.
 - A duplicate with a clear survivor; a loop summary already read; a ticket whose premise dissolved (see below) → its action.
 
-A ticket whose `byDeveloper` is false is never forced, whatever its facts: a ticket another account opened gets no label, grant, edge or closing unasked. It is a fork, shown with its author named (`repo#n, opened by <author>`) so the developer sees who is asking.
+A ticket whose `byDeveloper` is false is never forced, whatever its facts: a ticket another account opened gets no label, grant, edge or closing unasked. It is a fork, shown with its author named (`repo#n, opened by <author>`) so the developer sees who is asking; a `null` author (an account GitHub no longer has) reads `opened by an account GitHub no longer has`, and is `byDeveloper: false`, so it is never forced either.
 
 Anything else is a **fork** and gets asked: choosing scope or priority, closing or dropping work the ticket still wants, spending money, an answer against an ADR, a UX or design review offer, a point the ticket marks assumed or unconfirmed, and any item where two actions stay live. When unsure, it is a fork.
 
