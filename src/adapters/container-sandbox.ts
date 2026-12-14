@@ -17,6 +17,7 @@ import type {
   EffortLevel,
   ModelName,
   ModelRefusal,
+  ProjectCredential,
   OnRunProgress,
   OnRunStarted,
   PullRequestUrl,
@@ -467,6 +468,11 @@ export interface RunOptions {
   mounts?: readonly ReadOnlyMount[];
   /** Binds `mounts` read-write: only a run granted `live-write` sets it. */
   mountsWritable?: true;
+  /**
+   * As `RunRequest.projectCredential`. Only a `"developer"` run reads it: a
+   * `"review"` run keeps the review token whatever this says.
+   */
+  projectCredential?: ProjectCredential;
   /** As `RunRequest.model`, absent to leave the image's own pin in force. */
   model?: ModelName;
   /** As `RunRequest.effort`, absent to leave the CLI's default in force. */
@@ -595,12 +601,25 @@ export function containerSandbox(
    * builds again — with its `mounts` bound read-only.
    */
   function inProjectImage<T>(
-    { image, mounts }: { image: ImageTag; mounts?: readonly ReadOnlyMount[] },
+    {
+      image,
+      mounts,
+      projectCredential,
+    }: {
+      image: ImageTag;
+      mounts?: readonly ReadOnlyMount[];
+      projectCredential?: ProjectCredential;
+    },
     body: (container: ContainerInImage) => Promise<T>,
   ): Promise<T> {
     const start = container ?? dockerContainerIn(home);
     return body((options) =>
-      start({ ...options, image, ...(mounts !== undefined && { mounts }) }),
+      start({
+        ...options,
+        image,
+        ...(mounts !== undefined && { mounts }),
+        ...(projectCredential !== undefined && { projectCredential }),
+      }),
     );
   }
 
@@ -2620,7 +2639,7 @@ const dockerContainerIn =
 
   await requireMountsPresent(options.mounts ?? [], options.mountsWritable === true);
 
-  const env = envFor(options.credential);
+  const env = envFor(options.credential, options.projectCredential);
   const cidFile = path.join(options.transcriptDirectory, "container-id");
   const command = dockerCommand(options, cidFile);
 
@@ -2893,10 +2912,20 @@ function exitStatus(error: unknown): number | undefined {
  * scope it (see README) to Issues and Pull requests, without Contents access,
  * and a push or a merge attempted with it is refused by GitHub itself,
  * wherever in the container it was staged from.
+ *
+ * A `"developer"` run on a project whose registry names a credential
+ * (CONTEXT.md: Project credential) gets that one as `GH_TOKEN` instead of the
+ * account-wide one, and is refused, never given the account-wide one, when
+ * the named variable is unset.
  */
-function envFor(credential: Credential): NodeJS.ProcessEnv {
+function envFor(
+  credential: Credential,
+  projectCredential: ProjectCredential | undefined,
+): NodeJS.ProcessEnv {
   if (credential !== "review") {
-    return process.env;
+    return projectCredential === undefined
+      ? process.env
+      : withGitHubToken(projectCredentialToken(projectCredential));
   }
 
   const reviewToken = process.env["GH_REVIEW_TOKEN"];
@@ -2905,7 +2934,23 @@ function envFor(credential: Credential): NodeJS.ProcessEnv {
       "GH_REVIEW_TOKEN is not set, so a reviewer would run with the same push-capable credential as an implementation. Create a token scoped to Issues and Pull requests only, no Contents access (see README), export it as GH_REVIEW_TOKEN, and run again.",
     );
   }
-  return { ...process.env, GH_TOKEN: reviewToken, GITHUB_TOKEN: reviewToken };
+  return withGitHubToken(reviewToken);
+}
+
+/** The token a project's own credential names, required rather than falling back to the account-wide one. */
+function projectCredentialToken(projectCredential: ProjectCredential): string {
+  const token = process.env[projectCredential];
+  if (!token) {
+    throw new AgentNeverRan(
+      `${projectCredential} is not set, so a run on a project whose registry names it would have no token of its own. Export it (see the setup wizard's project credential stage) and run again.`,
+    );
+  }
+  return token;
+}
+
+/** This process's environment with `token` as the one GitHub credential the container is forwarded. */
+function withGitHubToken(token: string): NodeJS.ProcessEnv {
+  return { ...process.env, GH_TOKEN: token, GITHUB_TOKEN: token };
 }
 
 /**

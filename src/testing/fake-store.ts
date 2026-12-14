@@ -12,6 +12,7 @@ import type {
   ModelDefaults,
   OpenInvocation,
   Priority,
+  ProjectCredential,
   ReadOnlyMount,
   RecordedDiscovery,
   ProjectState,
@@ -57,6 +58,7 @@ export interface Registration {
   manager?: true;
   ui?: true;
   mounts?: ReadOnlyMount[];
+  credential?: ProjectCredential;
 }
 
 /**
@@ -102,6 +104,7 @@ export class FakeStore implements Store {
       ...(registration.manager === true && { manager: true }),
       ...(registration.ui === true && { ui: true }),
       ...(registration.mounts !== undefined && { mounts: registration.mounts }),
+      ...(registration.credential !== undefined && { credential: registration.credential }),
     });
   }
 
