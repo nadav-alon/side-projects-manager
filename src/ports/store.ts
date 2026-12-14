@@ -566,6 +566,12 @@ export interface PendingMerge extends WorkedTicket {
   pullRequest: PullRequestUrl;
   /** When the gate gave up waiting: the age `PENDING_MERGE_LIMIT` is counted from. */
   deferredAt: Date;
+  /**
+   * Set when the gate's merge was vouched for by a grant record on the
+   * manager's own repo: the sweep's later merge then carries the
+   * `Grant-Record:` trailer too. Absent in a state written before it existed.
+   */
+  grantVouched?: true;
 }
 
 /**
@@ -581,10 +587,17 @@ export function recordPendingMerge(
   ticket: WorkedTicket,
   pullRequest: PullRequestUrl,
   deferredAt: Date,
+  grantVouched?: true,
 ): PendingMerge[] {
   return [
     ...(withoutPendingMerge(previous, ticket) ?? []),
-    { repo: ticket.repo, number: ticket.number, pullRequest, deferredAt },
+    {
+      repo: ticket.repo,
+      number: ticket.number,
+      pullRequest,
+      deferredAt,
+      ...(grantVouched === true && { grantVouched }),
+    },
   ];
 }
 

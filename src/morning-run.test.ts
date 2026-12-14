@@ -3773,6 +3773,20 @@ describe("morningLoop", () => {
             assert.deepEqual(ports.repoHost.mergedTrailers, [`Grant-Record: ${PILOT}#${IMPLEMENTATION}`]);
           });
 
+          it("records a manager-repo deferral as grant-vouched, and any other as not", async () => {
+            for (const manager of [true, false]) {
+              const ports = fakePorts();
+              queuedTurboableReview(ports, manager ? { manager } : undefined);
+              ports.store.markGranted({ repo: PILOT, number: IMPLEMENTATION }, GRANTED_IN_TIME);
+              postedACleanReview(ports);
+              ports.repoHost.checksStatus = () => "pending";
+
+              await morningLoop(ports);
+
+              assert.equal(ports.store.pendingMerges()[0]?.grantVouched, manager ? true : undefined);
+            }
+          });
+
           it("asks for no trailer on any other project", async () => {
             const ports = fakePorts();
             queuedTurboableReview(ports);
@@ -7153,6 +7167,25 @@ describe("morningLoop", () => {
           assert.deepEqual(ports.store.pendingMerges(), []);
           const [summary] = ports.tracker.summaries;
           assert.match(summary?.body ?? "", new RegExp(`## Merges settled\\n- ${PULL_REQUEST}: merged`));
+        });
+
+        it("asks for the Grant-Record trailer when the deferred merge was vouched for by a grant record", async () => {
+          const ports = fakePorts();
+          const implementation = queuedPendingMerge(ports);
+          ports.store.markMergePending(implementation, PULL_REQUEST, FROZEN_NOW, true);
+
+          await morningLoop(ports);
+
+          assert.deepEqual(ports.repoHost.mergedTrailers, [`Grant-Record: ${PILOT}#${IMPLEMENTATION}`]);
+        });
+
+        it("asks for no trailer when the deferred merge was not vouched for by a grant record", async () => {
+          const ports = fakePorts();
+          queuedPendingMerge(ports);
+
+          await morningLoop(ports);
+
+          assert.deepEqual(ports.repoHost.mergedTrailers, [undefined]);
         });
 
         it("leaves it pending, reading once with no wait, while the checks still run", async () => {
