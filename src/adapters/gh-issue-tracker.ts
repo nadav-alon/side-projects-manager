@@ -160,7 +160,7 @@ export function ghIssueTracker(
         "--limit",
         String(OPEN_ISSUE_READ_LIMIT + 1),
         "--json",
-        "number,title,body,blockedBy,parent,labels",
+        "number,title,body,blockedBy,parent,labels,author",
       ]);
 
       const listed = parseIssues(stdout, repo);
@@ -168,7 +168,8 @@ export function ghIssueTracker(
       const tagLookups = new Map<string, Promise<boolean>>();
       const issues = await Promise.all(
         listed.slice(0, OPEN_ISSUE_READ_LIMIT).map(
-          async ({ body, blockedBy, parent, labels, ...issue }) => {
+          async ({ issue: raw, author }) => {
+            const { body, blockedBy, parent, labels, ...issue } = raw;
             const stillBlocking = await asyncFilter(
               blockedBy,
               async (blocker) =>
@@ -189,6 +190,7 @@ export function ghIssueTracker(
                 ...(openBlockers > 0 && { openBlockers }),
               },
               eligible: carriesReadyForAgent(labels),
+              author,
               labels,
               openBlockers: namedBlockers,
               openBlockerNumbers: openBlockerNumbersIn(repo, namedBlockers),
@@ -1847,13 +1849,22 @@ interface RawBlocker extends RawLinkedIssue {
 }
 
 /**
- * `gh --json number,title,body,blockedBy,parent,labels`: a JSON array of
- * `{ number, title, body, blockedBy, parent, labels }`.
+ * An open issue as `gh issue list` reports it, with the account that opened it
+ * (`null` for one GitHub no longer has).
  */
-function parseIssues(stdout: string, repo: RepoSlug): RawIssue[] {
+interface AuthoredIssue {
+  issue: RawIssue;
+  author: Login | null;
+}
+
+/**
+ * `gh --json number,title,body,blockedBy,parent,labels,author`: a JSON array of
+ * `{ number, title, body, blockedBy, parent, labels, author }`.
+ */
+function parseIssues(stdout: string, repo: RepoSlug): AuthoredIssue[] {
   const where = `gh issue list --repo ${repo}`;
-  return parseIssueList(parseJson(stdout, where), where, () => undefined).map(
-    ({ issue }) => issue,
+  return parseIssueList(parseJson(stdout, where), where, (fields) => parseLogin(fields["author"])).map(
+    ({ issue, extra: author }) => ({ issue, author }),
   );
 }
 

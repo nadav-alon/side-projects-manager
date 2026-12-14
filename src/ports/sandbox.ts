@@ -18,6 +18,7 @@ import type { EffortLevel } from "./effort-level.ts";
 import type { ModelName } from "./model-name.ts";
 import type { Announcement } from "./announcement.ts";
 import type { Nits } from "./nits.ts";
+import type { ProjectCredential } from "./project-credential.ts";
 import type { ReadOnlyMount } from "./read-only-mount.ts";
 import type { TicketGist } from "./ticket-gist.ts";
 import type { TokenCount } from "./token-count.ts";
@@ -140,6 +141,12 @@ export interface RunRequest {
    */
   mountsWritable?: true;
   /**
+   * The project's own run credential (`RegisteredProject.credential`): when
+   * set, the container carries the token it names as `GH_TOKEN` in place of
+   * the developer's account-wide one. Absent, the run carries the latter.
+   */
+  projectCredential?: ProjectCredential;
+  /**
    * Called as the run's events arrive, with where it has got to. Absent, the
    * sandbox does no progress work at all. A callback that throws is warned
    * about and the run goes on.
@@ -187,6 +194,8 @@ export interface ApplyReviewRequest {
    * a push touching one here is never forced back.
    */
   manager?: true;
+  /** As `RunRequest.projectCredential`. */
+  projectCredential?: ProjectCredential;
   /** As `RunRequest.discovered`. */
   discovered?: readonly DiscoveredTicketSummary[];
   /** As `RunRequest.image`. */
@@ -250,6 +259,8 @@ export interface RebaseRequest {
   effort?: EffortLevel;
   /** As `ApplyReviewRequest.manager`. */
   manager?: true;
+  /** As `RunRequest.projectCredential`. */
+  projectCredential?: ProjectCredential;
   /** As `RunRequest.discovered`. */
   discovered?: readonly DiscoveredTicketSummary[];
   /** As `RunRequest.image`. */

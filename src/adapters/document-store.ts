@@ -30,6 +30,7 @@ import type {
   ModelName,
   OpenInvocation,
   ProcessId,
+  ProjectCredential,
   ProjectState,
   PullRequestUrl,
   ReadOnlyMount,
@@ -55,6 +56,8 @@ import type {
 } from "../ports/index.ts";
 import {
   isAppName,
+  isProjectCredential,
+  RESERVED_CREDENTIAL_NAMES,
   PULL_REQUEST_KIND_KEYS,
   REGISTRY_FILE,
   DEFAULT_BUDGET,
@@ -473,7 +476,9 @@ function parseRegistry(
 
     const mounts = mountsField(entry, where);
     const apps = appsField(entry, where);
+    const credential = credentialField(entry, where);
     const extras = {
+      ...(credential !== undefined && { credential }),
       ...(apps !== undefined && { apps }),
       ...(manager === true && { manager: true as const }),
       ...(ui === true && { ui: true as const }),
@@ -509,6 +514,24 @@ function appsField(entry: unknown, where: string): AppName[] | undefined {
     throw new Error(`${where}: "apps" must be a list of app folder names.`);
   }
   return names.length === 0 ? undefined : names;
+}
+
+/**
+ * `"credential": "GH_TOKEN_HOUSEHOLD"`: the name of the variable, in the
+ * manager's environment, holding the token this project's runs carry. Never
+ * the token itself.
+ */
+function credentialField(entry: unknown, where: string): ProjectCredential | undefined {
+  const credential = fieldOf(entry, "credential", where);
+  if (credential === undefined) {
+    return undefined;
+  }
+  if (typeof credential !== "string" || !isProjectCredential(credential)) {
+    throw new Error(
+      `${where}: "credential" must be the upper-case name of an environment variable holding the token, other than ${new Intl.ListFormat("en").format(RESERVED_CREDENTIAL_NAMES)} — never the token itself.`,
+    );
+  }
+  return credential;
 }
 
 /**
@@ -1270,6 +1293,7 @@ function formatRegistry(projects: RegisteredProject[]): string {
     ...(project.ui === true && { ui: true }),
     ...(project.apps !== undefined && { apps: project.apps }),
     ...(project.mounts !== undefined && { mounts: project.mounts }),
+    ...(project.credential !== undefined && { credential: project.credential }),
   }));
 
   return `${JSON.stringify({ projects: entries }, undefined, 2)}\n`;

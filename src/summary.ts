@@ -1387,6 +1387,33 @@ function renderIgnoredByAuthor(outcomes: TriageSweepOutcome[]): string[] {
   ]);
 }
 
+/**
+ * The report of the projects whose runs still carry the developer's
+ * account-wide credential, because the registry names none for them: one
+ * warning line for each, in a section of its own.
+ */
+export function unscopedProjectsReport(repos: RepoSlug[]): SweepReport {
+  return renderedFrom(
+    repos.map((repo) => ({ repo })),
+    renderUnscopedProjectsReport,
+  );
+}
+
+function renderUnscopedProjectsReport(unscoped: { repo: RepoSlug }[]): SweepReport {
+  if (unscoped.length === 0) {
+    return {};
+  }
+  return {
+    section: [
+      "## Runs not yet scoped",
+      ...unscoped.map(
+        ({ repo }) =>
+          `- ${repo}: its runs carry your account-wide GitHub credential, since the registry names no project credential for it. Mint one scoped to that repo and add \`"credential"\` to its registry entry (the setup wizard walks through it).`,
+      ),
+    ].join("\n"),
+  };
+}
+
 /** The report of the failing-workflow read: one waiting bullet per failing workflow. */
 export function failingWorkflowsReport(failing: ProjectFailingWorkflow[]): SweepReport {
   return renderedFrom(failing, renderFailingWorkflowsReport);

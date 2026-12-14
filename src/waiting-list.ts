@@ -5,12 +5,15 @@ import type {
   PullRequestUrl,
   RepoHost,
   IssueReference,
+  Login,
+  OpenIssue,
   RepoSlug,
   Ticket,
 } from "./ports/index.ts";
 import { errorMessage } from "./error-message.ts";
 import {
   carriesLabel,
+  isRepoOwner,
   NEEDS_GRILLING_LABEL,
   NEEDS_INFO_LABEL,
   NEEDS_TRIAGE_LABEL,
@@ -52,9 +55,22 @@ export interface WaitingPullRequest {
   labels: readonly PullRequestLabel[];
 }
 
+/**
+ * A ticket as the waiting list reports it: with the account that opened it
+ * (`null` for an account GitHub no longer has) and whether that account is the
+ * developer, the repo's owner. A ticket another account opened is the
+ * developer's to see, never one standup applies anything to unasked.
+ */
+export type WaitingTicket = Ticket & { author: Login | null; byDeveloper: boolean };
+
+/** The ticket of `issue`, with its author and whether the developer opened it. */
+function waitingTicket(repo: RepoSlug, { ticket, author }: OpenIssue): WaitingTicket {
+  return { ...ticket, author, byDeveloper: isRepoOwner(repo, author) };
+}
+
 /** A `ready-for-agent` ticket held back by tickets still open. */
 export interface BlockedTicket {
-  ticket: Ticket;
+  ticket: WaitingTicket;
   /** Each still-open blocker, by repo and number, whichever repo it lives in. */
   blockers: readonly IssueReference[];
 }
@@ -70,12 +86,12 @@ export interface ProjectWaiting {
    * open issue in: a `needs-triage` or `needs-info` one is not yet work the
    * loop may take.
    */
-  issuesByLabel: Record<WaitingTriageLabel, Ticket[]>;
+  issuesByLabel: Record<WaitingTriageLabel, WaitingTicket[]>;
   /**
    * The open issues carrying none of the labels `issuesByLabel` groups by,
    * newest first: nobody has triaged them.
    */
-  unlabelled: Ticket[];
+  unlabelled: WaitingTicket[];
   /**
    * Whether the project has more open issues than the tracker reads, so
    * `issuesByLabel`, `unlabelled` and `blockedTickets` hold only the newest of them.
@@ -94,7 +110,7 @@ export interface ProjectWaiting {
 
 /** An open blocker that is not `ready-for-agent`, with what holds it back. */
 export interface UnreadyBlocker {
-  ticket: Ticket;
+  ticket: WaitingTicket;
   labels: readonly string[];
   /** Each still-open blocker of it, by repo and number, whichever repo it lives in. */
   blockers: readonly IssueReference[];
@@ -141,15 +157,15 @@ export async function gatherProject(ports: WaitingListPorts, repo: RepoSlug): Pr
       label,
       issues
         .filter((issue) => carriesLabel(issue.labels, label))
-        .map((issue) => issue.ticket),
+        .map((issue) => waitingTicket(repo, issue)),
     ]),
-  ) as Record<WaitingTriageLabel, Ticket[]>;
+  ) as Record<WaitingTriageLabel, WaitingTicket[]>;
   const unlabelled = issues
     .filter((issue) => !WAITING_TRIAGE_LABELS.some((label) => carriesLabel(issue.labels, label)))
-    .map((issue) => issue.ticket);
+    .map((issue) => waitingTicket(repo, issue));
   const blockedTickets = issues
     .filter((issue) => issue.eligible && issue.openBlockers.length > 0)
-    .map((issue) => ({ ticket: issue.ticket, blockers: issue.openBlockers }));
+    .map((issue) => ({ ticket: waitingTicket(repo, issue), blockers: issue.openBlockers }));
   const named = new Set(
     issues.flatMap((issue) =>
       issue.openBlockers.filter((blocker) => sameRepo(blocker.repo, repo)).map((blocker) => blocker.number),
@@ -157,6 +173,6 @@ export async function gatherProject(ports: WaitingListPorts, repo: RepoSlug): Pr
   );
   const unreadyBlockers = issues
     .filter((issue) => !issue.eligible && named.has(issue.ticket.number))
-    .map((issue) => ({ ticket: issue.ticket, labels: issue.labels, blockers: issue.openBlockers }));
+    .map((issue) => ({ ticket: waitingTicket(repo, issue), labels: issue.labels, blockers: issue.openBlockers }));
   return { repo, pullRequests, issuesByLabel, unlabelled, truncated, blockedTickets, unreadyBlockers };
 }
