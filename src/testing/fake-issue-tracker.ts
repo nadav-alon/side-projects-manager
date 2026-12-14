@@ -1,5 +1,4 @@
 import type {
-  Login,
   AppName,
   ApplyReviewTicket,
   BumpTicketText,
