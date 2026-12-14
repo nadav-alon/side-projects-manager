@@ -32,6 +32,7 @@ import {
   TURBOABLE_LABEL,
   type Checkout,
   type Ticket,
+  mergeTrailer,
 } from "../ports/index.ts";
 import { callWith, gate, HANGS, recordingGh, valueOf } from "../testing/index.ts";
 
@@ -2128,6 +2129,17 @@ describe("merging a pull request", () => {
       "--repo",
       "nadav-alon/pilot",
     ]);
+  });
+
+  it("merges with the trailer as the body when given one, and with no body otherwise", async (t) => {
+    const gh = await recordingGh(t, reportingState("OPEN"));
+
+    await githubRepoHost().mergePullRequest(PULL_REQUEST, undefined, mergeTrailer("Grant-Record: nadav-alon/pilot#7"));
+    await githubRepoHost().mergePullRequest(PULL_REQUEST);
+
+    const merges = (await gh.calls()).filter((call) => call.includes("merge"));
+    assert.equal(valueOf(merges[0] ?? [], "--body"), "Grant-Record: nadav-alon/pilot#7");
+    assert.equal((merges[1] ?? []).includes("--body"), false);
   });
 
   it("pins the merge to the head it is given, so a later push makes the host refuse it", async (t) => {

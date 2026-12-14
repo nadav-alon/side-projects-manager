@@ -8,6 +8,7 @@ import type { Ticket } from "./issue-tracker.ts";
 import { milliseconds, type Milliseconds } from "./milliseconds.ts";
 import type { Announcement } from "./announcement.ts";
 import type { Login } from "./login.ts";
+import type { MergeTrailer } from "./merge-trailer.ts";
 import type { Nits } from "./nits.ts";
 import { pullRequestLabel, type PullRequestLabel } from "./pull-request-label.ts";
 import type { PullRequestUrl } from "./pull-request-url.ts";
@@ -1130,6 +1131,9 @@ export interface RepoHost {
    *
    * Given `head`, merges only if the pull request's branch still points at
    * that commit, and raises otherwise.
+   *
+   * Given `trailer`, the merge commit's body is that line, so it ends the
+   * commit message as a git trailer; absent, the merge commit has no body.
    */
-  mergePullRequest(pullRequest: PullRequestUrl, head?: string): Promise<void>;
+  mergePullRequest(pullRequest: PullRequestUrl, head?: string, trailer?: MergeTrailer): Promise<void>;
 }
