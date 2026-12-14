@@ -167,4 +167,19 @@ export interface Harness {
    * somebody edited, which is not the sweep's to merge.
    */
   compareUniform(file: string, content: string): Promise<UniformComparison>;
+
+  /**
+   * The ones among `files` whose latest change on the harness's own default
+   * branch the developer did not consent to, in the order given. A file is
+   * vouched for when the commit that last changed it, on the branch's first
+   * parent line, is a merge commit carrying a `Grant-Record:` trailer — the
+   * merge gate's stamp on a grant-vouched merge — or a plain commit, which is
+   * the developer committing directly. A merge without the trailer, a file
+   * with no history, a path that is not in `UNIFORM_FILES`, or a harness with
+   * no git history at all, is not vouched for.
+   *
+   * What lets a uniform sync sweep merge its own pull request only when
+   * nothing it carries reached the manager unconsented.
+   */
+  unvouchedUniform(files: string[]): Promise<string[]>;
 }

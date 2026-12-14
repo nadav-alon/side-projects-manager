@@ -174,6 +174,24 @@ describe("the registry document", () => {
     }
   });
 
+  it("reads and keeps a project's credential reference, and rejects a token written in its place", async () => {
+    const store = documentStore(
+      await home({ registry: JSON.stringify({ projects: [{ repo: PILOT, credential: "GH_TOKEN_PILOT" }] }) }),
+    );
+
+    const loaded = await store.loadRegistry();
+    assert.equal(loaded[0]?.credential, "GH_TOKEN_PILOT");
+    await store.saveRegistry(loaded);
+    assert.deepEqual(await store.loadRegistry(), loaded);
+
+    for (const value of ["ghp_abc123", "GH_TOKEN", 7]) {
+      const bad = documentStore(
+        await home({ registry: JSON.stringify({ projects: [{ repo: PILOT, credential: value }] }) }),
+      );
+      await assert.rejects(bad.loadRegistry(), /"credential"/, JSON.stringify(value));
+    }
+  });
+
   it("reads paused and an explicit priority", async () => {
     const store = documentStore(
       await home({

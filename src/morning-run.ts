@@ -42,6 +42,7 @@ import type {
   RunModelRefused,
   RunOutcome,
   RunSandboxFailed,
+  ProjectCredential,
   RunStarted,
   Salvaged,
   Sandbox,
@@ -1648,6 +1649,15 @@ type PreparedRequestParts = {
 };
 
 /**
+ * The request field naming `project`'s own run credential, for an
+ * implementation, apply-review or rebase run to carry: nothing for a project
+ * whose registry names none, whose runs carry the account-wide one.
+ */
+function credentialParts(project: RegisteredProject): { projectCredential?: ProjectCredential } {
+  return project.credential === undefined ? {} : { projectCredential: project.credential };
+}
+
+/**
  * The one step an implementation run and a review share: make the throwaway
  * clone, run the sandbox, and record what it cost against the project —
  * before either kind goes on to read what its own outcome came back as.
@@ -1916,6 +1926,7 @@ async function attemptRun(
             spendCeiling,
             ...parts,
             ...writable,
+            ...credentialParts(project),
             onProgress,
             ...(salvageBranch !== undefined && { salvageBranch }),
           },
@@ -1929,6 +1940,7 @@ async function attemptRun(
             ...modelParts(model),
             ...parts,
             ...writable,
+            ...credentialParts(project),
             onProgress,
             ...(salvageBranch !== undefined && { salvageBranch }),
           },
@@ -2712,7 +2724,7 @@ async function runApplyReview(
     // actually matches.
     model === undefined
       ? ports.sandbox.applyReview(
-          { ticket, checkout, spendCeiling, ...parts, onProgress, ...(manager !== undefined && { manager }) },
+          { ticket, checkout, spendCeiling, ...parts, onProgress, ...(manager !== undefined && { manager }), ...credentialParts(project) },
           onStarted,
         )
       : ports.sandbox.applyReview(
@@ -2724,6 +2736,7 @@ async function runApplyReview(
             ...parts,
             onProgress,
             ...(manager !== undefined && { manager }),
+            ...credentialParts(project),
           },
           onStarted,
         ),
@@ -3693,7 +3706,7 @@ async function runRebase(
     // actually matches.
     model === undefined
       ? ports.sandbox.rebase(
-          { ticket, checkout, spendCeiling, ...parts, onProgress, ...(manager !== undefined && { manager }) },
+          { ticket, checkout, spendCeiling, ...parts, onProgress, ...(manager !== undefined && { manager }), ...credentialParts(project) },
           onStarted,
         )
       : ports.sandbox.rebase(
@@ -3705,6 +3718,7 @@ async function runRebase(
             ...parts,
             onProgress,
             ...(manager !== undefined && { manager }),
+            ...credentialParts(project),
           },
           onStarted,
         ),

@@ -1,7 +1,7 @@
 import { errorMessage } from "./error-message.ts";
 import { returnAnsweredHandBacks, type AnsweredHandBackPorts } from "./answered-hand-back.ts";
 import type { InvocationState } from "./invocation-state.ts";
-import { isRepoOwner } from "./ports/index.ts";
+import { GHOST_LOGIN, isRepoOwner, type Login } from "./ports/index.ts";
 import type {
   Clock,
   IssueNumber,
@@ -42,6 +42,10 @@ export interface AppliedTriage {
 export interface TriageSweepOutcome {
   repo: RepoSlug;
   applied: AppliedTriage[];
+  /** Tickets with decision-shaped comments it ignored because the developer did not write them, by author. */
+  ignoredDecisions?: { ticket: Ticket; authors: Login[] }[];
+  /** Tickets left unjudged because another account opened them, new or changed since the last sweep. */
+  unjudged?: { ticket: Ticket; author: Login }[];
   /** Why the sweep could not finish, when it could not. */
   error?: string;
 }
@@ -68,13 +72,16 @@ export async function triageSweep(
     const judged = state.projectStates().get(repo)?.triageJudged ?? new Map<IssueNumber, Date>();
     const forks = new Map<IssueNumber, Date>();
     for (const candidate of await ports.tracker.listNeedsTriage(repo)) {
-      if (!isRepoOwner(repo, candidate.author)) {
-        // Not the developer's ticket: never judged, never recorded.
-        continue;
-      }
       const before = judged.get(candidate.ticket.number);
       if (before !== undefined && before.getTime() >= candidate.updatedAt.getTime()) {
         forks.set(candidate.ticket.number, before);
+        continue;
+      }
+      if (!isRepoOwner(repo, candidate.author)) {
+        // Not the developer's ticket: never judged. Recorded like a fork, so
+        // it is named once and again only when it changes.
+        (outcome.unjudged ??= []).push({ ticket: candidate.ticket, author: candidate.author ?? GHOST_LOGIN });
+        forks.set(candidate.ticket.number, candidate.updatedAt);
         continue;
       }
       try {
@@ -104,6 +111,8 @@ export async function triageSweep(
     await returnAnsweredHandBacks(ports, repo, async (applied) => {
       outcome.applied.push(applied);
       await comment(ports, applied);
+    }, (ticket, authors) => {
+      (outcome.ignoredDecisions ??= []).push({ ticket, authors });
     });
     if (forks.size > 0 || judged.size > 0) {
       state.recordTriageJudged(repo, forks);

@@ -43,6 +43,25 @@ describe("gatherStandup", () => {
     assert.equal(atlas.uiChanges, undefined);
   });
 
+  it("carries each ticket's author, and marks a ticket another account opened as not the developer's", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    tracker.addNeedsTriageTicket(PILOT, { number: issueNumber(1), title: "Mine" });
+    tracker.addNeedsTriageTicket(PILOT, { number: issueNumber(2), title: "Theirs" }, { author: "someone-else" });
+
+    const [pilot] = await gatherStandup({ tracker, repoHost }, [project(PILOT)], NOW);
+
+    assert.ok(pilot !== undefined && "waiting" in pilot);
+    assert.deepEqual(
+      pilot.waiting.issuesByLabel["needs-triage"].map(({ number, author, byDeveloper }) => ({ number, author, byDeveloper })),
+      [
+        { number: 1, author: "nadav-alon", byDeveloper: true },
+        { number: 2, author: "someone-else", byDeveloper: false },
+      ],
+    );
+    assert.match(renderStandup([pilot]), /"author":"someone-else","byDeveloper":false/);
+  });
+
   it("prints a design-review sharing the UX kind's base as same-as", async () => {
     const repoHost = new FakeRepoHost();
     repoHost.setFirstCommit(PILOT, FIRST);

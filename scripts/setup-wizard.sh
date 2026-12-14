@@ -184,7 +184,7 @@ finish() {
 # Set TOTAL_STAGES to match the stages you write.
 # ──────────────────────────────────────────────────────────────────────────
 
-TOTAL_STAGES=9
+TOTAL_STAGES=10
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$HOME/.side-projects-manager.env"
@@ -399,7 +399,38 @@ else
   note "skipped — run 'npm run new-project -- owner/repo \"idea\"' (or --existing) when ready."
 fi
 
-# ── Stage 8: the status line ────────────────────────────────────────────────
+# ── Stage 8: a project's own run credential ───────────────────────────────
+stage "Project credential"
+say "Optional, per project. Without one, that project's runs carry the"
+say "account-wide GH_TOKEN, and the morning summary warns you so. With one,"
+say "its implementation, apply-review and rebase runs carry only it."
+say "The registry stores just the variable's NAME; the token stays in $ENV_FILE."
+warn "must be FINE-GRAINED, scoped to that ONE repository."
+open_url "https://github.com/settings/personal-access-tokens/new"
+step "Resource owner: the repo's owner. Repository access: Only select"
+step "repositories → just that project's repo."
+step "Repository permissions: Contents → Read and write, Pull requests →"
+step "Read and write, Issues → Read and write. Nothing else."
+step "Workflows → Read and write ONLY if its runs must change .github/workflows"
+step "files; leave it off otherwise."
+if confirm "Register a project credential now?"; then
+  ask PROJECT_CREDENTIAL_REPO "owner/repo it is for:"
+  ask PROJECT_CREDENTIAL_NAME "Variable name to keep it under (upper case, e.g. GH_TOKEN_MYPROJECT):"
+  ask_secret PROJECT_CREDENTIAL_TOKEN "Paste the token (blank to skip):"
+  if [[ -n "$PROJECT_CREDENTIAL_NAME" && -n "$PROJECT_CREDENTIAL_TOKEN" ]]; then
+    write_env "$PROJECT_CREDENTIAL_NAME" "$PROJECT_CREDENTIAL_TOKEN"
+    if command -v crontab >/dev/null 2>&1; then
+      _crontab_upsert_var "$PROJECT_CREDENTIAL_NAME" "$PROJECT_CREDENTIAL_TOKEN"
+    fi
+    SKIPPED+=("add \"credential\": \"$PROJECT_CREDENTIAL_NAME\" to $PROJECT_CREDENTIAL_REPO's entry in registry.json — until then its runs still carry GH_TOKEN")
+  else
+    SKIPPED+=("project credential for $PROJECT_CREDENTIAL_REPO — mint one (see above), export it, and name it in registry.json")
+  fi
+else
+  note "skipped — each project keeps the account-wide GH_TOKEN until it has one."
+fi
+
+# ── Stage 9: the status line ────────────────────────────────────────────────
 stage "Status line"
 say "A status line for interactive sessions: the session's mode in colour, the"
 say "repo and branch, the model and spend, and whether the loop is halted or in"
@@ -414,7 +445,7 @@ else
   SKIPPED+=("status line — run 'node scripts/install-status-line.ts' from $REPO_DIR to see the mode and the loop's state")
 fi
 
-# ── Stage 9: the session mods under mods/ ─────────────────────────────────
+# ── Stage 10: the session mods under mods/ ─────────────────────────────────
 stage "Session mods"
 say "Each folder under mods/ with a plugin manifest is a session mod, such as"
 say "mods/mode-band, which draws a coloured band above the prompt naming the"

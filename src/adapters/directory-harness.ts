@@ -11,7 +11,7 @@ import type {
   StandardsPreset,
   UniformComparison,
 } from "../ports/index.ts";
-import { CI_FILE, PAGES_FILE, STANDARDS_FILE, UNIFORM_FILES, UnknownPreset } from "../ports/index.ts";
+import { CI_FILE, isMergeTrailer, PAGES_FILE, STANDARDS_FILE, UNIFORM_FILES, UnknownPreset } from "../ports/index.ts";
 import { MANAGER_HOME } from "./manager-home.ts";
 
 /** Where the generated, project-specific instructions go. */
@@ -36,7 +36,7 @@ const WORKFLOWS_DIRECTORY = ".github/workflows";
  * `package.json`, and a script the project does not define is skipped rather
  * than failed, so a pull request with nothing to check still goes green.
  */
-const CI_WORKFLOW = `name: CI
+export const CI_WORKFLOW = `name: CI
 
 on:
   pull_request:
@@ -49,10 +49,10 @@ jobs:
     name: Typecheck and test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - if: hashFiles('package.json') != ''
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.x
 
@@ -76,7 +76,7 @@ jobs:
  * itself is enabled on the repo separately; `configure-pages` finds no site
  * until it is.
  */
-const PAGES_WORKFLOW = `name: Pages
+export const PAGES_WORKFLOW = `name: Pages
 
 on:
   push:
@@ -99,10 +99,10 @@ jobs:
       name: github-pages
       url: \${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - if: hashFiles('package.json') != ''
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.x
 
@@ -113,16 +113,16 @@ jobs:
         run: npm run build
 
       - if: hashFiles('package.json') != ''
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
 
       - if: hashFiles('package.json') != ''
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: dist
 
       - if: hashFiles('package.json') != ''
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
 `;
 
 /**
@@ -245,6 +245,16 @@ export function directoryHarness(source: string = MANAGER_HOME): Harness {
       }
       return "different";
     },
+
+    async unvouchedUniform(files: string[]): Promise<string[]> {
+      const unvouched: string[] = [];
+      for (const file of files) {
+        if (!(await isVouchedFor(source, file))) {
+          unvouched.push(file);
+        }
+      }
+      return unvouched;
+    },
   };
 }
 
@@ -333,4 +343,32 @@ async function mastersVersions(source: string, file: string): Promise<Buffer[]> 
     }
   }
   return versions;
+}
+
+/**
+ * Whether the latest change to `file` on `source`'s `master` first-parent line
+ * was consented to: a merge commit whose body has a `Grant-Record:` trailer
+ * line, or a commit with a single parent, which is the developer committing
+ * directly. No history, no such commit or a path outside `UNIFORM_FILES` is
+ * not.
+ */
+async function isVouchedFor(source: string, file: string): Promise<boolean> {
+  if (!(UNIFORM_FILES as readonly string[]).includes(file)) {
+    return false;
+  }
+  try {
+    const { stdout } = await run("git", [
+      "-C", source, "log", "--first-parent", "--max-count=1", "--format=%P%x00%B", MASTER, "--", file,
+    ]);
+    if (stdout.trim() === "") {
+      return false;
+    }
+    const [parents = "", body = ""] = stdout.split("\0");
+    if (parents.trim().split(/\s+/).length < 2) {
+      return true;
+    }
+    return body.split("\n").some((line) => isMergeTrailer(line));
+  } catch {
+    return false;
+  }
 }

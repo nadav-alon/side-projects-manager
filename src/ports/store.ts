@@ -19,6 +19,7 @@ import type { ModelDefaults } from "./model-defaults.ts";
 import type { ModelName } from "./model-name.ts";
 import type { Priority } from "./priority.ts";
 import type { PullRequestUrl } from "./pull-request-url.ts";
+import type { ProjectCredential } from "./project-credential.ts";
 import type { ReadOnlyMount } from "./read-only-mount.ts";
 import type { RecordedDiscovery } from "./recorded-discovery.ts";
 import type { RepoSlug } from "./repo-slug.ts";
@@ -68,6 +69,12 @@ export interface RegisteredProject {
    * none, which is most of them.
    */
   mounts?: ReadOnlyMount[];
+  /**
+   * The project's own run credential (CONTEXT.md: Project credential), by the
+   * name of the variable that holds it. Absent for a project whose runs still
+   * carry the developer's account-wide one.
+   */
+  credential?: ProjectCredential;
 }
 
 /** What one run cost, kept so the reserve can be calibrated against real spend. */
