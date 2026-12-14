@@ -44,6 +44,8 @@ export interface TriageSweepOutcome {
   applied: AppliedTriage[];
   /** Tickets with decision-shaped comments it ignored because the developer did not write them, by author. */
   ignoredDecisions?: { ticket: Ticket; authors: string[] }[];
+  /** Tickets left unjudged because another account opened them, new or changed since the last sweep. */
+  unjudged?: { ticket: Ticket; author: string }[];
   /** Why the sweep could not finish, when it could not. */
   error?: string;
 }
@@ -70,13 +72,16 @@ export async function triageSweep(
     const judged = state.projectStates().get(repo)?.triageJudged ?? new Map<IssueNumber, Date>();
     const forks = new Map<IssueNumber, Date>();
     for (const candidate of await ports.tracker.listNeedsTriage(repo)) {
-      if (!isRepoOwner(repo, candidate.author)) {
-        // Not the developer's ticket: never judged, never recorded.
-        continue;
-      }
       const before = judged.get(candidate.ticket.number);
       if (before !== undefined && before.getTime() >= candidate.updatedAt.getTime()) {
         forks.set(candidate.ticket.number, before);
+        continue;
+      }
+      if (!isRepoOwner(repo, candidate.author)) {
+        // Not the developer's ticket: never judged. Recorded like a fork, so
+        // it is named once and again only when it changes.
+        (outcome.unjudged ??= []).push({ ticket: candidate.ticket, author: candidate.author ?? "" });
+        forks.set(candidate.ticket.number, candidate.updatedAt);
         continue;
       }
       try {

@@ -70,6 +70,20 @@ describe("triageSweep", () => {
     assert.deepEqual(outcome.applied, []);
   });
 
+  it("names a ticket another account opened once, and again only when it changes", async () => {
+    const w = world();
+    w.triage(7, { author: STRANGER });
+
+    const first = await w.sweep();
+    const second = await w.sweep();
+    w.tracker.touch({ repo: PILOT, number: issueNumber(7) }, new Date("2026-12-12T00:00:00.000Z"));
+    const third = await w.sweep();
+
+    assert.deepEqual(first.unjudged?.map(({ ticket, author }) => [ticket.number, author]), [[7, STRANGER]]);
+    assert.equal(second.unjudged, undefined);
+    assert.equal(third.unjudged?.length, 1);
+  });
+
   it("leaves a ticket a deleted account opened untouched and unjudged", async () => {
     const w = world();
     const ticket = w.triage(7, { author: "" });
