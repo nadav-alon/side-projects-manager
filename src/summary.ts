@@ -61,6 +61,7 @@ import { sizeProblem } from "./size-resolution.ts";
 import type { ProjectOutcome, ProjectVerdict } from "./selection.ts";
 import type { FreedWorkedTicket } from "./invocation-state.ts";
 import type {
+  Login,
   ApplyReviewTicket,
   IssueUrl,
   InvocationOutcome as JournaledInvocationOutcome,
@@ -82,6 +83,7 @@ import type {
   TranscriptPath,
 } from "./ports/index.ts";
 import {
+  GHOST_LOGIN,
   APPLIED_REVIEW_LABEL,
   APPLY_REVIEW_COMMENT,
   NEEDS_REBASE_LABEL,
@@ -1357,7 +1359,32 @@ function renderTriageSweepReport(outcomes: TriageSweepOutcome[]): SweepReport {
   const lines = outcomes.flatMap(({ applied }) =>
     applied.map(({ ticket, action, fact }) => `- ${ticket.repo}#${ticket.number} → ${triageActionText(action)}, because ${fact}`),
   );
-  return lines.length === 0 ? {} : { section: ["## Applied without asking", ...lines].join("\n") };
+  const ignored = renderIgnoredByAuthor(outcomes);
+  const sections = [
+    ...(lines.length === 0 ? [] : [["## Applied without asking", ...lines].join("\n")]),
+    ...(ignored.length === 0 ? [] : [["## Ignored: not the developer's", ...ignored].join("\n")]),
+  ];
+  return sections.length === 0 ? {} : { section: sections.join("\n\n") };
+}
+
+/** An account as the summary names it: GitHub's stand-in for a deleted one reads as that. */
+function accountText(author: Login): string {
+  return author === GHOST_LOGIN ? "a deleted account" : author;
+}
+
+/** What the triage sweep left out because the developer did not write it: counts and accounts, never text. */
+function renderIgnoredByAuthor(outcomes: TriageSweepOutcome[]): string[] {
+  return outcomes.flatMap(({ ignoredDecisions = [], unjudged = [] }) => [
+    ...unjudged.map(
+      ({ ticket, author }) =>
+        `- ${ticket.repo}#${ticket.number}: left unjudged, opened by ${accountText(author)}`,
+    ),
+    ...ignoredDecisions.map(({ ticket, authors }) => {
+      const accounts = [...new Set(authors)].map(accountText);
+      const noun = authors.length === 1 ? "decision comment" : "decision comments";
+      return `- ${ticket.repo}#${ticket.number}: ${authors.length} ${noun} by ${accounts.join(", ")}`;
+    }),
+  ]);
 }
 
 /**

@@ -82,6 +82,7 @@ import {
   repoOwner,
   isRepoOwner,
   isLogin,
+  GHOST_LOGIN,
 } from "../ports/index.ts";
 import type { SummaryTracker } from "../summary.ts";
 import { errorMessage } from "../error-message.ts";
@@ -804,6 +805,24 @@ export function ghIssueTracker(
         );
       }
       return answered === "true";
+    },
+
+    async ignoredDecisionAuthorsSince(ticket: IssueReference, since: Date): Promise<Login[]> {
+      const { stdout } = await execFileAsync("gh", [
+        "issue",
+        "view",
+        ...issueArgs(ticket),
+        "--json",
+        "comments",
+        "--jq",
+        `[.comments[] | select((.author.login // "" | ascii_downcase) != ${JSON.stringify(repoOwner(ticket.repo).toLowerCase())}) | select(.body | startswith("Decision (developer,")) | select(.createdAt >= "${since.toISOString().slice(0, 19)}Z") | .author.login // "${GHOST_LOGIN}"]`,
+      ]);
+      const where = `gh issue view ${ticket.repo}#${ticket.number}`;
+      const authors = parseJson(stdout, where);
+      if (!Array.isArray(authors) || !authors.every((author) => typeof author === "string" && isLogin(author))) {
+        throw new Error(`${where}: expected a list of logins, got ${stdout.trim()}`);
+      }
+      return authors as Login[];
     },
 
     async returnHandedBack(ticket: IssueReference): Promise<void> {
