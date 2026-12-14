@@ -95,6 +95,8 @@ import {
   grantsFor,
   TURBOABLE_LABEL,
   ticketReference,
+  grantRecordTrailer,
+  type MergeTrailer,
   tokenCount,
   type EffortLevel,
   type ModelName,
@@ -3461,10 +3463,19 @@ async function decideMerge(
 
   // Checks the caller's ready-mark already read are not waited on again, but
   // only when they are those of the head the merge pins.
-  return mergeWhenGreen(ports, ticket.pullRequest.url, implementation, (head) =>
-    readChecks !== undefined && readChecks.head === head
-      ? Promise.resolve(readChecks.checks)
-      : settledChecks(ports.repoHost, ports.clock, ticket.pullRequest.url, head),
+  return mergeWhenGreen(
+    ports,
+    ticket.pullRequest.url,
+    implementation,
+    (head) =>
+      readChecks !== undefined && readChecks.head === head
+        ? Promise.resolve(readChecks.checks)
+        : settledChecks(ports.repoHost, ports.clock, ticket.pullRequest.url, head),
+    // A merge on the manager's own repo only got here with a grant record, so
+    // the merge commit says so for a later reader of master's history.
+    context.requireGrantRecord === true
+      ? grantRecordTrailer(implementation)
+      : undefined,
   );
 }
 
@@ -3479,6 +3490,7 @@ async function mergeWhenGreen(
   pullRequest: PullRequestUrl,
   implementation: Ticket,
   readChecks: (head: CommitSha) => Promise<ChecksStatus>,
+  trailer?: MergeTrailer,
 ): Promise<MergeGate> {
   let head: CommitSha;
   try {
@@ -3503,7 +3515,7 @@ async function mergeWhenGreen(
     return leftForHuman(ports, pullRequest, "checks failing");
   }
   try {
-    await ports.repoHost.mergePullRequest(pullRequest, head);
+    await ports.repoHost.mergePullRequest(pullRequest, head, trailer);
     return { kind: "merged", implementationTicket: implementation };
   } catch (error: unknown) {
     return leftForHuman(ports, pullRequest, errorMessage(error));
