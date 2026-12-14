@@ -4,7 +4,7 @@ import { isModelName, type ModelName } from "./model-name.ts";
 import { isReleaseTag, type ReleaseTag } from "./release-tag.ts";
 import { pullRequestNumber, type PullRequestUrl } from "./pull-request-url.ts";
 import type { Login } from "./login.ts";
-import { isRepoSlug, sameRepo, type RepoSlug } from "./repo-slug.ts";
+import { isRepoOwner, isRepoSlug, sameRepo, type RepoSlug } from "./repo-slug.ts";
 import { isSize, largerSize, type Size } from "./size.ts";
 import {
   type GrantLabel,
@@ -451,6 +451,41 @@ export const SUPERTASK_LABEL = "supertask";
  */
 export function carriesSupertaskLabel(labels: Iterable<string>): boolean {
   return carriesLabel(labels, SUPERTASK_LABEL);
+}
+
+/**
+ * One edit of a ticket's title or body, by the account that made it — `null`
+ * for an account GitHub no longer has.
+ */
+export interface ContentEdit {
+  by: Login | null;
+  at: Date;
+}
+
+/**
+ * The edit that makes a ticket something other than what the developer
+ * approved: the last edit in `edits` (any order) when `by` is not the
+ * developer, who owns `repo`, and it came after `readyAt`, the instant
+ * `ready-for-agent` was last applied. Undefined where the last edit is the
+ * developer's, where there is none after the label, or where `readyAt` is
+ * unknown — a ticket never labelled has nothing approved to differ from.
+ * Relabelling puts `readyAt` after the edit, which is how the developer
+ * approves it as it now reads.
+ */
+export function foreignEditSinceReady(
+  repo: RepoSlug,
+  readyAt: Date | undefined,
+  edits: readonly ContentEdit[],
+): ContentEdit | undefined {
+  if (readyAt === undefined) {
+    return undefined;
+  }
+  const last = [...edits].sort((a, b) => a.at.getTime() - b.at.getTime()).at(-1);
+  return last !== undefined &&
+    last.at.getTime() > readyAt.getTime() &&
+    !isRepoOwner(repo, last.by)
+    ? last
+    : undefined;
 }
 
 /** Whether a label timeline event added or removed the label. */
@@ -1251,6 +1286,13 @@ export interface IssueTracker {
    * re-filing something that then needs doing again. None is a normal answer.
    */
   listOpenDiscoveredTickets(ticket: Ticket): Promise<DiscoveredTicketSummary[]>;
+  /**
+   * The last edit of `ticket`'s title or body when an account other than the
+   * developer made it after `ready-for-agent` was last applied — see
+   * {@link foreignEditSinceReady}; undefined otherwise. Reads nothing for a
+   * repo where no account but the developer can edit.
+   */
+  foreignEditSinceReady(ticket: IssueReference): Promise<ContentEdit | undefined>;
   /**
    * Whether `ticket` had turboable consent at `instant`, read from its label
    * timeline rather than its current labels, and checked against `spans` —

@@ -406,7 +406,10 @@ never shortened to "ready".
 _Avoid_: ready, agent-ready, afk-ready
 
 **Eligible**:
-Carrying the ready-for-agent label. The only tickets the loop may select.
+Carrying the ready-for-agent label. The only tickets the loop may select — and not one whose title or
+body was last edited by an account other than the developer after the label was applied: selection
+hands it back, with a comment naming the edit. The developer relabelling it, after reading the edit,
+makes it eligible again. Where no account but the developer can edit, nothing extra is read.
 _Avoid_: available, valid, approved
 
 **Model label**:
@@ -449,7 +452,8 @@ _Avoid_: needs-human, manual, blocked (a blocked ticket is something else)
 **Hand back**:
 What the loop does with a ticket whose run gave up, finished, or filed a blocking discovery, or
 whose model it cannot use — a model refusal, or model labels that name no one usable model — or
-whose size label names no size the budget document knows, or, for a rebase ticket, whose pull
+whose size label names no size the budget document knows, or whose title or body another account
+edited after it was labelled ready-for-agent, or, for a rebase ticket, whose pull
 request the repo host never settles as conflicting or not: a comment saying what happened, and a
 move from ready-for-agent to ready-for-human. Also the whole of the no-retry rule, since a ticket
 without ready-for-agent is not eligible the next morning. Only those: a run that was an

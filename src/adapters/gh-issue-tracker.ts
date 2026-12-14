@@ -18,6 +18,7 @@ import type {
   IssueTracker,
   IssueUrl,
   LabelAction,
+  ContentEdit,
   LabelTimelineEvent,
   OpenIssues,
   PullRequestBinding,
@@ -39,6 +40,7 @@ import { LABEL_DESCRIPTIONS, TRACKER_LABEL_DESCRIPTIONS } from "../project-label
 import {
   ANNOUNCEMENT_MARKER,
   BUMP_TICKET_LABELS,
+  foreignEditSinceReady,
   isDiscoveredWhileWorking,
   READY_FOR_AGENT_LABEL,
   NEEDS_TRIAGE_LABEL,
@@ -541,6 +543,26 @@ export function ghIssueTracker(
         "number,title,body",
       ]);
       return discoveredTicketsIn(stdout, ticket);
+    },
+
+    async foreignEditSinceReady(ticket: IssueReference): Promise<ContentEdit | undefined> {
+      if (await onlyDeveloperCanEdit(ticket.repo)) {
+        return undefined;
+      }
+      const { stdout } = await execFileAsync("gh", [
+        "api",
+        "graphql",
+        "-f",
+        `query=${EDIT_HISTORY_QUERY}`,
+        "-f",
+        `owner=${ticket.repo.slice(0, ticket.repo.indexOf("/"))}`,
+        "-f",
+        `name=${ticket.repo.slice(ticket.repo.indexOf("/") + 1)}`,
+        "-F",
+        `number=${ticket.number}`,
+      ]);
+      const { readyAt, edits } = editHistoryIn(stdout, ticket);
+      return foreignEditSinceReady(ticket.repo, readyAt, edits);
     },
 
     async wasTurboableAt(
@@ -1866,6 +1888,71 @@ function parseIssues(stdout: string, repo: RepoSlug): AuthoredIssue[] {
   return parseIssueList(parseJson(stdout, where), where, (fields) => parseLogin(fields["author"])).map(
     ({ issue, extra: author }) => ({ issue, author }),
   );
+}
+
+/**
+ * One read of an issue's title and body edits, newest first, and of its
+ * label events, newest last, as GraphQL reports them; the REST timeline
+ * carries no edits.
+ */
+const EDIT_HISTORY_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      userContentEdits(first: 100) { nodes { createdAt editor { login } } }
+      timelineItems(itemTypes: [LABELED_EVENT], last: 100) {
+        nodes { ... on LabeledEvent { createdAt label { name } } }
+      }
+    }
+  }
+}`;
+
+const soleEditorByRepo = new Map<RepoSlug, Promise<boolean>>();
+
+/**
+ * Whether no account but the developer can edit in `repo`: its collaborators
+ * are the developer alone. Read once per repo and kept; a repo whose
+ * collaborators cannot be read is taken to have other editors.
+ */
+function onlyDeveloperCanEdit(repo: RepoSlug): Promise<boolean> {
+  let known = soleEditorByRepo.get(repo);
+  if (known === undefined) {
+    known = execFileAsync("gh", ["api", `repos/${repo}/collaborators`, "--paginate", "--jq", ".[].login"]).then(
+      ({ stdout }) =>
+        stdout
+          .split("\n")
+          .filter((line) => line.trim().length > 0)
+          .every((account) => isRepoOwner(repo, account.trim())),
+      () => false,
+    );
+    soleEditorByRepo.set(repo, known);
+  }
+  return known;
+}
+
+/** The instant `ready-for-agent` was last applied and every title and body edit, from `EDIT_HISTORY_QUERY`'s answer. */
+function editHistoryIn(
+  stdout: string,
+  ticket: IssueReference,
+): { readyAt: Date | undefined; edits: ContentEdit[] } {
+  const where = `gh api graphql (edit history of ${ticket.repo}#${ticket.number})`;
+  const issue = (
+    parseJson(stdout, where) as {
+      data?: { repository?: { issue?: Record<string, { nodes?: Record<string, unknown>[] } | undefined> } };
+    }
+  ).data?.repository?.issue;
+  if (issue === undefined || issue === null) {
+    throw new Error(`${where}: no such issue.`);
+  }
+  const edits = (issue["userContentEdits"]?.nodes ?? []).map((node) => ({
+    by: parseLogin(node["editor"]),
+    at: expectTimestamp(expectField(node["createdAt"], "string", "createdAt", where), where),
+  }));
+  const readyAt = (issue["timelineItems"]?.nodes ?? [])
+    .filter((node) => (node["label"] as { name?: unknown } | undefined)?.name === READY_FOR_AGENT_LABEL)
+    .map((node) => expectTimestamp(expectField(node["createdAt"], "string", "createdAt", where), where))
+    .sort((a, b) => a.getTime() - b.getTime())
+    .at(-1);
+  return { readyAt, edits };
 }
 
 function parseJson(stdout: string, where: string): unknown {

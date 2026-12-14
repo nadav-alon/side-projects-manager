@@ -2,6 +2,7 @@ import type {
   AppName,
   ApplyReviewTicket,
   BumpTicketText,
+  ContentEdit,
   DiscoveredTicketRequest,
   FindingTicketRequest,
   DiscoveredTicketSummary,
@@ -37,6 +38,7 @@ import {
   ANNOUNCEMENT_MARKER,
   BUMP_TICKET_LABELS,
   latestAnnouncementIn,
+  foreignEditSinceReady,
   READY_FOR_AGENT_LABEL,
   READY_FOR_HUMAN_LABEL,
   NEEDS_TRIAGE_LABEL,
@@ -798,6 +800,37 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     at: Date,
   ): void {
     this.recordLabelEvent(ticket, TURBOABLE_LABEL, action, at);
+  }
+
+  readonly #readyLabelled = new Map<string, Date>();
+  readonly #contentEdits = new Map<string, ContentEdit[]>();
+  readonly #soleEditorRepos = new Set<RepoSlug>();
+  /** How many times `foreignEditSinceReady` read an edit history, as the real tracker would pay for. */
+  editHistoryReads = 0;
+
+  /** Records that `ready-for-agent` was last applied to `ticket` at `at`. */
+  recordReadyLabelled(ticket: IssueReference, at: Date): void {
+    this.#readyLabelled.set(ticketReference(ticket), at);
+  }
+
+  /** Records an edit of `ticket`'s title or body by `by` at `at`. */
+  recordContentEdit(ticket: IssueReference, by: string | null, at: Date): void {
+    const key = ticketReference(ticket);
+    this.#contentEdits.set(key, [...(this.#contentEdits.get(key) ?? []), { by: by === null ? null : login(by), at }]);
+  }
+
+  /** Says nobody but the developer can edit in `repo`, so reading an edit history there is never needed. */
+  restrictEditsToDeveloper(repo: RepoSlug): void {
+    this.#soleEditorRepos.add(repo);
+  }
+
+  async foreignEditSinceReady(ticket: IssueReference): Promise<ContentEdit | undefined> {
+    if (this.#soleEditorRepos.has(ticket.repo)) {
+      return undefined;
+    }
+    this.editHistoryReads += 1;
+    const key = ticketReference(ticket);
+    return foreignEditSinceReady(ticket.repo, this.#readyLabelled.get(key), this.#contentEdits.get(key) ?? []);
   }
 
   /** As `recordTurboableEvent`, for any `GrantLabel`. */

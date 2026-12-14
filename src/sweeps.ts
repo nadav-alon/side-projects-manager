@@ -4,6 +4,7 @@ import { pendingMergeSweep, pendingReadySweep, type MorningLoopPorts } from "./m
 import { announcementSweep } from "./announcement-sweep.ts";
 import { triageSweep, type TriageSweepOutcome } from "./triage-sweep.ts";
 import { grantSweep } from "./grant-sweep.ts";
+import { foreignEditSweep, type ForeignEditSweepOutcome } from "./foreign-edit-sweep.ts";
 import { recordedDiscoverySweep } from "./recorded-discovery-sweep.ts";
 import { packageBumpSweep, type PackageBumpOutcome } from "./package-bump-sweep.ts";
 import { conflictSweep, type ConflictSweepOutcome } from "./conflict-sweep.ts";
@@ -207,6 +208,31 @@ export const SWEEPS: readonly Sweep[] = [
       turn: pendingMergeSweep(ports, state, handOff.settledMerges),
       report: () => settledMergesReport(handOff.settledMerges),
     }),
+  },
+  {
+    // First of the scan sweeps: a ticket handed back here is no longer
+    // eligible, so the scan reads the listing again and selects without it.
+    name: "foreign edit sweep",
+    runs: "each selection scan",
+    start: () => {
+      const outcomes: ForeignEditSweepOutcome[] = [];
+      const cleared = new Set<string>();
+      return {
+        run: async ({ ports, project, open }) => {
+          const swept = await foreignEditSweep(ports.tracker, project.repo, open, cleared);
+          outcomes.push(swept);
+          return { listingChanged: swept.handedBack.length > 0 };
+        },
+        report: () => {
+          const waiting = outcomes.flatMap(({ handedBack }) =>
+            handedBack.map(
+              ({ ticket }) => `- ${ticket.repo}#${ticket.number} handed back: edited by another account after ready-for-agent`,
+            ),
+          );
+          return waiting.length === 0 ? {} : { waiting };
+        },
+      };
+    },
   },
   {
     // Before selection, over the listing the scan read: a pull request it
