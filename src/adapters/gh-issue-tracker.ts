@@ -167,7 +167,8 @@ export function ghIssueTracker(
       const tagLookups = new Map<string, Promise<boolean>>();
       const issues = await Promise.all(
         listed.slice(0, OPEN_ISSUE_READ_LIMIT).map(
-          async ({ issue: { body, blockedBy, parent, labels, ...issue }, author }) => {
+          async ({ issue: raw, author }) => {
+            const { body, blockedBy, parent, labels, ...issue } = raw;
             const stillBlocking = await asyncFilter(
               blockedBy,
               async (blocker) =>
@@ -1829,13 +1830,22 @@ interface RawBlocker extends RawLinkedIssue {
 }
 
 /**
- * `gh --json number,title,body,blockedBy,parent,labels`: a JSON array of
- * `{ number, title, body, blockedBy, parent, labels }`.
+ * An open issue as `gh issue list` reports it, with the account that opened it
+ * (`null` for one GitHub no longer has).
  */
-function parseIssues(stdout: string, repo: RepoSlug): { issue: RawIssue; author: Login | null }[] {
+interface AuthoredIssue {
+  issue: RawIssue;
+  author: Login | null;
+}
+
+/**
+ * `gh --json number,title,body,blockedBy,parent,labels,author`: a JSON array of
+ * `{ number, title, body, blockedBy, parent, labels, author }`.
+ */
+function parseIssues(stdout: string, repo: RepoSlug): AuthoredIssue[] {
   const where = `gh issue list --repo ${repo}`;
   return parseIssueList(parseJson(stdout, where), where, (fields) => parseLogin(fields["author"])).map(
-    ({ issue, extra }) => ({ issue, author: extra }),
+    ({ issue, extra: author }) => ({ issue, author }),
   );
 }
 
