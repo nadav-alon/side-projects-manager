@@ -191,6 +191,51 @@ describe("uniformSyncSweep", () => {
       assert.deepEqual(repoHost.merged, []);
     });
 
+    it("labels it ready-for-human, unmerged, saying why, when a file's change on the manager was not consented to", async () => {
+      const { repoHost, harness, merge } = turbo();
+      harness.unvouched.add(STALE[0] ?? "");
+
+      const outcome = await uniformSyncSweep({ repoHost, harness }, PILOT, merge);
+
+      assert.equal(outcome.result.kind, "left-for-human");
+      assert.match(
+        outcome.result.kind === "left-for-human" ? outcome.result.reason : "",
+        /docs\/agents\/coding-standards\.md.*grant record/,
+      );
+      assert.deepEqual(repoHost.merged, []);
+      assert.deepEqual(repoHost.labelled, [
+        { pullRequest: FakeRepoHost.PROPOSED_PULL_REQUEST, label: READY_FOR_HUMAN_PULL_REQUEST_LABEL },
+      ]);
+    });
+
+    it("asks about the pull request's paths, and names only the unvouched one in the reason", async () => {
+      const { repoHost, harness, merge } = turbo();
+      const vouched = STALE[0] ?? "";
+      const unvouched = "docs/agents/domain.md";
+      repoHost.setPullRequestFiles(FakeRepoHost.PROPOSED_PULL_REQUEST, [
+        { path: vouched, content: CURRENT },
+        { path: unvouched, content: CURRENT },
+      ]);
+      harness.unvouched.add(unvouched);
+
+      const outcome = await uniformSyncSweep({ repoHost, harness }, PILOT, merge);
+
+      assert.deepEqual(harness.vouchAsked, [[vouched, unvouched]]);
+      const reason = outcome.result.kind === "left-for-human" ? outcome.result.reason : "";
+      assert.ok(reason.includes(unvouched));
+      assert.ok(!reason.includes(vouched));
+      assert.deepEqual(repoHost.merged, []);
+    });
+
+    it("asks about the pull request's paths and merges when all are vouched for", async () => {
+      const { repoHost, harness, merge } = turbo();
+
+      const outcome = await uniformSyncSweep({ repoHost, harness }, PILOT, merge);
+
+      assert.deepEqual(harness.vouchAsked, [[STALE[0] ?? ""]]);
+      assert.equal(outcome.result.kind, "merged");
+    });
+
     it("labels it ready-for-human when the pull request deletes a file", async () => {
       const { repoHost, harness, merge } = turbo();
       repoHost.setPullRequestFiles(FakeRepoHost.PROPOSED_PULL_REQUEST, [{ path: STALE[0] ?? "" }]);

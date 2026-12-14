@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import { releaseTag } from "./release-tag.ts";
 import { issueNumber } from "./issue-number.ts";
+import { login } from "./login.ts";
 import {
   bumpTicketTitle,
   isBumpTicketFor,
@@ -67,6 +68,7 @@ function openIssue(
         : { priority: ticketPriority(facts.priority) }),
     },
     eligible: true,
+    author: login("nadav-alon"),
     labels: [],
     openBlockers: (facts.blockers ?? []).map((number) => ({ repo: PILOT, number: issueNumber(number) })),
     openBlockerNumbers: (facts.blockers ?? []).map(issueNumber),

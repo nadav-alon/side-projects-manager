@@ -453,3 +453,61 @@ describe("scaffolding a Pages deploy workflow", () => {
     assert.ok(scaffold.paths.includes(CI_FILE));
   });
 });
+
+describe("which uniform files the developer consented to on the manager", () => {
+  const FILE = UNIFORM_FILES[0];
+
+  /** A source whose `FILE` was last changed on master by a merge with `body`, or by a direct commit when undefined. */
+  async function sourceChangedBy(body: string | undefined): Promise<string> {
+    const source = await mkdtemp(path.join(tmpdir(), "harness-source-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", source, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+    git("init", "--quiet", "--initial-branch", "master");
+    await mkdir(path.join(source, path.dirname(FILE)), { recursive: true });
+    await writeFile(path.join(source, FILE), "old\n");
+    git("add", "--all");
+    git("commit", "--quiet", "--message", "first");
+    if (body === undefined) {
+      await writeFile(path.join(source, FILE), "new\n");
+      git("commit", "--quiet", "--all", "--message", "direct");
+      return source;
+    }
+    git("checkout", "--quiet", "-b", "work");
+    await writeFile(path.join(source, FILE), "new\n");
+    git("commit", "--quiet", "--all", "--message", "work");
+    git("checkout", "--quiet", "master");
+    git("merge", "--quiet", "--no-ff", "--message", body, "work");
+    return source;
+  }
+
+  it("vouches for a file a merge with a Grant-Record trailer changed", async () => {
+    const source = await sourceChangedBy("Merge work\n\nGrant-Record: o/r#7");
+    assert.deepEqual(await directoryHarness(source).unvouchedUniform([FILE]), []);
+  });
+
+  it("vouches for a file the developer committed directly", async () => {
+    const source = await sourceChangedBy(undefined);
+    assert.deepEqual(await directoryHarness(source).unvouchedUniform([FILE]), []);
+  });
+
+  it("does not vouch for a file a merge without the trailer changed", async () => {
+    const source = await sourceChangedBy("Merge work");
+    assert.deepEqual(await directoryHarness(source).unvouchedUniform([FILE]), [FILE]);
+  });
+
+  it("does not vouch for a file when the source has no master", async () => {
+    const source = await mkdtemp(path.join(tmpdir(), "harness-source-"));
+    execFileSync("git", ["-C", source, "init", "--quiet", "--initial-branch", "trunk"]);
+    assert.deepEqual(await directoryHarness(source).unvouchedUniform([FILE]), [FILE]);
+  });
+
+  it("does not vouch for a file when the source is not a git directory", async () => {
+    const source = await mkdtemp(path.join(tmpdir(), "harness-source-"));
+    assert.deepEqual(await directoryHarness(source).unvouchedUniform([FILE]), [FILE]);
+  });
+
+  it("does not vouch for a path outside the uniform files", async () => {
+    const source = await sourceChangedBy(undefined);
+    assert.deepEqual(await directoryHarness(source).unvouchedUniform(["README.md"]), ["README.md"]);
+  });
+});

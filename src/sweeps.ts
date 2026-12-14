@@ -9,7 +9,7 @@ import { packageBumpSweep, type PackageBumpOutcome } from "./package-bump-sweep.
 import { conflictSweep, type ConflictSweepOutcome } from "./conflict-sweep.ts";
 import { specReviewSweep, type SpecReviewSweepOutcome } from "./spec-review-sweep.ts";
 import type { SelectionPorts } from "./selection.ts";
-import type { PullRequestUrl, RegisteredProject } from "./ports/index.ts";
+import type { PullRequestUrl, RegisteredProject, RepoSlug } from "./ports/index.ts";
 import type { OpenIssues } from "./ports/issue-tracker.ts";
 import type { SettledMerge, SettledReady } from "./iteration-outcome.ts";
 import {
@@ -20,6 +20,7 @@ import {
   settledReadiesReport,
   specReviewSweepReport,
   triageSweepReport,
+  unscopedProjectsReport,
   uniformSyncSweepReport,
   type ProjectFailingWorkflow,
   type SweepReport,
@@ -142,6 +143,11 @@ export const SWEEPS: readonly Sweep[] = [
     name: "failing workflows",
     runs: "once per invocation",
     run: async ({ ports }) => failingWorkflowsReport(await failingWorkflowsAll(ports)),
+  },
+  {
+    name: "unscoped projects",
+    runs: "once per invocation",
+    run: async ({ ports }) => unscopedProjectsReport(await unscopedProjectsAll(ports)),
   },
   {
     // Pruned on the same once-per-invocation footing: a closed ticket's grant
@@ -316,6 +322,18 @@ async function failingWorkflowsAll(ports: MorningLoopPorts): Promise<ProjectFail
     }
   }
   return failing;
+}
+
+/**
+ * The non-paused registered projects whose registry entry names no project
+ * credential, in registry order: the ones whose runs still carry the
+ * developer's account-wide one.
+ */
+async function unscopedProjectsAll(ports: MorningLoopPorts): Promise<RepoSlug[]> {
+  const registry = await ports.store.loadRegistry();
+  return registry
+    .filter((project) => !project.paused && project.credential === undefined)
+    .map((project) => project.repo);
 }
 
 /**

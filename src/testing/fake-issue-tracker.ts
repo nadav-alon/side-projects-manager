@@ -71,6 +71,7 @@ import {
   repoOwner,
   isRepoOwner,
   login,
+  type Login,
   type RepoOwner,
   grantConsentAt,
 } from "../ports/index.ts";
@@ -196,6 +197,8 @@ interface Stored {
   notPlanned?: boolean;
   /** The plain comments posted on the issue, in order. */
   comments?: string[];
+  /** The account that opened the ticket (`null`: one GitHub no longer has), where `setAuthor` said so. */
+  author?: string | null;
   /** Who opened a needs-triage ticket and who wrote each comment it was seeded with, where a test said so. */
   triage?: { openedBy: string; comments: { author: string; body: string }[] };
   /** When the issue was filed: the epoch, long ago, unless a test said otherwise. */
@@ -399,6 +402,14 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     this.#subIssueLinks.set(key, links);
   }
 
+  /** Has `ticket` opened by `author`, `null` for an account GitHub no longer has. */
+  setAuthor(ticket: IssueReference, author: string | null): void {
+    const entry = this.#find(ticket);
+    if (entry !== undefined) {
+      entry.author = author;
+    }
+  }
+
   /**
    * Puts `label` on `ticket`, the way the developer labels a ticket by hand —
    * a model label, say. Read on the next `listOpenIssues`, not before.
@@ -599,6 +610,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
           ...(openBlockers > 0 && { openBlockers }),
         },
         eligible: carriesReadyForAgent(entry.labels),
+        author: authorOf(entry, repo),
         labels: [...entry.labels],
         // `addBlockedTicket`'s bare count (`staticBlockers`) names no blocker,
         // so it counts towards `ticket.openBlockers` but is absent here.
@@ -1055,6 +1067,12 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     );
   }
 
+  async ignoredDecisionAuthorsSince(ticket: IssueReference, since: Date): Promise<Login[]> {
+    return (this.#developerDecisions.get(ticketReference(ticket)) ?? [])
+      .filter(({ at, author }) => !isRepoOwner(ticket.repo, author) && at.getTime() >= since.getTime())
+      .map(({ author }) => login(author));
+  }
+
   /** Swaps `ready-for-human` for `ready-for-agent`, as the real tracker does. */
   async returnHandedBack(ticket: IssueReference): Promise<void> {
     this.removeLabel(ticket, READY_FOR_HUMAN_LABEL);
@@ -1084,7 +1102,8 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       return [
         {
           ticket,
-          author: login(entry.triage?.openedBy ?? repoOwner(repo)),
+          // An empty `openedBy` stands for an account since deleted, which the real tracker reads as `null`.
+          author: entry.triage?.openedBy === "" ? null : login(entry.triage?.openedBy ?? repoOwner(repo)),
           body: entry.body ?? "",
           comments: (entry.triage?.comments ?? (entry.comments ?? []).map((body) => ({ author: repoOwner(repo), body })))
             .filter(({ author }) => isRepoOwner(repo, author))
@@ -1290,4 +1309,10 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       entry.closedAt = at;
     }
   }
+}
+
+/** The account that opened `entry`: the one a test set, else the triage seed's, else `repo`'s owner. */
+function authorOf(entry: Stored, repo: RepoSlug): Login | null {
+  const author = entry.author !== undefined ? entry.author : (entry.triage?.openedBy ?? repoOwner(repo));
+  return author === null ? null : login(author);
 }
