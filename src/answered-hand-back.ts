@@ -1,5 +1,5 @@
 import { errorMessage } from "./error-message.ts";
-import type { Clock, IssueTracker, Store } from "./ports/index.ts";
+import type { Clock, IssueTracker, Login, Store } from "./ports/index.ts";
 import { grantTurboable } from "./grant.ts";
 import { READY_FOR_HUMAN_LABEL, ticketKey, ticketReference, type RecordedDiscovery, type RepoSlug, type Ticket } from "./ports/index.ts";
 import type { AppliedTriage } from "./triage-sweep.ts";
@@ -31,7 +31,7 @@ export async function returnAnsweredHandBacks(
   ports: AnsweredHandBackPorts,
   repo: RepoSlug,
   onApplied: (applied: AppliedTriage) => Promise<void>,
-  onIgnored: (ticket: Ticket, authors: string[]) => void = () => {},
+  onIgnored: (ticket: Ticket, authors: Login[]) => void = () => {},
 ): Promise<void> {
   try {
     const all = (await ports.store.loadRecordedDiscoveries()).filter((discovery) => discovery.repo === repo);
@@ -55,11 +55,9 @@ export async function returnAnsweredHandBacks(
       }
       try {
         const filedAt = new Date(Math.min(...discoveries.map(({ filedAt: at }) => at.getTime())));
-        const ignored = await ports.tracker.ignoredDecisionAuthorsSince(issue.ticket, filedAt);
-        if (ignored.length > 0) {
-          onIgnored(issue.ticket, ignored);
-        }
-        if (!(await ports.tracker.hasDeveloperDecisionSince(issue.ticket, filedAt))) {
+        const answered = await ports.tracker.hasDeveloperDecisionSince(issue.ticket, filedAt);
+        await reportIgnored(ports, issue.ticket, filedAt, onIgnored);
+        if (!answered) {
           continue;
         }
         // Granted first, as standup does, so the ticket is never ready without it.
@@ -83,5 +81,22 @@ export async function returnAnsweredHandBacks(
     }
   } catch (error: unknown) {
     console.warn(`Could not return the answered hand-backs of ${repo}: ${errorMessage(error)}`);
+  }
+}
+
+/** Reports the accounts whose decision comments were ignored; a read that fails is warned about and reports none, never stopping the return. */
+async function reportIgnored(
+  ports: AnsweredHandBackPorts,
+  ticket: Ticket,
+  since: Date,
+  onIgnored: (ticket: Ticket, authors: Login[]) => void,
+): Promise<void> {
+  try {
+    const ignored = await ports.tracker.ignoredDecisionAuthorsSince(ticket, since);
+    if (ignored.length > 0) {
+      onIgnored(ticket, ignored);
+    }
+  } catch (error: unknown) {
+    console.warn(`Could not name the ignored decision comments of ${ticketReference(ticket)}: ${errorMessage(error)}`);
   }
 }

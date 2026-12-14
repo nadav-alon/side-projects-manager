@@ -1,4 +1,5 @@
 import type {
+  Login,
   AppName,
   ApplyReviewTicket,
   BumpTicketText,
@@ -1055,10 +1056,10 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     );
   }
 
-  async ignoredDecisionAuthorsSince(ticket: IssueReference, since: Date): Promise<string[]> {
+  async ignoredDecisionAuthorsSince(ticket: IssueReference, since: Date): Promise<Login[]> {
     return (this.#developerDecisions.get(ticketReference(ticket)) ?? [])
       .filter(({ at, author }) => !isRepoOwner(ticket.repo, author) && at.getTime() >= since.getTime())
-      .map(({ author }) => author);
+      .map(({ author }) => login(author));
   }
 
   /** Swaps `ready-for-human` for `ready-for-agent`, as the real tracker does. */
@@ -1090,7 +1091,8 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
       return [
         {
           ticket,
-          author: login(entry.triage?.openedBy ?? repoOwner(repo)),
+          // An empty `openedBy` stands for an account since deleted, which the real tracker reads as `null`.
+          author: entry.triage?.openedBy === "" ? null : login(entry.triage?.openedBy ?? repoOwner(repo)),
           body: entry.body ?? "",
           comments: (entry.triage?.comments ?? (entry.comments ?? []).map((body) => ({ author: repoOwner(repo), body })))
             .filter(({ author }) => isRepoOwner(repo, author))

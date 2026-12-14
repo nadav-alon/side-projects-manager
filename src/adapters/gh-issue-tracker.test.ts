@@ -3718,7 +3718,7 @@ describe("ghIssueTracker.ignoredDecisionAuthorsSince", () => {
       spawnSync("jq", ["-c", jq], { input: JSON.stringify({ comments }), encoding: "utf8" }).stdout.trim();
 
     assert.equal(run([comment("nadav-alon"), comment("Nadav-Alon")]), "[]");
-    assert.equal(run([comment("someone-else"), comment(null)]), '["someone-else",""]');
+    assert.equal(run([comment("someone-else"), comment(null)]), '["someone-else","ghost"]');
     assert.equal(run([comment("someone-else", "just a note"), comment("x", undefined, "2026-12-09T09:00:00Z")]), "[]");
   });
 });
