@@ -4031,6 +4031,18 @@ describe("triageSweepReport", () => {
     );
   });
 
+  it("names an ignored decision-shaped comment by ticket, count and author, never its text", () => {
+    const ticket = { repo: PILOT, number: issueNumber(7), title: "T" };
+    const report = triageSweepReport([
+      { repo: PILOT, applied: [], ignoredDecisions: [{ ticket, authors: ["someone-else", "someone-else", "third"] }] },
+    ]);
+
+    assert.equal(
+      report.section,
+      ["## Ignored: not the developer's", "- nadav-alon/pilot#7: 3 decision comments by someone-else, third"].join("\n"),
+    );
+  });
+
   it("reports nothing when nothing was applied", () => {
     assert.deepEqual(triageSweepReport([{ repo: PILOT, applied: [] }]), {});
   });

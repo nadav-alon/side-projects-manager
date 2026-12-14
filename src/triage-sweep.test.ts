@@ -154,7 +154,7 @@ describe("triageSweep", () => {
     const w = world();
     const ticket = w.triage(7);
     w.triageJudge.answers(7, { kind: "ready-for-agent", fact: "one seam" });
-    const failing = { labelGranted: (t: Ticket, l: Parameters<FakeIssueTracker["labelGranted"]>[1]) => w.tracker.labelGranted(t, l), listOpenIssues: (r: typeof PILOT) => w.tracker.listOpenIssues(r), hasDeveloperDecisionSince: (t: Ticket, s: Date) => w.tracker.hasDeveloperDecisionSince(t, s), returnHandedBack: (t: Ticket) => w.tracker.returnHandedBack(t), listNeedsTriage: (r: typeof PILOT) => w.tracker.listNeedsTriage(r), moveOutOfTriage: (t: Ticket, d: Parameters<FakeIssueTracker["moveOutOfTriage"]>[1]) => w.tracker.moveOutOfTriage(t, d), blockOnIfOpen: (t: Ticket, b: Parameters<FakeIssueTracker["blockOnIfOpen"]>[1]) => w.tracker.blockOnIfOpen(t, b), comment: () => Promise.reject(new Error("comment down")) };
+    const failing = { labelGranted: (t: Ticket, l: Parameters<FakeIssueTracker["labelGranted"]>[1]) => w.tracker.labelGranted(t, l), listOpenIssues: (r: typeof PILOT) => w.tracker.listOpenIssues(r), hasDeveloperDecisionSince: (t: Ticket, s: Date) => w.tracker.hasDeveloperDecisionSince(t, s), ignoredDecisionAuthorsSince: (t: Ticket, s: Date) => w.tracker.ignoredDecisionAuthorsSince(t, s), returnHandedBack: (t: Ticket) => w.tracker.returnHandedBack(t), listNeedsTriage: (r: typeof PILOT) => w.tracker.listNeedsTriage(r), moveOutOfTriage: (t: Ticket, d: Parameters<FakeIssueTracker["moveOutOfTriage"]>[1]) => w.tracker.moveOutOfTriage(t, d), blockOnIfOpen: (t: Ticket, b: Parameters<FakeIssueTracker["blockOnIfOpen"]>[1]) => w.tracker.blockOnIfOpen(t, b), comment: () => Promise.reject(new Error("comment down")) };
     const state = invocationState({ store: new FakeStore() }, { projects: new Map() }, day("2026-12-11"), () => ({}));
 
     const outcome = await triageSweep({ tracker: failing, triageJudge: w.triageJudge, clock: w.clock, store: w.store }, state, PILOT);
@@ -239,6 +239,27 @@ describe("triageSweep", () => {
       assert.deepEqual(outcome.applied, []);
     });
 
+    it("names the ticket and the account behind each ignored decision-shaped comment, not its text", async () => {
+      const w = world();
+      const ticket = await handedBack(w, 5);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, STRANGER);
+      w.tracker.addDeveloperDecision(ticket, new Date("2026-12-09T09:00:00.000Z"), STRANGER);
+
+      const outcome = await w.sweep();
+
+      assert.deepEqual(outcome.ignoredDecisions?.map(({ ticket: t, authors }) => [t.number, authors]), [[5, [STRANGER]]]);
+    });
+
+    it("reports nothing ignored when only the developer decided", async () => {
+      const w = world();
+      const ticket = await handedBack(w, 5);
+      w.tracker.addDeveloperDecision(ticket, ANSWERED, OWNER);
+
+      const outcome = await w.sweep();
+
+      assert.equal(outcome.ignoredDecisions, undefined);
+    });
+
     it("matches the developer's login without regard to case", async () => {
       const w = world();
       const ticket = await handedBack(w, 5);
@@ -298,7 +319,7 @@ describe("triageSweep", () => {
       const w = world();
       const ticket = await handedBack(w, 5);
       w.tracker.addDeveloperDecision(ticket, ANSWERED, OWNER);
-      const failing = { labelGranted: (t: Ticket, l: Parameters<FakeIssueTracker["labelGranted"]>[1]) => w.tracker.labelGranted(t, l), listOpenIssues: (r: typeof PILOT) => w.tracker.listOpenIssues(r), hasDeveloperDecisionSince: (t: Ticket, s: Date) => w.tracker.hasDeveloperDecisionSince(t, s), returnHandedBack: (t: Ticket) => w.tracker.returnHandedBack(t), listNeedsTriage: (r: typeof PILOT) => w.tracker.listNeedsTriage(r), moveOutOfTriage: (t: Ticket, d: Parameters<FakeIssueTracker["moveOutOfTriage"]>[1]) => w.tracker.moveOutOfTriage(t, d), blockOnIfOpen: (t: Ticket, b: Parameters<FakeIssueTracker["blockOnIfOpen"]>[1]) => w.tracker.blockOnIfOpen(t, b), comment: () => Promise.reject(new Error("comment down")) };
+      const failing = { labelGranted: (t: Ticket, l: Parameters<FakeIssueTracker["labelGranted"]>[1]) => w.tracker.labelGranted(t, l), listOpenIssues: (r: typeof PILOT) => w.tracker.listOpenIssues(r), hasDeveloperDecisionSince: (t: Ticket, s: Date) => w.tracker.hasDeveloperDecisionSince(t, s), ignoredDecisionAuthorsSince: (t: Ticket, s: Date) => w.tracker.ignoredDecisionAuthorsSince(t, s), returnHandedBack: (t: Ticket) => w.tracker.returnHandedBack(t), listNeedsTriage: (r: typeof PILOT) => w.tracker.listNeedsTriage(r), moveOutOfTriage: (t: Ticket, d: Parameters<FakeIssueTracker["moveOutOfTriage"]>[1]) => w.tracker.moveOutOfTriage(t, d), blockOnIfOpen: (t: Ticket, b: Parameters<FakeIssueTracker["blockOnIfOpen"]>[1]) => w.tracker.blockOnIfOpen(t, b), comment: () => Promise.reject(new Error("comment down")) };
       const state = invocationState({ store: w.store }, { projects: new Map() }, day("2026-12-11"), () => ({}));
 
       await triageSweep({ tracker: failing, triageJudge: w.triageJudge, clock: w.clock, store: w.store }, state, PILOT);

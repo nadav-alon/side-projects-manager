@@ -1511,6 +1511,15 @@ export interface IssueTracker {
   hasDeveloperDecisionSince(ticket: IssueReference, since: Date): Promise<boolean>;
 
   /**
+   * The accounts behind the decision-shaped comments on `ticket` — opening
+   * with `Decision (developer,`, posted at or after `since` — that
+   * `hasDeveloperDecisionSince` ignores because the developer did not write
+   * them: one entry per comment, oldest first, `""` for an account GitHub no
+   * longer has. Never the comments' text.
+   */
+  ignoredDecisionAuthorsSince(ticket: IssueReference, since: Date): Promise<string[]>;
+
+  /**
    * Puts a handed-back `ticket` back in the queue: takes `ready-for-human`
    * off it and puts `ready-for-agent` on, and touches nothing else — never a
    * grant, which only a developer gives.

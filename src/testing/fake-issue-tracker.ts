@@ -1055,6 +1055,12 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     );
   }
 
+  async ignoredDecisionAuthorsSince(ticket: IssueReference, since: Date): Promise<string[]> {
+    return (this.#developerDecisions.get(ticketReference(ticket)) ?? [])
+      .filter(({ at, author }) => !isRepoOwner(ticket.repo, author) && at.getTime() >= since.getTime())
+      .map(({ author }) => author);
+  }
+
   /** Swaps `ready-for-human` for `ready-for-agent`, as the real tracker does. */
   async returnHandedBack(ticket: IssueReference): Promise<void> {
     this.removeLabel(ticket, READY_FOR_HUMAN_LABEL);

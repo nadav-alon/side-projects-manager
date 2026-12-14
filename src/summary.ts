@@ -1357,7 +1357,23 @@ function renderTriageSweepReport(outcomes: TriageSweepOutcome[]): SweepReport {
   const lines = outcomes.flatMap(({ applied }) =>
     applied.map(({ ticket, action, fact }) => `- ${ticket.repo}#${ticket.number} → ${triageActionText(action)}, because ${fact}`),
   );
-  return lines.length === 0 ? {} : { section: ["## Applied without asking", ...lines].join("\n") };
+  const ignored = renderIgnoredByAuthor(outcomes);
+  const sections = [
+    ...(lines.length === 0 ? [] : [["## Applied without asking", ...lines].join("\n")]),
+    ...(ignored.length === 0 ? [] : [["## Ignored: not the developer's", ...ignored].join("\n")]),
+  ];
+  return sections.length === 0 ? {} : { section: sections.join("\n\n") };
+}
+
+/** What the triage sweep left out because the developer did not write it: counts and accounts, never text. */
+function renderIgnoredByAuthor(outcomes: TriageSweepOutcome[]): string[] {
+  return outcomes.flatMap(({ ignoredDecisions = [] }) =>
+    ignoredDecisions.map(({ ticket, authors }) => {
+      const accounts = [...new Set(authors)].map((author) => (author === "" ? "a deleted account" : author));
+      const noun = authors.length === 1 ? "decision comment" : "decision comments";
+      return `- ${ticket.repo}#${ticket.number}: ${authors.length} ${noun} by ${accounts.join(", ")}`;
+    }),
+  );
 }
 
 /** The report of the failing-workflow read: one waiting bullet per failing workflow. */

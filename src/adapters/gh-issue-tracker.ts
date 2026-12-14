@@ -804,6 +804,24 @@ export function ghIssueTracker(
       return answered === "true";
     },
 
+    async ignoredDecisionAuthorsSince(ticket: IssueReference, since: Date): Promise<string[]> {
+      const { stdout } = await execFileAsync("gh", [
+        "issue",
+        "view",
+        ...issueArgs(ticket),
+        "--json",
+        "comments",
+        "--jq",
+        `[.comments[] | select((.author.login // "" | ascii_downcase) != ${JSON.stringify(repoOwner(ticket.repo).toLowerCase())}) | select(.body | startswith("Decision (developer,")) | select(.createdAt >= "${since.toISOString().slice(0, 19)}Z") | .author.login // ""]`,
+      ]);
+      const where = `gh issue view ${ticket.repo}#${ticket.number}`;
+      const authors = parseJson(stdout, where);
+      if (!Array.isArray(authors) || authors.some((author) => typeof author !== "string")) {
+        throw new Error(`${where}: expected a list of logins, got ${stdout.trim()}`);
+      }
+      return authors as string[];
+    },
+
     async returnHandedBack(ticket: IssueReference): Promise<void> {
       await ensureLabel(ticket.repo, READY_FOR_AGENT_LABEL);
       await execFileAsync("gh", [

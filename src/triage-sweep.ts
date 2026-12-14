@@ -42,6 +42,8 @@ export interface AppliedTriage {
 export interface TriageSweepOutcome {
   repo: RepoSlug;
   applied: AppliedTriage[];
+  /** Tickets with decision-shaped comments it ignored because the developer did not write them, by author. */
+  ignoredDecisions?: { ticket: Ticket; authors: string[] }[];
   /** Why the sweep could not finish, when it could not. */
   error?: string;
 }
@@ -104,6 +106,8 @@ export async function triageSweep(
     await returnAnsweredHandBacks(ports, repo, async (applied) => {
       outcome.applied.push(applied);
       await comment(ports, applied);
+    }, (ticket, authors) => {
+      (outcome.ignoredDecisions ??= []).push({ ticket, authors });
     });
     if (forks.size > 0 || judged.size > 0) {
       state.recordTriageJudged(repo, forks);
