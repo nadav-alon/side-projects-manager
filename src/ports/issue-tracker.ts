@@ -736,6 +736,9 @@ export function reviewApp(body: string): AppName | undefined {
  *
  * `labels` are the names of every label it carries, as listed.
  *
+ * `author` is the account that opened it; `null` for an account GitHub no
+ * longer has.
+ *
  * `openBlockers` are the still-open issues blocking it, each by repo and
  * number, in this repo or another, in the order the tracker lists them. Unlike
  * `openBlockerNumbers`, the ones elsewhere are named too.
@@ -748,6 +751,7 @@ export function reviewApp(body: string): AppName | undefined {
 export interface OpenIssue {
   ticket: Ticket;
   eligible: boolean;
+  author: Login | null;
   parent?: IssueNumber;
   labels: readonly string[];
   openBlockers: readonly IssueReference[];

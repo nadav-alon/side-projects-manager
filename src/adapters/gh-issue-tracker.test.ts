@@ -1427,7 +1427,7 @@ describe("ghIssueTracker.listOpenIssues — review tickets", () => {
     assert.ok(list);
     assert.equal(
       valueOf(list, "--json"),
-      "number,title,body,blockedBy,parent,labels",
+      "number,title,body,blockedBy,parent,labels,author",
     );
   });
 });
