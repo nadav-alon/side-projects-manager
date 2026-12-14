@@ -1,9 +1,9 @@
-import { login } from "./login.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { releaseTag } from "./release-tag.ts";
 import { issueNumber } from "./issue-number.ts";
+import { login } from "./login.ts";
 import {
   bumpTicketTitle,
   isBumpTicketFor,
