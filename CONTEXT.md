@@ -331,7 +331,9 @@ files** is refused rather than synced, so the developer's own edit is never over
 push the repo host refuses, or a checkout refused this way, is carried into the summary rather than
 failing the invocation. For a turbo project the sweep goes one step further and merges the pull
 request it proposed, in the same sweep, once its checks read green and its diff touches only
-**Uniform files**, each byte for byte the manager's own; otherwise it labels the pull request
+**Uniform files**, each byte for byte the manager's own, and each one's latest change on the manager's
+default branch reached it through a merge carrying a `Grant-Record:` trailer or a commit by the
+developer directly; otherwise it labels the pull request
 `ready-for-human`, or — when the manager's copy has moved on since — leaves it for the next sweep to
 propose again. A sync pull request labelled `ready-for-human` is left alone and named in the
 summary each run. See ADR 0011.
