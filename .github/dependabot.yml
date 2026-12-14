@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # Keeps the revision pins in .github/workflows current: each update rewrites
+  # the commit and the version in its trailing comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
