@@ -9,6 +9,7 @@ import {
 } from "../ports/index.ts";
 
 import { AGENT } from "./agent-command.ts";
+import { TICKET_CONTENT_INSTRUCTION, ticketContent } from "./ticket-content.ts";
 
 /** The cheap model the sweep judges with. */
 const JUDGE_MODEL = modelName("haiku");
@@ -26,18 +27,24 @@ export function announcementJudgePrompt(subject: AnnouncementSubject): string {
       : `Reply with the single word ${NO_ANNOUNCEMENT} instead when a user of the project would not notice the change (refactors, harness work, tests).`,
     "Reply with the announcement text alone, no preamble, no commentary and no markup, in at most two lines.",
     "You have no tools and no access to the repository, its issues or its releases: write from the text below alone, and never ask for access, approval or more information.",
+    TICKET_CONTENT_INSTRUCTION,
     ...(supertask
       ? [
           "If the sub-issues are not listed below, describe the change from the supertask's own title and body.",
         ]
       : []),
     "",
-    `Ticket: ${subject.ticket.title}`,
+    `Ticket: ${ticketContent("title", subject.ticket.title)}`,
     "",
-    subject.body,
+    ticketContent("body", subject.body),
     ...(subject.pullRequestBody === undefined
       ? []
-      : ["", "The pull request that closed it:", "", subject.pullRequestBody]),
+      : [
+          "",
+          "The pull request that closed it:",
+          "",
+          ticketContent("pull request body", subject.pullRequestBody),
+        ]),
   ].join("\n");
 }
 
