@@ -36,7 +36,7 @@ const WORKFLOWS_DIRECTORY = ".github/workflows";
  * `package.json`, and a script the project does not define is skipped rather
  * than failed, so a pull request with nothing to check still goes green.
  */
-const CI_WORKFLOW = `name: CI
+export const CI_WORKFLOW = `name: CI
 
 on:
   pull_request:
@@ -49,10 +49,10 @@ jobs:
     name: Typecheck and test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - if: hashFiles('package.json') != ''
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.x
 
@@ -76,7 +76,7 @@ jobs:
  * itself is enabled on the repo separately; `configure-pages` finds no site
  * until it is.
  */
-const PAGES_WORKFLOW = `name: Pages
+export const PAGES_WORKFLOW = `name: Pages
 
 on:
   push:
@@ -99,10 +99,10 @@ jobs:
       name: github-pages
       url: \${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - if: hashFiles('package.json') != ''
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.x
 
@@ -113,16 +113,16 @@ jobs:
         run: npm run build
 
       - if: hashFiles('package.json') != ''
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
 
       - if: hashFiles('package.json') != ''
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: dist
 
       - if: hashFiles('package.json') != ''
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
 `;
 
 /**

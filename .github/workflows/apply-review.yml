@@ -10,7 +10,7 @@ on:
 
 permissions:
   issues: write
-  pull-requests: write
+  pull-requests: read
 
 jobs:
   apply-review:
@@ -205,7 +205,7 @@ jobs:
           if grep -qiE '403|Resource not accessible' <<<"$stderr"; then
             # The permissions: entry the refused call is covered by.
             case "$command" in
-              *"gh pr "*) entry="pull-requests: write" ;;
+              *"gh pr "*) entry="pull-requests: read" ;;
               *) entry="issues: write" ;;
             esac
             body="Can't open an apply-review ticket: the workflow's \`GITHUB_TOKEN\` was refused \`$entry\`. The workflow asks for it under \`permissions:\`, so the repository's or organization's Actions settings are withholding it (Settings → Actions → General → Workflow permissions)."
