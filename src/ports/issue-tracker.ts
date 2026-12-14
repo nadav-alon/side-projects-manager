@@ -736,6 +736,9 @@ export function reviewApp(body: string): AppName | undefined {
  *
  * `labels` are the names of every label it carries, as listed.
  *
+ * `author` is the account that opened it; `null` for an account GitHub no
+ * longer has.
+ *
  * `openBlockers` are the still-open issues blocking it, each by repo and
  * number, in this repo or another, in the order the tracker lists them. Unlike
  * `openBlockerNumbers`, the ones elsewhere are named too.
@@ -748,6 +751,7 @@ export function reviewApp(body: string): AppName | undefined {
 export interface OpenIssue {
   ticket: Ticket;
   eligible: boolean;
+  author: Login | null;
   parent?: IssueNumber;
   labels: readonly string[];
   openBlockers: readonly IssueReference[];
@@ -1509,6 +1513,15 @@ export interface IssueTracker {
    * that fails throws, since it says nothing about the ticket.
    */
   hasDeveloperDecisionSince(ticket: IssueReference, since: Date): Promise<boolean>;
+
+  /**
+   * The accounts behind the decision-shaped comments on `ticket` — opening
+   * with `Decision (developer,`, posted at or after `since` — that
+   * `hasDeveloperDecisionSince` ignores because the developer did not write
+   * them: one entry per comment, oldest first, `GHOST_LOGIN` for an account GitHub no
+   * longer has. Never the comments' text.
+   */
+  ignoredDecisionAuthorsSince(ticket: IssueReference, since: Date): Promise<Login[]>;
 
   /**
    * Puts a handed-back `ticket` back in the queue: takes `ready-for-human`

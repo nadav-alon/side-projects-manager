@@ -1427,7 +1427,7 @@ describe("ghIssueTracker.listOpenIssues — review tickets", () => {
     assert.ok(list);
     assert.equal(
       valueOf(list, "--json"),
-      "number,title,body,blockedBy,parent,labels",
+      "number,title,body,blockedBy,parent,labels,author",
     );
   });
 });
@@ -3698,6 +3698,28 @@ describe("ghIssueTracker.hasDeveloperDecisionSince", () => {
     await recordingGh(t, `case "$1 $2" in "issue view") echo false ;; esac`);
 
     assert.equal(await ghIssueTracker().hasDeveloperDecisionSince(TICKET, SINCE), false);
+  });
+});
+
+describe("ghIssueTracker.ignoredDecisionAuthorsSince", () => {
+  const TICKET = { repo: repoSlug("nadav-alon/pilot"), number: issueNumber(7) };
+  const SINCE = new Date("2026-12-10T09:00:00.000Z");
+
+  it("keeps only decision-shaped comments from other accounts since the date, as their logins", async (t) => {
+    const gh = await recordingGh(t, `case "$1 $2" in "issue view") echo '[]' ;; esac`);
+    assert.deepEqual(await ghIssueTracker().ignoredDecisionAuthorsSince(TICKET, SINCE), []);
+    const jq = valueOf(callWith(await gh.calls(), "issue", "view", "7"), "--jq") ?? "";
+    const comment = (login: string | null, body = "Decision (developer, 2026-12-11): go", createdAt = "2026-12-11T09:00:00Z") => ({
+      author: login === null ? null : { login },
+      body,
+      createdAt,
+    });
+    const run = (comments: unknown[]) =>
+      spawnSync("jq", ["-c", jq], { input: JSON.stringify({ comments }), encoding: "utf8" }).stdout.trim();
+
+    assert.equal(run([comment("nadav-alon"), comment("Nadav-Alon")]), "[]");
+    assert.equal(run([comment("someone-else"), comment(null)]), '["someone-else","ghost"]');
+    assert.equal(run([comment("someone-else", "just a note"), comment("x", undefined, "2026-12-09T09:00:00Z")]), "[]");
   });
 });
 

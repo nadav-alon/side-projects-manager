@@ -1011,6 +1011,16 @@ runs, so a retry, a resume or a re-queue after hand-back keeps its mounts writab
 when the sweep finds the ticket closed.
 _Avoid_: write mount, rw mount, writable registry
 
+**Project credential**:
+The GitHub token a project's own implementation, apply-review and rebase runs carry, in place of the
+developer's account-wide `GH_TOKEN`. The registry's `credential` field names it by the variable
+that holds it, never by value; the token stays in the manager home's environment, outside any mount.
+A project whose entry names none still runs on the account-wide one, and the summary warns once for
+it under "Runs not yet scoped". A run whose named variable is unset does not start, rather than fall
+back. A review, spec review, ux review or design review never carries it: those keep the review
+credential, `GH_REVIEW_TOKEN`.
+_Avoid_: project token, scoped token, per-repo token
+
 ### Budget
 
 **Budget gate**:

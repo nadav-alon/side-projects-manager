@@ -10,7 +10,7 @@ Two phases: a **standup** report, then **rapid fire** through what only the deve
 
 Run `npm run standup` and read the JSON on stdout: one entry per unpaused repo in `registry.json`. An entry is either `{repo, error}`, a project whose read failed (report the error as that project's item and go on), or:
 
-- `waiting`: the open pull requests (`draft`, `merge`, `labels`), `issuesByLabel` (the open issues carrying each triage label), `truncated` (more open issues than were read, so say the list is only the newest), `blockedTickets` (`ready-for-agent` tickets with an open blocker), and `unreadyBlockers` (the open issues in that repo that block another open issue without being `ready-for-agent`, each with its `labels` and its own `blockers`).
+- `waiting`: the open pull requests (`draft`, `merge`, `labels`), `issuesByLabel` (the open issues carrying each triage label; every ticket listed here or below carries `author`, the account that opened it, `null` for one GitHub no longer has, and `byDeveloper`, whether that account is the developer), `truncated` (more open issues than were read, so say the list is only the newest), `blockedTickets` (`ready-for-agent` tickets with an open blocker), and `unreadyBlockers` (the open issues in that repo that block another open issue without being `ready-for-agent`, each with its `labels` and its own `blockers`).
 - `uiChanges`, only for a repo `registry.json` marks `ui: true`, keyed by review kind (`ux-review`, `design-review`). Each is `{outcome: "open-review", review}` (a review of that kind is open: no offer), `{outcome: "recent-review", review, filedAt}` (the newest ticket of that kind, open or closed, was filed less than 7 days ago: no offer, here or in rapid fire) or `{outcome: "changes", base, files, pin?, tooBig}`: `base` is the commit the changes are counted from, `files` the UI files (`.tsx`, `.css`, `.html`) changed since, each `{path, status?, previous?, additions?, deletions?}` and no patch, `pin` the household-ui pin change `{from, to}` (a tag, or `null` where the pin was added or removed; absent where it is unchanged), and `tooBig` set when the compare was cut off (offer the review anyway, naming the cut-off; the command names no file). An empty `files` with no `pin` is no change. The `design-review` kind may instead be `{outcome: "same-as", kind: "ux-review"}`: both kinds were `changes` from one `base`, so it reads the named kind's `base`, `files`, `pin` and `tooBig`, yet stays its own offer with its own summary. A repo whose `registry.json` entry lists `apps` has `uiChangesByApp` instead: the same pair of kinds per app name, each app its own series (its own open review, 7-day gap and `base`, and only the UI files under `apps/<name>/` and `ui/`). The output is one line of compact JSON.
 
 The command does not do the following; these stay steps of this skill:
@@ -42,12 +42,14 @@ Three buckets, each item a link-worthy `repo#n` with the one fact that makes it 
 
 ## 3. Rapid fire
 
-First apply every **forced** item without asking: one whose facts on the tracker leave a single action, so the question would only ever get its `(Rec)` ticked. The forced items are exactly these:
+First apply every **forced** item without asking: one whose facts on the tracker leave a single action, so the question would only ever get its `(Rec)` ticked. The forced items are exactly these, and only for tickets the developer opened (`byDeveloper`):
 
 - A `needs-triage` ticket that is one seam (`docs/agents/ticket-scope.md`), has its acceptance criteria written and leaves no question open in its body or comments → `ready-for-agent`, granted `turboable` first on a turbo project, one `npm run grant` per ticket.
 - A `needs-triage` ticket whose work only a person can do (hardware, the host, live secrets, a purchase, a release in a paused repo) → `ready-for-human`.
 - A blocker a ticket names in its text without the `blocked_by` edge → the edge.
 - A duplicate with a clear survivor; a loop summary already read; a ticket whose premise dissolved (see below) → its action.
+
+A ticket whose `byDeveloper` is false is never forced, whatever its facts: a ticket another account opened gets no label, grant, edge or closing unasked. It is a fork, shown with its author named (`repo#n, opened by <author>`) so the developer sees who is asking; a `null` author (an account GitHub no longer has) reads `opened by an account GitHub no longer has`, and is `byDeveloper: false`, so it is never forced either.
 
 Anything else is a **fork** and gets asked: choosing scope or priority, closing or dropping work the ticket still wants, spending money, an answer against an ADR, a UX or design review offer, a point the ticket marks assumed or unconfirmed, and any item where two actions stay live. When unsure, it is a fork.
 
