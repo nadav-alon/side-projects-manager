@@ -1,3 +1,4 @@
+import { login } from "./login.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
@@ -67,6 +68,7 @@ function openIssue(
         : { priority: ticketPriority(facts.priority) }),
     },
     eligible: true,
+    author: login("nadav-alon"),
     labels: [],
     openBlockers: (facts.blockers ?? []).map((number) => ({ repo: PILOT, number: issueNumber(number) })),
     openBlockerNumbers: (facts.blockers ?? []).map(issueNumber),

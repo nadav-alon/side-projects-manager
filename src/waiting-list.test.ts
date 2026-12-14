@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { issueNumber, pullRequestLabel, pullRequestUrl, repoSlug } from "./ports/index.ts";
+import { issueNumber, login, pullRequestLabel, pullRequestUrl, repoOwner, repoSlug, type Ticket } from "./ports/index.ts";
 import { FakeIssueTracker } from "./testing/fake-issue-tracker.ts";
 import { FakeRepoHost } from "./testing/fake-repo-host.ts";
-import { gatherWaitingList } from "./waiting-list.ts";
+import { gatherWaitingList, type WaitingTicket } from "./waiting-list.ts";
 
 const PILOT = repoSlug("nadav-alon/pilot");
 const ATLAS = repoSlug("nadav-alon/atlas");
+
+/** `ticket` as the waiting list reports one the repo's owner opened. */
+function byOwner(ticket: Ticket): WaitingTicket {
+  return { ...ticket, author: login(repoOwner(ticket.repo)), byDeveloper: true };
+}
 
 describe("gatherWaitingList", () => {
   it("reports each project's open pull requests, with draft, mergeability and labels", async () => {
@@ -63,15 +68,29 @@ describe("gatherWaitingList", () => {
     const waiting = await gatherWaitingList({ tracker, repoHost }, [PILOT, ATLAS]);
 
     assert.deepEqual(waiting[0]?.issuesByLabel, {
-      "needs-triage": [triage],
+      "needs-triage": [byOwner(triage)],
       "needs-info": [],
-      "needs-grilling": [grilling],
-      "ready-for-agent": [ready],
-      "ready-for-human": [human],
+      "needs-grilling": [byOwner(grilling)],
+      "ready-for-agent": [byOwner(ready)],
+      "ready-for-human": [byOwner(human)],
     });
     // `plain` is an enhancement with no parent, so it reads back announceable.
-    assert.deepEqual(waiting[0]?.unlabelled, [bare, { ...plain, announceable: true }]);
+    assert.deepEqual(waiting[0]?.unlabelled, [byOwner(bare), byOwner({ ...plain, announceable: true })]);
     assert.deepEqual(waiting[1]?.issuesByLabel["ready-for-agent"]?.map(({ title }) => title), ["Elsewhere"]);
+  });
+
+  it("names each ticket's author, and marks one the developer did not open", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const own = tracker.addNeedsTriageTicket(PILOT, { number: issueNumber(1), title: "Own" });
+    const stranger = tracker.addNeedsTriageTicket(PILOT, { number: issueNumber(2), title: "Stranger's" }, { author: "someone-else" });
+
+    const [waiting] = await gatherWaitingList({ tracker, repoHost }, [PILOT]);
+
+    assert.deepEqual(waiting?.issuesByLabel["needs-triage"], [
+      byOwner(own),
+      { ...stranger, author: login("someone-else"), byDeveloper: false },
+    ]);
   });
 
   it("names the open blockers of each ready-for-agent ticket, with their repo, and not a closed one", async () => {
