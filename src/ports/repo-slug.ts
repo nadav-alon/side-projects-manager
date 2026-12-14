@@ -52,6 +52,14 @@ export function repoOwner(repo: RepoSlug): RepoOwner {
   return repo.slice(0, repo.indexOf("/")) as RepoOwner;
 }
 
+/**
+ * Whether the account `login` owns `repo`: the developer, as the code checks
+ * it. GitHub logins compare case-insensitively.
+ */
+export function isRepoOwner(repo: RepoSlug, account: string | null): boolean {
+  return account !== null && account.toLowerCase() === repoOwner(repo).toLowerCase();
+}
+
 /** Narrows `value` to a `RepoSlug`, throwing if it is not shaped like one. */
 export function repoSlug(value: string): RepoSlug {
   if (!isRepoSlug(value)) {

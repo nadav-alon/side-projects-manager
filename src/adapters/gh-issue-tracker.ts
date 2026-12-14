@@ -25,6 +25,7 @@ import type {
   RebaseTicket,
   UiReviewTicketRecord,
   UiReviewKind,
+  Login,
   RepoSlug,
   ReviewTicket,
   GrantRecord,
@@ -79,6 +80,8 @@ import {
   grantConsentAt,
   releaseTagOfTitle,
   repoOwner,
+  isRepoOwner,
+  isLogin,
 } from "../ports/index.ts";
 import type { SummaryTracker } from "../summary.ts";
 import { errorMessage } from "../error-message.ts";
@@ -304,11 +307,12 @@ export function ghIssueTracker(
         "--limit",
         String(OPEN_ISSUE_READ_LIMIT),
         "--json",
-        "number,title,body,blockedBy,parent,labels,comments,updatedAt",
+        "number,title,body,blockedBy,parent,labels,comments,updatedAt,author",
       ], { maxBuffer: CLOSED_ISSUE_READ_MAX_BUFFER });
       const where = `gh issue list --repo ${repo}`;
       return parseIssueList(parseJson(stdout, where), where, (fields, at) => ({
-        comments: parseCommentBodies(fields["comments"], at),
+        author: parseLogin(fields["author"]),
+        comments: parseComments(fields["comments"], at),
         updatedAt: parseInstantField(fields["updatedAt"], "updatedAt", at),
       })).map(({ issue: { body, blockedBy, parent, labels, ...issue }, extra }) => {
         const openBlockers = blockedBy
@@ -322,8 +326,9 @@ export function ghIssueTracker(
             ...(isAnnounceable(labels, parent !== null) && { announceable: true as const }),
             ...(openBlockers.length > 0 && { openBlockers: openBlockers.length }),
           },
+          author: extra.author,
           body,
-          comments: extra.comments,
+          comments: extra.comments.filter(({ author }) => isRepoOwner(repo, author)).map(({ body }) => body),
           openBlockers,
           updatedAt: extra.updatedAt,
         };
@@ -2072,8 +2077,14 @@ function expectIssueNumber(
   return number;
 }
 
-/** The bodies of the comments `gh` reports on an issue, oldest first. */
-function parseCommentBodies(value: unknown, at: string): string[] {
+/** The login of a `gh` author object, or `null` for an account GitHub no longer has. */
+function parseLogin(author: unknown): Login | null {
+  const name = (author as { login?: unknown } | null | undefined)?.login;
+  return typeof name === "string" && isLogin(name) ? name : null;
+}
+
+/** Each comment `gh` reports on an issue, with its author, oldest first. */
+function parseComments(value: unknown, at: string): { author: Login | null; body: string }[] {
   if (!Array.isArray(value)) {
     throw new Error(`${at}: "comments" must be an array.`);
   }
@@ -2081,6 +2092,15 @@ function parseCommentBodies(value: unknown, at: string): string[] {
     if (typeof comment !== "object" || comment === null) {
       throw new Error(`${at}: comment ${index + 1} must be an object.`);
     }
-    return expectField((comment as Record<string, unknown>).body, "string", "comments.body", at);
+    const fields = comment as Record<string, unknown>;
+    return {
+      author: parseLogin(fields.author),
+      body: expectField(fields.body, "string", "comments.body", at),
+    };
   });
+}
+
+/** The bodies of the comments `gh` reports on an issue, oldest first. */
+function parseCommentBodies(value: unknown, at: string): string[] {
+  return parseComments(value, at).map(({ body }) => body);
 }

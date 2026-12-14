@@ -3,6 +3,7 @@ import { isIssueNumber, type IssueNumber } from "./issue-number.ts";
 import { isModelName, type ModelName } from "./model-name.ts";
 import { isReleaseTag, type ReleaseTag } from "./release-tag.ts";
 import { pullRequestNumber, type PullRequestUrl } from "./pull-request-url.ts";
+import type { Login } from "./login.ts";
 import { isRepoSlug, sameRepo, type RepoSlug } from "./repo-slug.ts";
 import { isSize, largerSize, type Size } from "./size.ts";
 import {
@@ -814,12 +815,15 @@ export interface ClosedForAnnouncement {
 
 /**
  * One open ticket carrying `needs-triage`, as the triage sweep reads it: the
- * ticket, its body, every comment on it (oldest first), the open blockers it
- * already has an edge to, and when it last changed — which a comment, a
+ * ticket, the account that opened it, its body, the developer's comments on it
+ * (oldest first; comments by any other account are never listed), the open
+ * blockers it already has an edge to, and when it last changed — which a comment, a
  * label or an edit all move.
  */
 export interface TriageCandidate {
   ticket: Ticket;
+  /** The account that opened the ticket; `null` for an account GitHub no longer has. */
+  author: Login | null;
   body: string;
   comments: readonly string[];
   openBlockers: readonly IssueReference[];
