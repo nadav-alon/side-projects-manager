@@ -93,6 +93,47 @@ describe("gatherWaitingList", () => {
     ]);
   });
 
+  it("reads a ticket with no author as not the developer's, and an owner's login in another case as the developer's", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const gone = tracker.addNeedsTriageTicket(PILOT, { number: issueNumber(1), title: "Gone" });
+    tracker.setAuthor(gone, null);
+    const shouted = tracker.addNeedsTriageTicket(PILOT, { number: issueNumber(2), title: "Shouted" });
+    tracker.setAuthor(shouted, repoOwner(PILOT).toUpperCase());
+
+    const [waiting] = await gatherWaitingList({ tracker, repoHost }, [PILOT]);
+
+    assert.deepEqual(waiting?.issuesByLabel["needs-triage"], [
+      { ...gone, author: null, byDeveloper: false },
+      { ...shouted, author: login(repoOwner(PILOT).toUpperCase()), byDeveloper: true },
+    ]);
+  });
+
+  it("carries the author on a blocked ticket and on its unready blocker", async () => {
+    const tracker = new FakeIssueTracker();
+    const repoHost = new FakeRepoHost();
+    const root = tracker.addIneligibleTicket(PILOT, { number: issueNumber(1), title: "Root" });
+    const blocked = tracker.addEligibleTicket(PILOT, {
+      number: issueNumber(2),
+      title: "Blocked",
+      openBlockerNumbers: [root.number],
+    });
+    tracker.setAuthor(root, "someone-else");
+    tracker.setAuthor(blocked, "someone-else");
+
+    const [waiting] = await gatherWaitingList({ tracker, repoHost }, [PILOT]);
+
+    const stranger = { author: login("someone-else"), byDeveloper: false };
+    assert.deepEqual(
+      waiting?.blockedTickets.map(({ ticket: { number, author, byDeveloper } }) => ({ number, author, byDeveloper })),
+      [{ number: blocked.number, ...stranger }],
+    );
+    assert.deepEqual(
+      waiting?.unreadyBlockers.map(({ ticket: { number, author, byDeveloper } }) => ({ number, author, byDeveloper })),
+      [{ number: root.number, ...stranger }],
+    );
+  });
+
   it("names the open blockers of each ready-for-agent ticket, with their repo, and not a closed one", async () => {
     const tracker = new FakeIssueTracker();
     const repoHost = new FakeRepoHost();
