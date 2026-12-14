@@ -805,6 +805,7 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
   readonly #readyLabelled = new Map<string, Date>();
   readonly #contentEdits = new Map<string, ContentEdit[]>();
   readonly #soleEditorRepos = new Set<RepoSlug>();
+  readonly #openedBy = new Map<string, Login | null>();
   /** How many times `foreignEditSinceReady` read an edit history, as the real tracker would pay for. */
   editHistoryReads = 0;
 
@@ -824,8 +825,16 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
     this.#soleEditorRepos.add(repo);
   }
 
-  async foreignEditSinceReady(ticket: IssueReference): Promise<ContentEdit | undefined> {
-    if (this.#soleEditorRepos.has(ticket.repo)) {
+  /** Records that `by` opened `ticket`, as the listing reports it; `null` for an account GitHub no longer has. */
+  recordOpenedBy(ticket: IssueReference, by: string | null): void {
+    this.#openedBy.set(ticketReference(ticket), by === null ? null : login(by));
+  }
+
+  async foreignEditSinceReady(
+    ticket: IssueReference,
+    openedBy?: Login | null,
+  ): Promise<ContentEdit | undefined> {
+    if (this.#soleEditorRepos.has(ticket.repo) && isRepoOwner(ticket.repo, openedBy ?? null)) {
       return undefined;
     }
     this.editHistoryReads += 1;

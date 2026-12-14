@@ -75,11 +75,26 @@ describe("selection of a ticket edited after ready-for-agent", () => {
     assert.equal(tracker.handbacks.length, 0);
   });
 
-  it("reads no edit history where nobody but the developer can edit", async () => {
+  it("reads no edit history of a ticket the developer opened where nobody else can edit", async () => {
     const { tracker, ticket, selection } = await setup();
     tracker.restrictEditsToDeveloper(PILOT);
+    tracker.recordOpenedBy(ticket, DEVELOPER);
 
     assert.deepEqual((await selection.next(NONE))?.ticket, ticket);
     assert.equal(tracker.editHistoryReads, 0);
+  });
+});
+
+describe("selection of a ticket someone else opened, in a repo only the developer can edit", () => {
+  it("hands it back when its opener edited it after the label", async () => {
+    const { tracker, ticket, selection } = await setup();
+    tracker.restrictEditsToDeveloper(PILOT);
+    tracker.recordOpenedBy(ticket, "stranger");
+    tracker.recordContentEdit(ticket, "stranger", AFTER);
+
+    assert.equal(await selection.next(NONE), undefined);
+    assert.equal(tracker.editHistoryReads, 1);
+    assert.equal(tracker.handbacks.length, 1);
+    assert.match(tracker.handbacks[0]?.comment ?? "", /@stranger/);
   });
 });

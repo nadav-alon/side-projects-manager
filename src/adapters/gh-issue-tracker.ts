@@ -81,7 +81,9 @@ import {
   specReviewTitle,
   grantConsentAt,
   releaseTagOfTitle,
+  repoName,
   repoOwner,
+  ticketReference,
   isRepoOwner,
   isLogin,
   GHOST_LOGIN,
@@ -545,8 +547,11 @@ export function ghIssueTracker(
       return discoveredTicketsIn(stdout, ticket);
     },
 
-    async foreignEditSinceReady(ticket: IssueReference): Promise<ContentEdit | undefined> {
-      if (await onlyDeveloperCanEdit(ticket.repo)) {
+    async foreignEditSinceReady(
+      ticket: IssueReference,
+      openedBy?: Login | null,
+    ): Promise<ContentEdit | undefined> {
+      if (isRepoOwner(ticket.repo, openedBy ?? null) && (await onlyDeveloperCanEdit(ticket.repo))) {
         return undefined;
       }
       const { stdout } = await execFileAsync("gh", [
@@ -555,9 +560,9 @@ export function ghIssueTracker(
         "-f",
         `query=${EDIT_HISTORY_QUERY}`,
         "-f",
-        `owner=${ticket.repo.slice(0, ticket.repo.indexOf("/"))}`,
+        `owner=${repoOwner(ticket.repo)}`,
         "-f",
-        `name=${ticket.repo.slice(ticket.repo.indexOf("/") + 1)}`,
+        `name=${repoName(ticket.repo)}`,
         "-F",
         `number=${ticket.number}`,
       ]);
@@ -1891,8 +1896,9 @@ function parseIssues(stdout: string, repo: RepoSlug): AuthoredIssue[] {
 }
 
 /**
- * One read of an issue's title and body edits, newest first, and of its
- * label events, newest last, as GraphQL reports them; the REST timeline
+ * One read of an issue's body edits (`userContentEdits`), its title changes
+ * (`RenamedTitleEvent` on the timeline, which `userContentEdits` does not
+ * record) and its label events, as GraphQL reports them; the REST timeline
  * carries no edits.
  */
 const EDIT_HISTORY_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
@@ -1901,6 +1907,9 @@ const EDIT_HISTORY_QUERY = `query($owner: String!, $name: String!, $number: Int!
       userContentEdits(first: 100) { nodes { createdAt editor { login } } }
       timelineItems(itemTypes: [LABELED_EVENT], last: 100) {
         nodes { ... on LabeledEvent { createdAt label { name } } }
+      }
+      renames: timelineItems(itemTypes: [RENAMED_TITLE_EVENT], last: 100) {
+        nodes { ... on RenamedTitleEvent { createdAt actor { login } } }
       }
     }
   }
@@ -1934,7 +1943,7 @@ function editHistoryIn(
   stdout: string,
   ticket: IssueReference,
 ): { readyAt: Date | undefined; edits: ContentEdit[] } {
-  const where = `gh api graphql (edit history of ${ticket.repo}#${ticket.number})`;
+  const where = `gh api graphql (edit history of ${ticketReference(ticket)})`;
   const issue = (
     parseJson(stdout, where) as {
       data?: { repository?: { issue?: Record<string, { nodes?: Record<string, unknown>[] } | undefined> } };
@@ -1943,10 +1952,16 @@ function editHistoryIn(
   if (issue === undefined || issue === null) {
     throw new Error(`${where}: no such issue.`);
   }
-  const edits = (issue["userContentEdits"]?.nodes ?? []).map((node) => ({
-    by: parseLogin(node["editor"]),
-    at: expectTimestamp(expectField(node["createdAt"], "string", "createdAt", where), where),
-  }));
+  const edits = [
+    ...(issue["userContentEdits"]?.nodes ?? []).map((node) => ({
+      by: parseLogin(node["editor"]),
+      at: expectTimestamp(expectField(node["createdAt"], "string", "createdAt", where), where),
+    })),
+    ...(issue["renames"]?.nodes ?? []).map((node) => ({
+      by: parseLogin(node["actor"]),
+      at: expectTimestamp(expectField(node["createdAt"], "string", "createdAt", where), where),
+    })),
+  ];
   const readyAt = (issue["timelineItems"]?.nodes ?? [])
     .filter((node) => (node["label"] as { name?: unknown } | undefined)?.name === READY_FOR_AGENT_LABEL)
     .map((node) => expectTimestamp(expectField(node["createdAt"], "string", "createdAt", where), where))

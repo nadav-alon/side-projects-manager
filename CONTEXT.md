@@ -409,7 +409,9 @@ _Avoid_: ready, agent-ready, afk-ready
 Carrying the ready-for-agent label. The only tickets the loop may select — and not one whose title or
 body was last edited by an account other than the developer after the label was applied: selection
 hands it back, with a comment naming the edit. The developer relabelling it, after reading the edit,
-makes it eligible again. Where no account but the developer can edit, nothing extra is read.
+makes it eligible again. Whether the developer is the only account that can edit is read once per
+repo, not per ticket; a ticket the developer opened where nobody else can edit needs no edit history
+read, and one opened by anyone else always does.
 _Avoid_: available, valid, approved
 
 **Model label**:

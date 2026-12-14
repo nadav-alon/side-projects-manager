@@ -1,6 +1,6 @@
 import { errorMessage } from "./error-message.ts";
 import type { ContentEdit, IssueTracker, OpenIssues, RepoSlug, Ticket } from "./ports/index.ts";
-import { backlogIn } from "./ports/index.ts";
+import { ticketReference } from "./ports/index.ts";
 
 /** The verbs the sweep calls. */
 export type ForeignEditSweepTracker = Pick<IssueTracker, "foreignEditSinceReady" | "handBack">;
@@ -30,7 +30,10 @@ export function foreignEditComment({ by, at }: ContentEdit): string {
  * edited by an account other than the developer after it was labelled
  * ready-for-agent: a comment naming the edit, and a move to ready-for-human,
  * so no run starts on it. `cleared` holds the tickets an earlier scan of the
- * invocation already found unedited, which are not read again. A ticket the
+ * invocation already found unedited, which are not read again for the rest of
+ * it: an edit made after that scan, before a later scan selects the ticket,
+ * goes unseen. That window is accepted — a scan runs just before its
+ * selection, so it is small. A ticket the
  * tracker cannot be read or written for is left as it is, to be tried by the
  * next scan. Never throws.
  */
@@ -41,13 +44,13 @@ export async function foreignEditSweep(
   cleared: Set<string>,
 ): Promise<ForeignEditSweepOutcome> {
   const outcome: ForeignEditSweepOutcome = { repo, handedBack: [] };
-  for (const ticket of backlogIn(open).tickets) {
-    const key = `${ticket.repo}#${ticket.number}`;
+  for (const { ticket, author } of open.issues.filter(({ eligible }) => eligible)) {
+    const key = ticketReference(ticket);
     if (cleared.has(key)) {
       continue;
     }
     try {
-      const edit = await tracker.foreignEditSinceReady(ticket);
+      const edit = await tracker.foreignEditSinceReady(ticket, author);
       if (edit === undefined) {
         cleared.add(key);
         continue;

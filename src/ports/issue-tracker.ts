@@ -1289,10 +1289,16 @@ export interface IssueTracker {
   /**
    * The last edit of `ticket`'s title or body when an account other than the
    * developer made it after `ready-for-agent` was last applied — see
-   * {@link foreignEditSinceReady}; undefined otherwise. Reads nothing for a
-   * repo where no account but the developer can edit.
+   * {@link foreignEditSinceReady}; undefined otherwise. `openedBy` is the
+   * account that opened `ticket`, as the listing reports it. Reads no edit
+   * history for a ticket the developer opened in a repo where no account but
+   * the developer can edit; one opened by anyone else is always read, since a
+   * stranger can edit a ticket they opened without being a collaborator.
    */
-  foreignEditSinceReady(ticket: IssueReference): Promise<ContentEdit | undefined>;
+  foreignEditSinceReady(
+    ticket: IssueReference,
+    openedBy?: Login | null,
+  ): Promise<ContentEdit | undefined>;
   /**
    * Whether `ticket` had turboable consent at `instant`, read from its label
    * timeline rather than its current labels, and checked against `spans` —

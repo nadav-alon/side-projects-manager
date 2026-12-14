@@ -10,7 +10,7 @@ import { packageBumpSweep, type PackageBumpOutcome } from "./package-bump-sweep.
 import { conflictSweep, type ConflictSweepOutcome } from "./conflict-sweep.ts";
 import { specReviewSweep, type SpecReviewSweepOutcome } from "./spec-review-sweep.ts";
 import type { SelectionPorts } from "./selection.ts";
-import type { PullRequestUrl, RegisteredProject, RepoSlug } from "./ports/index.ts";
+import { ticketReference, type PullRequestUrl, type RegisteredProject, type RepoSlug } from "./ports/index.ts";
 import type { OpenIssues } from "./ports/issue-tracker.ts";
 import type { SettledMerge, SettledReady } from "./iteration-outcome.ts";
 import {
@@ -210,7 +210,8 @@ export const SWEEPS: readonly Sweep[] = [
     }),
   },
   {
-    // First of the scan sweeps: a ticket handed back here is no longer
+    // Must run before selection, and before any scan sweep that reads the
+    // listing for eligibility: a ticket handed back here is no longer
     // eligible, so the scan reads the listing again and selects without it.
     name: "foreign edit sweep",
     runs: "each selection scan",
@@ -226,7 +227,7 @@ export const SWEEPS: readonly Sweep[] = [
         report: () => {
           const waiting = outcomes.flatMap(({ handedBack }) =>
             handedBack.map(
-              ({ ticket }) => `- ${ticket.repo}#${ticket.number} handed back: edited by another account after ready-for-agent`,
+              ({ ticket }) => `- ${ticketReference(ticket)} handed back: edited by another account after ready-for-agent`,
             ),
           );
           return waiting.length === 0 ? {} : { waiting };
