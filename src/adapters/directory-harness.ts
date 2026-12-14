@@ -36,7 +36,7 @@ const WORKFLOWS_DIRECTORY = ".github/workflows";
  * `package.json`, and a script the project does not define is skipped rather
  * than failed, so a pull request with nothing to check still goes green.
  */
-const CI_WORKFLOW = `name: CI
+export const CI_WORKFLOW = `name: CI
 
 on:
   pull_request:
@@ -76,7 +76,7 @@ jobs:
  * itself is enabled on the repo separately; `configure-pages` finds no site
  * until it is.
  */
-const PAGES_WORKFLOW = `name: Pages
+export const PAGES_WORKFLOW = `name: Pages
 
 on:
   push:

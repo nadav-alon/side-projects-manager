@@ -1,4 +1,4 @@
-import { parse as parseYaml } from "yaml";
+import { isMap, isScalar, isSeq, parseDocument } from "yaml";
 
 import type { WorkflowSource } from "./checkout-guard.ts";
 
@@ -17,62 +17,77 @@ export interface PinningGuardFailure {
   reason: (typeof PINNING_GUARD_REASONS)[keyof typeof PINNING_GUARD_REASONS];
 }
 
-interface WorkflowDocument {
-  permissions?: unknown;
-  jobs?: Record<string, { permissions?: unknown; uses?: string; steps?: { uses?: string }[] }>;
-}
-
 const FULL_REVISION = /^[^@\s]+@[0-9a-f]{40}$/;
-const USES_LINE = /^\s*(?:-\s+)?uses:\s*(\S+)(.*)$/;
-/** `# v5.1.0` — a version, however many parts it has. */
-const VERSION_COMMENT = /^\s*#\s*v?\d+(\.\d+)*\b/;
+/** A container action pinned by digest: the digest is the revision, and the tag before it is the version. */
+const DOCKER_DIGEST = /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/;
+/** ` v5.1.0` — a version, however many parts it has, once the `#` is stripped. */
+const VERSION_COMMENT = /^\s*v?\d+(\.\d+)*\b/;
 
 /** A local action (`./path`) is in the same revision as the workflow and needs no pin. */
 function isLocal(uses: string): boolean {
   return uses.startsWith("./");
 }
 
+/** The `uses` scalar of a job or step mapping, quoted or not, block or flow style. */
+function usesOf(owner: unknown): { value: string; comment: string | undefined } | undefined {
+  if (!isMap(owner)) {
+    return undefined;
+  }
+  const node = owner.get("uses", true);
+  if (!isScalar(node) || typeof node.value !== "string") {
+    return undefined;
+  }
+  return { value: node.value, comment: node.comment ?? undefined };
+}
+
 /**
- * Two rules over one workflow file: every job is covered by a `permissions:`
- * block (the workflow's own, or the job's), and every `uses:` names a full
- * 40-hex revision with the version in a trailing comment.
+ * Two rules over one workflow file, decided in one walk of its YAML: every job
+ * is covered by a `permissions:` block (the workflow's own, or the job's), and
+ * every `uses:` names a full 40-hex revision with the version in a trailing
+ * comment. A docker action pinned by `@sha256:` digest is accepted as is.
  */
 export function pinningGuardFailures(source: WorkflowSource): PinningGuardFailure[] {
-  const document = parseYaml(source.content) as WorkflowDocument | null;
+  const document = parseDocument(source.content);
   const failures: PinningGuardFailure[] = [];
+  const jobs = document.get("jobs", true);
+  if (!isMap(jobs)) {
+    return failures;
+  }
+  const workflowHasPermissions = document.has("permissions");
 
-  for (const [jobId, job] of Object.entries(document?.jobs ?? {})) {
-    if (document?.permissions === undefined && job.permissions === undefined) {
+  for (const pair of jobs.items) {
+    const jobId = String(isScalar(pair.key) ? pair.key.value : pair.key);
+    const job = pair.value;
+    if (!isMap(job)) {
+      continue;
+    }
+    if (!workflowHasPermissions && !job.has("permissions")) {
       failures.push({
         workflow: source.path,
         job: jobId,
         reason: PINNING_GUARD_REASONS.noPermissions,
       });
     }
-    for (const uses of [job.uses, ...(job.steps ?? []).map((step) => step.uses)]) {
-      if (uses !== undefined && !isLocal(uses) && !FULL_REVISION.test(uses)) {
+    const steps = job.get("steps", true);
+    for (const owner of [job, ...(isSeq(steps) ? steps.items : [])]) {
+      const uses = usesOf(owner);
+      if (uses === undefined || isLocal(uses.value) || DOCKER_DIGEST.test(uses.value)) {
+        continue;
+      }
+      if (!FULL_REVISION.test(uses.value)) {
         failures.push({
           workflow: source.path,
           job: jobId,
-          uses,
+          uses: uses.value,
           reason: PINNING_GUARD_REASONS.unpinnedAction,
         });
+      } else if (uses.comment === undefined || !VERSION_COMMENT.test(uses.comment)) {
+        failures.push({
+          workflow: source.path,
+          uses: uses.value,
+          reason: PINNING_GUARD_REASONS.noVersionComment,
+        });
       }
-    }
-  }
-
-  for (const line of source.content.split("\n")) {
-    const match = USES_LINE.exec(line);
-    if (match === null) {
-      continue;
-    }
-    const [, uses = "", rest = ""] = match;
-    if (FULL_REVISION.test(uses) && !VERSION_COMMENT.test(rest)) {
-      failures.push({
-        workflow: source.path,
-        uses,
-        reason: PINNING_GUARD_REASONS.noVersionComment,
-      });
     }
   }
 
