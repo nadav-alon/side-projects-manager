@@ -55,6 +55,9 @@ export class FakeHarness implements Harness {
    */
   readonly comparisons = new Map<string, UniformComparison>();
 
+  /** The uniform files `unvouchedUniform` reports as not consented to; every other file is vouched for. */
+  readonly unvouched = new Set<string>();
+
   /** The presets the fake knows, by name; the text is a stand-in for the file. */
   static readonly PRESETS = ["typescript"];
 
@@ -114,5 +117,9 @@ export class FakeHarness implements Harness {
       return "different";
     }
     return this.comparisons.get(content) ?? "different";
+  }
+
+  async unvouchedUniform(files: string[]): Promise<string[]> {
+    return files.filter((file) => this.unvouched.has(file));
   }
 }

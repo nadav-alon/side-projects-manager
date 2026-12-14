@@ -36,6 +36,14 @@ that, or that the host refuses to merge, is labelled `ready-for-human` and the s
 
 Clause superseded by ADR-0017: a project with no checks counts as green.
 
+**Only a change the developer consented to.** Turbo is consent to the mechanism, not to every
+change on the manager. A sync pull request carries manager commits, and the manager's own pull
+requests merge on turbo only with a grant record (ADR 0009). So for each file the pull request
+changes, the commit that last changed it on the manager's default branch, on its first-parent line,
+must be a merge carrying the `Grant-Record:` trailer the gate stamps on a grant-vouched merge, or a
+commit with one parent — the developer committing directly. Any other, a merge without the trailer,
+leaves the pull request open, labelled `ready-for-human`, and the summary names the files.
+
 **A labelled sync pull request is left alone.** Later sweeps push nothing to it and merge nothing,
 and name it in the summary each run until the developer has dealt with it.
 
@@ -48,6 +56,7 @@ and name it in the summary each run until the developer has dealt with it.
   manager's copy now.
 - **Fires** right after the sweep proposes, in the same sweep.
 - **Not green or refused**: `ready-for-human` on the pull request, sweep stops.
+- **Vouched**: each changed file's latest manager change is a `Grant-Record:` merge or a direct commit; else `ready-for-human`, with the reason in the summary.
 - **Earlier version of a file**: left for the next sweep to propose again.
 - **Anything else different**: `ready-for-human`.
 - **Already `ready-for-human`**: untouched, named in the summary each run.

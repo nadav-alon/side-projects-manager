@@ -27,7 +27,7 @@ export interface UniformSyncSweepPorts {
     | "markPullRequestReady"
     | "mergePullRequest"
   >;
-  harness: Pick<Harness, "sync" | "compareUniform">;
+  harness: Pick<Harness, "sync" | "compareUniform" | "unvouchedUniform">;
 }
 
 /**
@@ -137,7 +137,10 @@ function dirtyCheckoutError(checkout: Checkout): string {
  * A project standing turbo passes `merge`, and a pull request the sweep
  * proposed or pushed to is then merged right away — ADR 0011 — once its
  * checks read green, waiting out pending ones the way the merge gate does.
- * Without `merge` the pull request is left open for the developer. One
+ * Only a change the developer consented to on the manager is merged: each
+ * file's latest change on the manager's default branch must be a merge
+ * a grant record vouched for or a commit by the developer, else the pull
+ * request is labelled `ready-for-human` with the reason. Without `merge` the pull request is left open for the developer. One
  * already labelled `ready-for-human` is left alone entirely, turbo or not
  * — nothing pushed, nothing merged — and answered as `left-for-human` each
  * sweep, so the summary keeps naming it until the developer has dealt with it.
@@ -217,6 +220,14 @@ async function mergeProposed(
       ? { kind: "outdated", url }
       : leftForHuman(ports, url, verdict.reason);
   }
+  const unvouched = await ports.harness.unvouchedUniform(verdict.paths);
+  if (unvouched.length > 0) {
+    return leftForHuman(
+      ports,
+      url,
+      `the manager's change to ${unvouched.join(", ")} did not reach its default branch through a merge a grant record vouched for, nor a commit by the developer`,
+    );
+  }
   const checks = await settledChecks(ports.repoHost, merge.clock, url, head);
   if (checks !== "green") {
     return leftForHuman(ports, url, checks === "pending" ? "checks still running" : "checks failing");
@@ -232,7 +243,7 @@ async function mergeProposed(
 
 /** {@link contentVerdict}'s answer: a {@link UniformComparison} of the whole pull request. */
 type ContentVerdict =
-  | { kind: "current" }
+  | { kind: "current"; paths: string[] }
   | { kind: "earlier" }
   | { kind: "different"; reason: string };
 
@@ -271,7 +282,7 @@ async function contentVerdict(
       reason: `it differs from the manager's uniform files in ${different.join(", ")}`,
     };
   }
-  return outdated ? { kind: "earlier" } : { kind: "current" };
+  return outdated ? { kind: "earlier" } : { kind: "current", paths: files.map((file) => file.path) };
 }
 
 /** `url` labelled `ready-for-human`, and the sweep's hands off it from here. */

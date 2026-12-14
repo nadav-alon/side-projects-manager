@@ -11,7 +11,7 @@ import type {
   StandardsPreset,
   UniformComparison,
 } from "../ports/index.ts";
-import { CI_FILE, PAGES_FILE, STANDARDS_FILE, UNIFORM_FILES, UnknownPreset } from "../ports/index.ts";
+import { CI_FILE, isMergeTrailer, PAGES_FILE, STANDARDS_FILE, UNIFORM_FILES, UnknownPreset } from "../ports/index.ts";
 import { MANAGER_HOME } from "./manager-home.ts";
 
 /** Where the generated, project-specific instructions go. */
@@ -245,6 +245,16 @@ export function directoryHarness(source: string = MANAGER_HOME): Harness {
       }
       return "different";
     },
+
+    async unvouchedUniform(files: string[]): Promise<string[]> {
+      const unvouched: string[] = [];
+      for (const file of files) {
+        if (!(await isVouchedFor(source, file))) {
+          unvouched.push(file);
+        }
+      }
+      return unvouched;
+    },
   };
 }
 
@@ -333,4 +343,32 @@ async function mastersVersions(source: string, file: string): Promise<Buffer[]> 
     }
   }
   return versions;
+}
+
+/**
+ * Whether the latest change to `file` on `source`'s `master` first-parent line
+ * was consented to: a merge commit whose body has a `Grant-Record:` trailer
+ * line, or a commit with a single parent, which is the developer committing
+ * directly. No history, no such commit or a path outside `UNIFORM_FILES` is
+ * not.
+ */
+async function isVouchedFor(source: string, file: string): Promise<boolean> {
+  if (!(UNIFORM_FILES as readonly string[]).includes(file)) {
+    return false;
+  }
+  try {
+    const { stdout } = await run("git", [
+      "-C", source, "log", "--first-parent", "--max-count=1", "--format=%P%x00%B", MASTER, "--", file,
+    ]);
+    if (stdout.trim() === "") {
+      return false;
+    }
+    const [parents = "", body = ""] = stdout.split("\0");
+    if (parents.trim().split(/\s+/).length < 2) {
+      return true;
+    }
+    return body.split("\n").some((line) => isMergeTrailer(line));
+  } catch {
+    return false;
+  }
 }

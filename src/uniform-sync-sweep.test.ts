@@ -191,6 +191,23 @@ describe("uniformSyncSweep", () => {
       assert.deepEqual(repoHost.merged, []);
     });
 
+    it("labels it ready-for-human, unmerged, saying why, when a file's change on the manager was not consented to", async () => {
+      const { repoHost, harness, merge } = turbo();
+      harness.unvouched.add(STALE[0] ?? "");
+
+      const outcome = await uniformSyncSweep({ repoHost, harness }, PILOT, merge);
+
+      assert.equal(outcome.result.kind, "left-for-human");
+      assert.match(
+        outcome.result.kind === "left-for-human" ? outcome.result.reason : "",
+        /docs\/agents\/coding-standards\.md.*grant record/,
+      );
+      assert.deepEqual(repoHost.merged, []);
+      assert.deepEqual(repoHost.labelled, [
+        { pullRequest: FakeRepoHost.PROPOSED_PULL_REQUEST, label: READY_FOR_HUMAN_PULL_REQUEST_LABEL },
+      ]);
+    });
+
     it("labels it ready-for-human when the pull request deletes a file", async () => {
       const { repoHost, harness, merge } = turbo();
       repoHost.setPullRequestFiles(FakeRepoHost.PROPOSED_PULL_REQUEST, [{ path: STALE[0] ?? "" }]);
