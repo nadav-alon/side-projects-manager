@@ -139,9 +139,9 @@ function dirtyCheckoutError(checkout: Checkout): string {
  * checks read green, waiting out pending ones the way the merge gate does.
  * Only a change the developer consented to on the manager is merged: each
  * file's latest change on the manager's default branch must be a merge
- * a grant record vouched for or a commit by the developer, else the pull
- * request is labelled `ready-for-human` with the reason. Without `merge` the pull request is left open for the developer. One
- * already labelled `ready-for-human` is left alone entirely, turbo or not
+ * vouched for by a grant record, or a commit by the developer, else the pull
+ * request is labelled `ready-for-human` with the reason. Without `merge` the
+ * pull request is left open for the developer. One already labelled `ready-for-human` is left alone entirely, turbo or not
  * — nothing pushed, nothing merged — and answered as `left-for-human` each
  * sweep, so the summary keeps naming it until the developer has dealt with it.
  *
@@ -225,7 +225,7 @@ async function mergeProposed(
     return leftForHuman(
       ports,
       url,
-      `the manager's change to ${unvouched.join(", ")} did not reach its default branch through a merge a grant record vouched for, nor a commit by the developer`,
+      `the manager's change to ${unvouched.join(", ")} could not be shown to have reached its default branch through a merge vouched for by a grant record, or a commit by the developer`,
     );
   }
   const checks = await settledChecks(ports.repoHost, merge.clock, url, head);

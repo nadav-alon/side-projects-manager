@@ -495,6 +495,17 @@ describe("which uniform files the developer consented to on the manager", () => 
     assert.deepEqual(await directoryHarness(source).unvouchedUniform([FILE]), [FILE]);
   });
 
+  it("does not vouch for a file when the source has no master", async () => {
+    const source = await mkdtemp(path.join(tmpdir(), "harness-source-"));
+    execFileSync("git", ["-C", source, "init", "--quiet", "--initial-branch", "trunk"]);
+    assert.deepEqual(await directoryHarness(source).unvouchedUniform([FILE]), [FILE]);
+  });
+
+  it("does not vouch for a file when the source is not a git directory", async () => {
+    const source = await mkdtemp(path.join(tmpdir(), "harness-source-"));
+    assert.deepEqual(await directoryHarness(source).unvouchedUniform([FILE]), [FILE]);
+  });
+
   it("does not vouch for a path outside the uniform files", async () => {
     const source = await sourceChangedBy(undefined);
     assert.deepEqual(await directoryHarness(source).unvouchedUniform(["README.md"]), ["README.md"]);

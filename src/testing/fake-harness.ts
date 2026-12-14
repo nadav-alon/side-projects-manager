@@ -58,6 +58,9 @@ export class FakeHarness implements Harness {
   /** The uniform files `unvouchedUniform` reports as not consented to; every other file is vouched for. */
   readonly unvouched = new Set<string>();
 
+  /** The files each `unvouchedUniform` call was asked about, in call order. */
+  readonly vouchAsked: string[][] = [];
+
   /** The presets the fake knows, by name; the text is a stand-in for the file. */
   static readonly PRESETS = ["typescript"];
 
@@ -120,6 +123,7 @@ export class FakeHarness implements Harness {
   }
 
   async unvouchedUniform(files: string[]): Promise<string[]> {
+    this.vouchAsked.push([...files]);
     return files.filter((file) => this.unvouched.has(file));
   }
 }
