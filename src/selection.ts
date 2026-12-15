@@ -123,6 +123,8 @@ export interface SelectionPorts {
     IssueTracker,
     | "listOpenIssues"
     | "listSubIssues"
+    | "foreignEditSinceReady"
+    | "handBack"
     | "createSpecReviewTicket"
     | "linkSpecReviewTicket"
   >;

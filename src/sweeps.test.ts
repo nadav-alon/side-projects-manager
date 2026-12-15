@@ -127,6 +127,7 @@ describe("SWEEPS", () => {
         "each loop turn",
         "each selection scan",
         "each selection scan",
+        "each selection scan",
       ],
     );
   });
@@ -146,6 +147,7 @@ describe("SWEEPS", () => {
         "triage sweep",
         "pending ready sweep",
         "pending merge sweep",
+        "foreign edit sweep",
         "conflict sweep",
         "spec review sweep",
       ],

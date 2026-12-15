@@ -17,6 +17,7 @@ import {
   UX_SCRIPT_TICKET_TITLE,
   isSpecReviewTicket,
   isSupertask,
+  login,
   issueNumber,
   modelName,
   pullRequestUrl,
@@ -4016,5 +4017,132 @@ describe("ghIssueTracker.listNeedsTriage and moveOutOfTriage", () => {
     assert.equal(valueOf(edit, "--remove-label"), NEEDS_TRIAGE_LABEL);
     assert.equal(valueOf(edit, "--add-label"), READY_FOR_AGENT_LABEL);
     assert.ok(!edit.includes("turboable"));
+  });
+});
+
+describe("ghIssueTracker.foreignEditSinceReady", () => {
+  const DEV = "nadav-alon";
+  const ticketIn = (name: string) => ({ repo: repoSlug(`${DEV}/${name}`), number: issueNumber(7) });
+  const graphql = (issue: unknown) => JSON.stringify({ data: { repository: { issue } } });
+  /** A `gh` that answers the collaborators read with `collaborators` and the graphql read with `answer`. */
+  const stub = (collaborators: string[], answer: string) =>
+    [
+      `case "$1 $2" in`,
+      `  "api graphql") cat <<'JSON'`,
+      answer,
+      `JSON`,
+      `  ;;`,
+      `  *) printf '%s\\n' ${collaborators.map((account) => `'${account}'`).join(" ")} ;;`,
+      `esac`,
+    ].join("\n");
+  const labelled = (createdAt: string, name = READY_FOR_AGENT_LABEL) => ({ createdAt, label: { name } });
+
+  it("names a body edit by another account after the label, in any order", async (t) => {
+    await recordingGh(
+      t,
+      stub(
+        [DEV, "helper"],
+        graphql({
+          userContentEdits: {
+            nodes: [
+              { createdAt: "2026-01-12T09:00:00Z", editor: { login: DEV } },
+              { createdAt: "2026-01-11T09:00:00Z", editor: { login: "stranger" } },
+            ],
+          },
+          timelineItems: { nodes: [labelled("2026-01-09T09:00:00Z"), labelled("2026-01-10T09:00:00Z")] },
+        }),
+      ),
+    );
+    // The developer's later edit is the last one: nothing to hand back.
+    assert.equal(await ghIssueTracker().foreignEditSinceReady(ticketIn("edit-order")), undefined);
+  });
+
+  it("names a title change by another account, which userContentEdits does not carry", async (t) => {
+    await recordingGh(
+      t,
+      stub(
+        [DEV, "helper"],
+        graphql({
+          userContentEdits: { nodes: [] },
+          renames: { nodes: [{ createdAt: "2026-01-11T09:00:00Z", actor: { login: "stranger" } }] },
+          timelineItems: { nodes: [labelled("2026-01-10T09:00:00Z")] },
+        }),
+      ),
+    );
+    const edit = await ghIssueTracker().foreignEditSinceReady(ticketIn("title-rename"));
+    assert.equal(edit?.by, "stranger");
+    assert.equal(edit?.at.toISOString(), "2026-01-11T09:00:00.000Z");
+  });
+
+  it("uses the last time ready-for-agent was applied, ignoring other labels, so relabelling approves an edit", async (t) => {
+    await recordingGh(
+      t,
+      stub(
+        [DEV, "helper"],
+        graphql({
+          userContentEdits: { nodes: [{ createdAt: "2026-01-11T09:00:00Z", editor: { login: "stranger" } }] },
+          timelineItems: {
+            nodes: [labelled("2026-01-10T09:00:00Z"), labelled("2026-01-12T09:00:00Z"), labelled("2026-01-13T09:00:00Z", "bug")],
+          },
+        }),
+      ),
+    );
+    assert.equal(await ghIssueTracker().foreignEditSinceReady(ticketIn("relabelled")), undefined);
+  });
+
+  it("names an editor GitHub no longer has as null", async (t) => {
+    await recordingGh(
+      t,
+      stub(
+        [DEV, "helper"],
+        graphql({
+          userContentEdits: { nodes: [{ createdAt: "2026-01-11T09:00:00Z", editor: null }] },
+          timelineItems: { nodes: [labelled("2026-01-10T09:00:00Z")] },
+        }),
+      ),
+    );
+    const edit = await ghIssueTracker().foreignEditSinceReady(ticketIn("ghost-editor"));
+    assert.equal(edit?.by, null);
+  });
+
+  it("refuses an answer with no such issue", async (t) => {
+    await recordingGh(t, stub([DEV, "helper"], graphql(null)));
+    await assert.rejects(ghIssueTracker().foreignEditSinceReady(ticketIn("no-issue")), /no such issue/);
+  });
+
+  it("reads no edit history of a ticket the developer opened where the developer is the only collaborator", async (t) => {
+    const gh = await recordingGh(t, stub([DEV], graphql(null)));
+    const ticket = ticketIn("sole-editor");
+
+    assert.equal(await ghIssueTracker().foreignEditSinceReady(ticket, login(DEV)), undefined);
+    assert.equal(await ghIssueTracker().foreignEditSinceReady(ticket, login(DEV)), undefined);
+
+    const calls = await gh.calls();
+    assert.equal(callWith(calls, "api", "graphql"), undefined);
+    assert.equal(calls.filter((call) => call.some((arg) => arg.endsWith("/collaborators"))).length, 1);
+  });
+
+  it("reads the edit history of a ticket someone else opened, even where the developer is the only collaborator", async (t) => {
+    await recordingGh(
+      t,
+      stub(
+        [DEV],
+        graphql({
+          userContentEdits: { nodes: [{ createdAt: "2026-01-11T09:00:00Z", editor: { login: "stranger" } }] },
+          timelineItems: { nodes: [labelled("2026-01-10T09:00:00Z")] },
+        }),
+      ),
+    );
+    const edit = await ghIssueTracker().foreignEditSinceReady(ticketIn("stranger-opened"), login("stranger"));
+    assert.equal(edit?.by, "stranger");
+  });
+
+  it("reads the edit history where the collaborators cannot be read", async (t) => {
+    const gh = await recordingGh(
+      t,
+      [`case "$1 $2" in`, `  "api graphql") echo '${graphql({ userContentEdits: { nodes: [] }, timelineItems: { nodes: [] } })}' ;;`, `  *) exit 1 ;;`, `esac`].join("\n"),
+    );
+    assert.equal(await ghIssueTracker().foreignEditSinceReady(ticketIn("no-collaborators"), login(DEV)), undefined);
+    assert.ok(callWith(await gh.calls(), "api", "graphql"));
   });
 });
