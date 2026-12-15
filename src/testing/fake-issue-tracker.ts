@@ -612,7 +612,9 @@ export class FakeIssueTracker implements IssueTracker, SummaryTracker {
           ...(openBlockers > 0 && { openBlockers }),
         },
         eligible: carriesReadyForAgent(entry.labels),
-        author: authorOf(entry, repo),
+        author: this.#openedBy.has(ticketReference({ repo, number: entry.issue.number }))
+          ? (this.#openedBy.get(ticketReference({ repo, number: entry.issue.number })) ?? null)
+          : authorOf(entry, repo),
         labels: [...entry.labels],
         // `addBlockedTicket`'s bare count (`staticBlockers`) names no blocker,
         // so it counts towards `ticket.openBlockers` but is absent here.
