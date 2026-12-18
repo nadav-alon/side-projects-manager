@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Checkout } from "../ports/checkout.ts";
 import { authenticatedGit, MissingGitCredential } from "./authenticated-git.ts";
-import type { hostGit } from "./hardened-git.ts";
+import { milliseconds } from "../ports/milliseconds.ts";
+import type { GitHubTokenEnv, hostGit } from "./hardened-git.ts";
 
 const clone = "/tmp/clone" as Checkout;
 const NO_USERNAME =
@@ -17,10 +18,11 @@ describe("authenticatedGit", () => {
     };
 
     await assert.rejects(
-      authenticatedGit(clone, ["ls-remote", "origin"], { git, retryDelayMs: 0 }),
+      authenticatedGit(clone, ["ls-remote", "origin"], { git, retryDelay: milliseconds(0) }),
       (error: unknown) =>
         error instanceof MissingGitCredential &&
         /GH_TOKEN/.test(error.message) &&
+        /none confirmed/.test(error.message) &&
         /no credential/.test(error.message),
     );
     assert.equal(calls, 3);
@@ -34,7 +36,7 @@ describe("authenticatedGit", () => {
       return { stdout: "abc\n", stderr: "" };
     };
 
-    const { stdout } = await authenticatedGit(clone, ["ls-remote", "origin"], { git, retryDelayMs: 0 });
+    const { stdout } = await authenticatedGit(clone, ["ls-remote", "origin"], { git, retryDelay: milliseconds(0) });
 
     assert.equal(stdout, "abc\n");
   });
@@ -46,12 +48,12 @@ describe("authenticatedGit", () => {
       throw new Error("fatal: repository not found");
     };
 
-    await assert.rejects(authenticatedGit(clone, ["fetch"], { git, retryDelayMs: 0 }), /not found/);
+    await assert.rejects(authenticatedGit(clone, ["fetch"], { git, retryDelay: milliseconds(0) }), /not found/);
     assert.equal(calls, 1);
   });
 
   it("hands the helper the token it is given", async () => {
-    let seen: Readonly<Record<string, string>> | undefined;
+    let seen: Readonly<GitHubTokenEnv> | undefined;
     const git: typeof hostGit = async (_clone, _args, options) => {
       seen = options?.env;
       return { stdout: "", stderr: "" };

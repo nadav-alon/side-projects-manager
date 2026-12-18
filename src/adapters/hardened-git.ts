@@ -131,6 +131,14 @@ export async function hardenedEnv(
   return env;
 }
 
+/** The only environment variables a caller may add to a hardened git command: the GitHub token the credential helper answers from. */
+export type GitHubTokenEnv = { GH_TOKEN?: string; GITHUB_TOKEN?: string };
+
+/** The pair of variables that carry `token` as the one GitHub credential, for a container and for the host's helper alike. */
+export function gitHubTokenEnv(token: string): { GH_TOKEN: string; GITHUB_TOKEN: string } {
+  return { GH_TOKEN: token, GITHUB_TOKEN: token };
+}
+
 /**
  * Runs `git` on `clone`, a repository a run could write to, so that nothing
  * the run left inside it executes on the host: hooks are off, and every
@@ -139,8 +147,8 @@ export async function hardenedEnv(
  *
  * `trusted` is settings of the host's own, applied after the hardening so
  * they take effect, such as a credential helper the host chose. `env` is
- * further environment variables for the command, such as the token that
- * helper answers from.
+ * the token that helper answers from, and nothing else: its type names only
+ * the token variables, so it cannot replace a hardening one.
  */
 export async function hostGit(
   clone: Checkout,
@@ -148,7 +156,7 @@ export async function hostGit(
   options: {
     maxBuffer?: number;
     trusted?: Readonly<Record<string, string>>;
-    env?: Readonly<Record<string, string>>;
+    env?: Readonly<GitHubTokenEnv>;
   } = {},
 ): Promise<{ stdout: string; stderr: string }> {
   const env = { ...(await hardenedEnv(clone, options.trusted)), ...options.env };

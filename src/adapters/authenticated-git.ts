@@ -1,6 +1,7 @@
 import type { Checkout } from "../ports/checkout.ts";
 import { errorMessage } from "../error-message.ts";
-import { hostGit } from "./hardened-git.ts";
+import { milliseconds, type Milliseconds } from "../ports/milliseconds.ts";
+import { hostGit, type GitHubTokenEnv } from "./hardened-git.ts";
 
 /** The credential helper the host sets on a clone it talks to the repo host from, answering from `GH_TOKEN`. */
 export const GH_CREDENTIAL_HELPER = "!gh auth git-credential";
@@ -9,13 +10,13 @@ export const GH_CREDENTIAL_HELPER = "!gh auth git-credential";
 const NO_CREDENTIAL = /could not read (?:Username|Password)/;
 
 const ATTEMPTS = 3;
-const RETRY_DELAY_MS = 1_000;
+const RETRY_DELAY = milliseconds(1_000);
 
 /** The host's git failed to authenticate: the credential helper answered with nothing. */
 export class MissingGitCredential extends Error {
   constructor(args: readonly string[], cause: string) {
     super(
-      `git ${args.join(" ")} had no credential to authenticate with: \`gh auth git-credential\` returned none, so GH_TOKEN (or the project's own credential variable) was empty or unreadable in the loop's environment and \`gh\` had no login of its own. Git said: ${cause}`,
+      `git ${args.join(" ")} had no credential to authenticate with: \`gh auth git-credential\` gave git none. Possible causes, none confirmed: GH_TOKEN (or the project's own credential variable) empty or unreadable in the loop's environment with no \`gh\` login to fall back on; the helper answering for the wrong host; \`gh\` itself failing to run. Git said: ${cause}`,
     );
     this.name = "MissingGitCredential";
   }
@@ -35,13 +36,13 @@ export async function authenticatedGit(
   clone: Checkout,
   args: readonly string[],
   options: {
-    env?: Readonly<Record<string, string>>;
+    env?: Readonly<GitHubTokenEnv>;
     git?: typeof hostGit;
-    retryDelayMs?: number;
+    retryDelay?: Milliseconds;
   } = {},
 ): Promise<{ stdout: string; stderr: string }> {
   const git = options.git ?? hostGit;
-  const delay = options.retryDelayMs ?? RETRY_DELAY_MS;
+  const delay = options.retryDelay ?? RETRY_DELAY;
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await git(clone, args, {
