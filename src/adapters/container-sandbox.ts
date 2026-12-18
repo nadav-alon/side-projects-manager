@@ -87,7 +87,7 @@ import {
 } from "./branch-reservations.ts";
 import { withCheckoutLock } from "./checkout-lock.ts";
 import { remoteDefaultBranch } from "./default-branch.ts";
-import { authenticatedGit, GH_CREDENTIAL_HELPER } from "./authenticated-git.ts";
+import { authenticatedGit, GH_CREDENTIAL_HELPER, MissingGitCredential } from "./authenticated-git.ts";
 import { gitHubTokenEnv, hardenedEnv, hostGit, type GitHubTokenEnv } from "./hardened-git.ts";
 import { cliSettings, managerDenyRules } from "./manager-settings.ts";
 import { isErrorWithCode } from "./error-code.ts";
@@ -541,6 +541,8 @@ type ContainerInImage = (
 interface SandboxRoots {
   transcriptsRoot: string;
   discoveriesRoot: string;
+  /** The wait between `authenticatedGit`'s tries; its own default when absent. */
+  gitRetryDelay?: Milliseconds;
 }
 
 /**
@@ -588,10 +590,12 @@ export function containerSandbox(
   home: string = MANAGER_HOME,
   onPoll?: () => void,
   imageFor: (project: Checkout) => Promise<ImageTag> = projectImages(dockerCli),
+  gitRetryDelay?: Milliseconds,
 ): Sandbox {
   const roots: SandboxRoots = {
     transcriptsRoot: path.join(home, TRANSCRIPTS_DIRECTORY),
     discoveriesRoot: path.join(home, DISCOVERIES_DIRECTORY),
+    ...(gitRetryDelay !== undefined && { gitRetryDelay }),
   };
 
   /**
@@ -2091,7 +2095,23 @@ async function pushingRunOnClone<T extends ApplyReviewTicket | RebaseTicket>(
     // `revertPushIfUniformFilesTouched`'s own git calls have a chance to run:
     // the lease it forces back with is only as tight as how soon after the
     // agent this was read.
-    const landed = await currentRemoteHead(clone, head, credentialEnv);
+    let landed: CommitSha | undefined;
+    try {
+      landed = await currentRemoteHead(clone, head, credentialEnv, roots.gitRetryDelay);
+    } catch (error: unknown) {
+      // Only a missing credential is skipped: any other failure of the read (a
+      // rejected or expired token, an unreachable host) is not known to leave
+      // the outcome trustworthy, and still throws.
+      if (!(error instanceof MissingGitCredential)) {
+        throw error;
+      }
+      // The agent's push already landed (or not) without this run: throwing
+      // here would discard a finished outcome over a read that only verifies it.
+      // Carried on the outcome whatever its kind, for the loop to report:
+      // most kinds have no text of their own to note it in.
+      const reason = `The post-run check was skipped (${errorMessage(error)}): the agent's push was not verified, and if it touched a uniform file it was not reverted and is still on the pull request's branch — read the branch's diff.`;
+      return { ...outcome, postRunCheckSkipped: { reason } };
+    }
     return revertPushIfUniformFilesTouched(clone, base, head, before, landed, outcome, credentialEnv);
   });
 }
@@ -2295,9 +2315,11 @@ async function currentRemoteHead(
   clone: Checkout,
   head: Branch,
   credentialEnv: Readonly<GitHubTokenEnv>,
+  retryDelay?: Milliseconds,
 ): Promise<CommitSha | undefined> {
   const { stdout } = await authenticatedGit(clone, ["ls-remote", "origin", `refs/heads/${head}`], {
     env: credentialEnv,
+    ...(retryDelay !== undefined && { retryDelay }),
   });
   const sha = stdout.split(/\s+/, 1)[0];
   return sha === undefined || sha === "" ? undefined : commitSha(sha);
