@@ -5256,6 +5256,42 @@ describe("containerSandbox.rebase", () => {
       assert.notEqual(await headOf(hosted, BRANCH), await headOf(directory, "main"));
     });
 
+    it("keeps the agent's outcome, noting the skipped check, when the post-run read of the repo host has no credential", async (t) => {
+      const { directory } = await hostedProject();
+      const realPath = process.env["PATH"];
+      const fake = await mkdtemp(path.join(tmpdir(), "sandbox-fake-git-"));
+      await writeFile(
+        path.join(fake, "git"),
+        [
+          "#!/bin/sh",
+          `for argument in "$@"; do`,
+          `  if [ "$argument" = ls-remote ]; then`,
+          `    echo "fatal: could not read Username for 'https://github.com': No such device or address" >&2`,
+          `    exit 128`,
+          `  fi`,
+          `done`,
+          `PATH='${(realPath ?? "").replaceAll("'", "'\\''")}' exec git "$@"`,
+        ].join("\n"),
+        { mode: 0o755 },
+      );
+      t.after(async () => {
+        process.env["PATH"] = realPath;
+        await rm(fake, { recursive: true, force: true });
+      });
+      const sandbox = testSandbox(async (request) => {
+        await touchesUniformFile(request);
+        // Only the post-run read goes through the fake, never the agent's own push.
+        process.env["PATH"] = `${fake}:${realPath}`;
+        return { output: "rebased", tokensUsed: tokenCount(1_000) };
+      }, headIsBranch);
+
+      const result = await rebaseOn(sandbox, directory);
+
+      assert.equal(result.kind, "finished");
+      assert.match(variant(result, "finished")?.output ?? "", /rebased\n\nThe push could not be verified/);
+      assert.match(result.postRunCheckSkipped?.reason ?? "", /no credential to authenticate with/);
+    });
+
     it("neither pushes nor leases when the agent's own commit touching a uniform file never reached the repo host", async () => {
       const { directory, hosted, headCommit } = await hostedProject();
       const sandbox = testSandbox(async ({ directory: mounted }) => {

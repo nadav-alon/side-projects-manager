@@ -87,7 +87,7 @@ import {
 } from "./branch-reservations.ts";
 import { withCheckoutLock } from "./checkout-lock.ts";
 import { remoteDefaultBranch } from "./default-branch.ts";
-import { authenticatedGit, GH_CREDENTIAL_HELPER } from "./authenticated-git.ts";
+import { authenticatedGit, GH_CREDENTIAL_HELPER, MissingGitCredential } from "./authenticated-git.ts";
 import { gitHubTokenEnv, hardenedEnv, hostGit, type GitHubTokenEnv } from "./hardened-git.ts";
 import { cliSettings, managerDenyRules } from "./manager-settings.ts";
 import { isErrorWithCode } from "./error-code.ts";
@@ -2091,7 +2091,22 @@ async function pushingRunOnClone<T extends ApplyReviewTicket | RebaseTicket>(
     // `revertPushIfUniformFilesTouched`'s own git calls have a chance to run:
     // the lease it forces back with is only as tight as how soon after the
     // agent this was read.
-    const landed = await currentRemoteHead(clone, head, credentialEnv);
+    let landed: CommitSha | undefined;
+    try {
+      landed = await currentRemoteHead(clone, head, credentialEnv);
+    } catch (error: unknown) {
+      if (!(error instanceof MissingGitCredential)) {
+        throw error;
+      }
+      // The agent's push already landed (or not) without this run: throwing
+      // here would discard a finished outcome over a read that only verifies it.
+      const reason = `The push could not be verified and the uniform-files check was skipped: ${errorMessage(error)}`;
+      return {
+        ...outcome,
+        ...(outcome.kind === "finished" && { output: `${outcome.output}\n\n${reason}` }),
+        postRunCheckSkipped: { reason },
+      };
+    }
     return revertPushIfUniformFilesTouched(clone, base, head, before, landed, outcome, credentialEnv);
   });
 }
