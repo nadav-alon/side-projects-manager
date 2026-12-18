@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { chmod, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { promisify } from "node:util";
 import type { Checkout } from "../ports/checkout.ts";
-import { hostGit } from "./hardened-git.ts";
+import { hardenedEnv, hostGit } from "./hardened-git.ts";
 
 const run = promisify(execFile);
 
@@ -55,5 +55,37 @@ describe("hostGit", () => {
     });
 
     assert.equal(stdout.trim(), "!host-helper");
+  });
+
+  it("keeps a trusted credential helper in force over a host-scoped helper from the host's global config", async () => {
+    const { clone } = await spiedClone();
+    const root = await mkdtemp(path.join(tmpdir(), "hardened-git-global-"));
+    const global = path.join(root, "gitconfig");
+    // What `gh auth setup-git` leaves beside a general helper: both get neutralised, and the
+    // host-scoped empty value must not land after the trusted helper and reset it.
+    await writeFile(
+      global,
+      "[credential]\n\thelper = general\n[credential \"https://github.com\"]\n\thelper =\n\thelper = host-scoped\n",
+    );
+    const previous = process.env["GIT_CONFIG_GLOBAL"];
+    process.env["GIT_CONFIG_GLOBAL"] = global;
+    try {
+      const env = await hardenedEnv(clone, {
+        "credential.helper": "!f() { echo username=u; echo password=trusted; }; f",
+      });
+      const filled = spawnSync("git", ["-C", clone, "credential", "fill"], {
+        env: { ...env, GIT_TERMINAL_PROMPT: "0" },
+        input: "protocol=https\nhost=github.com\n\n",
+        encoding: "utf8",
+      });
+
+      assert.match(filled.stdout, /^password=trusted$/m, filled.stderr);
+    } finally {
+      if (previous === undefined) {
+        delete process.env["GIT_CONFIG_GLOBAL"];
+      } else {
+        process.env["GIT_CONFIG_GLOBAL"] = previous;
+      }
+    }
   });
 });
