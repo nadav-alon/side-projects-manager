@@ -138,14 +138,20 @@ export async function hardenedEnv(
  * command on such a clone goes through here.
  *
  * `trusted` is settings of the host's own, applied after the hardening so
- * they take effect, such as a credential helper the host chose.
+ * they take effect, such as a credential helper the host chose. `env` is
+ * further environment variables for the command, such as the token that
+ * helper answers from.
  */
 export async function hostGit(
   clone: Checkout,
   args: readonly string[],
-  options: { maxBuffer?: number; trusted?: Readonly<Record<string, string>> } = {},
+  options: {
+    maxBuffer?: number;
+    trusted?: Readonly<Record<string, string>>;
+    env?: Readonly<Record<string, string>>;
+  } = {},
 ): Promise<{ stdout: string; stderr: string }> {
-  const env = await hardenedEnv(clone, options.trusted);
+  const env = { ...(await hardenedEnv(clone, options.trusted)), ...options.env };
   const { stdout, stderr } = await execute("git", ["-C", clone, ...args], {
     env,
     ...(options.maxBuffer === undefined ? {} : { maxBuffer: options.maxBuffer }),
