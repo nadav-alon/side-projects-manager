@@ -9,7 +9,11 @@
       "repo": "nadav-alon/household",
       "turbo": true,
       "ui": true,
-      "apps": ["catalogue", "nutrition", "recipes"]
+      "apps": [
+        "catalogue",
+        "nutrition",
+        "recipes"
+      ]
     },
     {
       "repo": "nadav-alon/ltlf-external-knowledge",
@@ -31,6 +35,10 @@
     },
     {
       "repo": "nadav-alon/smart-home",
+      "turbo": true
+    },
+    {
+      "repo": "nadav-alon/finance",
       "turbo": true
     }
   ]
