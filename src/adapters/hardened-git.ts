@@ -112,7 +112,11 @@ export async function hardenedEnv(
       settings.set(name, DEFAULT_PROGRAM.find(([pattern]) => pattern.test(name))?.[1] ?? "");
     }
   }
+  // Re-inserted, not overwritten in place, so each comes last: git reads these one after
+  // another, and a neutralised host-scoped helper read after a trusted `credential.helper`
+  // would reset it.
   for (const [key, value] of Object.entries(trusted)) {
+    settings.delete(key);
     settings.set(key, value);
   }
   const env: NodeJS.ProcessEnv = { ...process.env };
