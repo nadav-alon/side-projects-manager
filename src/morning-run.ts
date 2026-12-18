@@ -2745,6 +2745,7 @@ async function runApplyReview(
     return result;
   }
   const { outcome: run } = result;
+  await reportSkippedPostRunCheck(ports, ticket, run);
 
   if (run.kind === "limit-refused" || run.kind === "provider-failed") {
     return routeCutOffDiscoveriesOrBlock(ports, ticket, run, cutOffReviewOutcome);
@@ -3599,6 +3600,30 @@ async function handApplyReviewBack(
 }
 
 /**
+ * Comments on `ticket` when an apply-review or rebase run's post-run read of
+ * the repo host could not authenticate (`Ended.postRunCheckSkipped`), whatever
+ * kind the run ended as: the run's outcome stands, but nothing else would
+ * tell the developer its push went unchecked. A failed comment is only
+ * warned about — it never changes how the run is handled.
+ */
+async function reportSkippedPostRunCheck(
+  ports: MorningLoopPorts,
+  ticket: ApplyReviewTicket | RebaseTicket,
+  run: { postRunCheckSkipped?: { reason: string } },
+): Promise<void> {
+  if (run.postRunCheckSkipped === undefined) {
+    return;
+  }
+  try {
+    await ports.tracker.comment(ticket, run.postRunCheckSkipped.reason);
+  } catch (error) {
+    console.warn(
+      `Could not comment on ${ticketReference(ticket)} that its post-run check was skipped: ${errorMessage(error)}`,
+    );
+  }
+}
+
+/**
  * Hands back an apply-review or rebase run whose push touched a uniform
  * file: the sandbox has already tried forcing it back
  * (`container-sandbox.ts`'s `revertPushIfUniformFilesTouched`), so there is
@@ -3727,6 +3752,7 @@ async function runRebase(
     return result;
   }
   const { outcome: run } = result;
+  await reportSkippedPostRunCheck(ports, ticket, run);
 
   if (run.kind === "limit-refused" || run.kind === "provider-failed") {
     return routeCutOffDiscoveriesOrBlock(ports, ticket, run, cutOffReviewOutcome);

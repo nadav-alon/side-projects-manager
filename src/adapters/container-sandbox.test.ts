@@ -150,8 +150,9 @@ function testSandbox(
   container?: Container,
   pullRequestHead?: PullRequestHead,
   onPoll?: () => void,
+  gitRetryDelay?: Milliseconds,
 ): Sandbox {
-  return containerSandbox(container, pullRequestHead, TEST_HOME, onPoll);
+  return containerSandbox(container, pullRequestHead, TEST_HOME, onPoll, undefined, gitRetryDelay);
 }
 
 /** The `kind` variant of `result`, absent if it ended any other way. */
@@ -5256,8 +5257,13 @@ describe("containerSandbox.rebase", () => {
       assert.notEqual(await headOf(hosted, BRANCH), await headOf(directory, "main"));
     });
 
-    it("keeps the agent's outcome, noting the skipped check, when the post-run read of the repo host has no credential", async (t) => {
-      const { directory } = await hostedProject();
+    /**
+     * A `git` first on PATH whose `ls-remote` fails with `message`, the rest
+     * passed through. Only switched on once the agent is done, so the agent's
+     * own push never goes through it — which makes these tests depend on none
+     * of this file's tests running concurrently.
+     */
+    async function failingLsRemote(t: TestContext, message: string) {
       const realPath = process.env["PATH"];
       const fake = await mkdtemp(path.join(tmpdir(), "sandbox-fake-git-"));
       await writeFile(
@@ -5266,7 +5272,7 @@ describe("containerSandbox.rebase", () => {
           "#!/bin/sh",
           `for argument in "$@"; do`,
           `  if [ "$argument" = ls-remote ]; then`,
-          `    echo "fatal: could not read Username for 'https://github.com': No such device or address" >&2`,
+          `    echo "${message}" >&2`,
           `    exit 128`,
           `  fi`,
           `done`,
@@ -5278,18 +5284,69 @@ describe("containerSandbox.rebase", () => {
         process.env["PATH"] = realPath;
         await rm(fake, { recursive: true, force: true });
       });
-      const sandbox = testSandbox(async (request) => {
-        await touchesUniformFile(request);
-        // Only the post-run read goes through the fake, never the agent's own push.
+      return () => {
         process.env["PATH"] = `${fake}:${realPath}`;
-        return { output: "rebased", tokensUsed: tokenCount(1_000) };
-      }, headIsBranch);
+      };
+    }
+
+    const NO_USERNAME = "fatal: could not read Username for 'https://github.com': No such device or address";
+
+    it("keeps the agent's outcome, with the skipped check on it, when the post-run read of the repo host has no credential", async (t) => {
+      const { directory } = await hostedProject();
+      const switchOn = await failingLsRemote(t, NO_USERNAME);
+      const sandbox = testSandbox(
+        async (request) => {
+          await touchesUniformFile(request);
+          switchOn();
+          return { output: "rebased", tokensUsed: tokenCount(1_000) };
+        },
+        headIsBranch,
+        undefined,
+        milliseconds(0),
+      );
 
       const result = await rebaseOn(sandbox, directory);
 
       assert.equal(result.kind, "finished");
-      assert.match(variant(result, "finished")?.output ?? "", /rebased\n\nThe push could not be verified/);
       assert.match(result.postRunCheckSkipped?.reason ?? "", /no credential to authenticate with/);
+      assert.match(result.postRunCheckSkipped?.reason ?? "", /not reverted/);
+    });
+
+    it("carries the skipped check on an outcome that is not finished", async (t) => {
+      const { directory } = await hostedProject();
+      const switchOn = await failingLsRemote(t, NO_USERNAME);
+      const sandbox = testSandbox(
+        async (request) => {
+          await touchesUniformFile(request);
+          switchOn();
+          throw new Error("the agent gave up");
+        },
+        headIsBranch,
+        undefined,
+        milliseconds(0),
+      );
+
+      const result = await rebaseOn(sandbox, directory);
+
+      assert.equal(result.kind, "gave-up");
+      assert.match(result.postRunCheckSkipped?.reason ?? "", /no credential to authenticate with/);
+    });
+
+    it("still throws when the post-run read fails for a reason other than a missing credential", async (t) => {
+      const { directory } = await hostedProject();
+      const switchOn = await failingLsRemote(t, "fatal: Authentication failed for 'https://github.com/'");
+      const sandbox = testSandbox(
+        async (request) => {
+          await touchesUniformFile(request);
+          switchOn();
+          return { output: "rebased", tokensUsed: tokenCount(1_000) };
+        },
+        headIsBranch,
+        undefined,
+        milliseconds(0),
+      );
+
+      await assert.rejects(rebaseOn(sandbox, directory), /Authentication failed/);
     });
 
     it("neither pushes nor leases when the agent's own commit touching a uniform file never reached the repo host", async () => {
