@@ -87,6 +87,7 @@ import {
 } from "./branch-reservations.ts";
 import { withCheckoutLock } from "./checkout-lock.ts";
 import { remoteDefaultBranch } from "./default-branch.ts";
+import { authenticatedGit, GH_CREDENTIAL_HELPER } from "./authenticated-git.ts";
 import { hardenedEnv, hostGit } from "./hardened-git.ts";
 import { cliSettings, managerDenyRules } from "./manager-settings.ts";
 import { isErrorWithCode } from "./error-code.ts";
@@ -108,8 +109,6 @@ import {
 
 const run = promisify(execFile);
 
-/** The credential helper the host sets on a clone it pushes from, answering from `GH_TOKEN`. */
-const GH_CREDENTIAL_HELPER = "!gh auth git-credential";
 
 /**
  * Removes `directory` and everything in it; a failure — permissions, a file
@@ -2052,6 +2051,7 @@ async function pushingRunOnClone<T extends ApplyReviewTicket | RebaseTicket>(
     manager?: true;
     discovered?: readonly DiscoveredTicketSummary[];
     onProgress?: OnRunProgress;
+    projectCredential?: ProjectCredential;
   },
   promptFor: (ticket: T, discovered: readonly DiscoveredTicketSummary[] | undefined) => string,
   roots: SandboxRoots,
@@ -2092,8 +2092,9 @@ async function pushingRunOnClone<T extends ApplyReviewTicket | RebaseTicket>(
     // `revertPushIfUniformFilesTouched`'s own git calls have a chance to run:
     // the lease it forces back with is only as tight as how soon after the
     // agent this was read.
-    const landed = await currentRemoteHead(clone, head);
-    return revertPushIfUniformFilesTouched(clone, base, head, before, landed, outcome);
+    const remoteEnv = hostRemoteEnv(request.projectCredential);
+    const landed = await currentRemoteHead(clone, head, remoteEnv);
+    return revertPushIfUniformFilesTouched(clone, base, head, before, landed, outcome, remoteEnv);
   });
 }
 
@@ -2230,8 +2231,9 @@ async function revertPushIfUniformFilesTouched(
   before: CommitSha,
   landed: CommitSha | undefined,
   outcome: ApplyReviewOutcome,
+  remoteEnv: Readonly<Record<string, string>>,
 ): Promise<ApplyReviewOutcome> {
-  const touched = uniformFilesAmong(await touchedSinceBefore(clone, base, before));
+  const touched = uniformFilesAmong(await touchedSinceBefore(clone, base, before, remoteEnv));
   if (touched.length === 0) {
     return outcome;
   }
@@ -2239,7 +2241,7 @@ async function revertPushIfUniformFilesTouched(
     return uniformFilesRevertedOutcome(outcome, touched);
   }
   try {
-    await hostGit(
+    await authenticatedGit(
       clone,
       [
         "push",
@@ -2247,7 +2249,7 @@ async function revertPushIfUniformFilesTouched(
         "origin",
         `${before}:refs/heads/${head}`,
       ],
-      { trusted: { "credential.helper": GH_CREDENTIAL_HELPER } },
+      { env: remoteEnv },
     );
   } catch (error: unknown) {
     return uniformFilesRevertedOutcome(outcome, touched, errorMessage(error));
@@ -2274,10 +2276,30 @@ function uniformFilesRevertedOutcome(
   };
 }
 
+/**
+ * The environment the host's `gh` credential helper answers from for a run
+ * on a project with its own credential: that project's token, the same one the
+ * container pushed with. Empty for the rest, where the loop's own `GH_TOKEN` is
+ * what the helper reads.
+ */
+function hostRemoteEnv(
+  projectCredential: ProjectCredential | undefined,
+): Readonly<Record<string, string>> {
+  if (projectCredential === undefined) {
+    return {};
+  }
+  const token = projectCredentialToken(projectCredential);
+  return { GH_TOKEN: token, GITHUB_TOKEN: token };
+}
+
 /** The commit `head` carries on the repo host right now, absent when git names none. */
-async function currentRemoteHead(clone: Checkout, head: Branch): Promise<CommitSha | undefined> {
-  const { stdout } = await hostGit(clone, ["ls-remote", "origin", `refs/heads/${head}`], {
-    trusted: { "credential.helper": GH_CREDENTIAL_HELPER },
+async function currentRemoteHead(
+  clone: Checkout,
+  head: Branch,
+  remoteEnv: Readonly<Record<string, string>>,
+): Promise<CommitSha | undefined> {
+  const { stdout } = await authenticatedGit(clone, ["ls-remote", "origin", `refs/heads/${head}`], {
+    env: remoteEnv,
   });
   const sha = stdout.split(/\s+/, 1)[0];
   return sha === undefined || sha === "" ? undefined : commitSha(sha);
@@ -2301,11 +2323,12 @@ async function touchedSinceBefore(
   clone: Checkout,
   base: Branch,
   before: CommitSha,
+  remoteEnv: Readonly<Record<string, string>>,
 ): Promise<string[]> {
-  await hostGit(
+  await authenticatedGit(
     clone,
     ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`],
-    { trusted: { "credential.helper": GH_CREDENTIAL_HELPER } },
+    { env: remoteEnv },
   );
   const [beforeChanged, afterChanged] = await Promise.all([
     changedAgainstBase(clone, base, before),
