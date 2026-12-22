@@ -33,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && echo "6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b  /usr/share/keyrings/githubcli-archive-keyring.gpg" | sha256sum -c - \
     && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
-    && apt-get update && apt-get install -y --no-install-recommends gh=2.107.0 \
+    && apt-get update && apt-get install -y --no-install-recommends gh=2.108.0 \
     && rm -rf /var/lib/apt/lists/*
 
 # A Java 21 runtime: the Firebase emulators are Java programs, and a project
@@ -48,7 +48,7 @@ ENV PATH="${JAVA_HOME}/bin:${PATH}"
 
 # The CLI version is a build argument whose default is the pin, so the layer's
 # cache key carries it and a bump rebuilds the layer.
-ARG CLAUDE_CODE_VERSION=2.1.346
+ARG CLAUDE_CODE_VERSION=2.1.355
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cache clean --force
 
 # A browser the agent can drive: Chromium with its system libraries, and the
