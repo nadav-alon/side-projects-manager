@@ -8,7 +8,7 @@
 <title>Wayfinder viewer (prototype)</title>
 <style>
   :root { --bg:#0f1218; --panel:#171b24; --line:#2a3040; --fg:#dfe3ec; --dim:#8a93a6;
-    --done:#3fb27f; --claimed:#a77bf3; --blocked:#e0605e; --frontier:#4aa3ff; --decide:#e8b04a; --late:#ff9f43; }
+    --done:#3fb27f; --claimed:#a77bf3; --blocked:#e0605e; --frontier:#4aa3ff; --you:#e8b04a; --pr:#4fd1c5; --late:#ff9f43; }
   * { box-sizing:border-box }
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, sans-serif; }
   a { color:var(--frontier) }
@@ -20,7 +20,7 @@
   .legend span { display:inline-flex; gap:5px; align-items:center }
   .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:9px; border:1px solid currentColor; white-space:nowrap }
   .s-done { color:var(--done) } .s-claimed { color:var(--claimed) } .s-blocked { color:var(--blocked) }
-  .s-frontier { color:var(--frontier) } .s-decide { color:var(--decide) }
+  .s-agent { color:var(--frontier) } .s-you { color:var(--you) } .s-pr { color:var(--pr) }
   .dot { width:9px; height:9px; border-radius:50%; display:inline-block; background:currentColor; flex:none }
   .chip { cursor:pointer; font-size:12px; padding:1px 6px; border-radius:5px; background:#232938; margin:2px 3px 2px 0; display:inline-block; color:var(--fg) }
   .chip.open { outline:1px solid var(--blocked) }
@@ -80,7 +80,9 @@
   <button id="refresh">Refresh</button>
 </header>
 <div class="legend">
-  <span class="s-frontier"><i class="dot"></i>frontier</span><span class="s-decide"><i class="dot"></i>to decide (outside ticket)</span>
+  <span class="s-agent"><i class="dot"></i>agent: a Run builds it, nothing for you to do</span>
+  <span class="s-you"><i class="dot"></i>you: waits on you (a decision, an HPC run, a merge)</span>
+  <span class="s-pr"><i class="dot"></i>PR raised: a draft is still in work, a ready one waits for your merge</span>
   <span class="s-blocked"><i class="dot"></i>blocked</span><span class="s-claimed"><i class="dot"></i>claimed</span><span class="s-done"><i class="dot"></i>done</span>
   <span>· edges: <b style="color:var(--blocked)">red</b> open blocker, <b style="color:var(--done)">green</b> closed, <b style="color:var(--late)">orange dashed</b> blocker scheduled later than what it blocks</span>
   <span>· click a block to zoom, a ticket to trace its chain · esc backs out</span>
@@ -98,18 +100,22 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&":"&amp;", "<":"&lt;
 const I = (n) => D.issues[n];
 const openBlockers = (i) => i.blockedBy.filter((b) => I(b) && I(b).state === "open");
 const blocking = (n) => Object.values(D.issues).filter((i) => i.blockedBy.includes(n)).map((i) => i.number);
+/** Who takes a ticket, by its triage label: only `ready-for-agent` is a Run's. */
+const role = (i) => (i.labels.includes("ready-for-agent") ? "agent" : "you");
 function status(i) {
   if (i.state === "closed") return "done";
   if (i.assignees.length) return "claimed";
   if (openBlockers(i).length) return "blocked";
-  return i.child ? "frontier" : "decide";
+  return i.prs.length ? "pr" : role(i);
 }
-const STATUS_TEXT = { done:"done", claimed:"claimed", blocked:"blocked", frontier:"frontier", decide:"to decide" };
-const kind = (i) => (i.labels.find((l) => l.startsWith("wayfinder:")) ?? "review").replace("wayfinder:", "");
+const STATUS_TEXT = { done:"done", claimed:"claimed", blocked:"blocked", agent:"agent", you:"you" };
+const statusText = (i) => status(i) === "pr" ? `PR raised · ${i.prs.some((p) => !p.draft) ? "ready" : "draft"}` : STATUS_TEXT[status(i)];
+const isReview = (i) => i.labels.some((l) => /^(ux|design)-review$/.test(l)) || /^(spec review|review|apply the review)\b/i.test(i.title);
+const kind = (i) => i.labels.find((l) => l.startsWith("wayfinder:"))?.replace("wayfinder:", "") ?? (isReview(i) ? "review" : i.state === "closed" ? "ticket" : role(i));
 const question = (i) => (i.body.match(/## Question\s+([\s\S]*?)(\n## |\nPart of|$)/)?.[1] ?? i.body.split("\n\n")[0] ?? "").trim();
 const blocksOf = (n) => D.blocks.filter((b) => b.refs.includes(n)).map((b) => b.n);
 const home = (n) => blocksOf(n)[0] ?? 0; // the column a ticket is drawn in; 0 = outside the plan
-const tag = (i) => `<span class="tag s-${status(i)}">${STATUS_TEXT[status(i)]}</span>`;
+const tag = (i) => `<span class="tag s-${status(i)}">${statusText(i)}</span>`;
 const chip = (n) => I(n) ? `<span class="chip ${I(n).state === "open" ? "open" : ""}" data-open="${n}">#${n} ${esc(I(n).title.slice(0, 34))}${I(n).title.length > 34 ? "…" : ""}</span>` : `#${n}`;
 const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>")
   .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank">$1</a>')
@@ -117,7 +123,7 @@ const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([
 const refsIn = (b) => b.refs.filter((n) => I(n));
 const blockDone = (b) => { const xs = refsIn(b); return xs.length && xs.every((n) => I(n).state === "closed"); };
 const currentBlock = () => D.blocks.find((b) => !blockDone(b));
-const launchable = (i) => ["frontier", "decide", "claimed"].includes(status(i));
+const launchable = (i) => ["agent", "you", "pr", "claimed"].includes(status(i));
 const COLORS = ["#4aa3ff", "#a77bf3", "#e8b04a", "#3fb27f", "#e0605e", "#4fd1c5", "#f68ab5", "#9fb3c8", "#c7d36f"];
 const bcolor = (n) => n ? COLORS[(n - 1) % COLORS.length] : "#5b6478";
 
@@ -202,6 +208,7 @@ async function openDetail(n) {
     <div class="muted">#${n} · ${kind(i)} · ${i.child ? "map ticket" : "outside ticket"} ${blocksOf(n).map((b) => `· block ${b}`).join(" ")}</div>
     <h2><a href="${i.url}" target="_blank">${esc(i.title)}</a></h2>
     ${tag(i)} ${i.assignees.map((a) => `<span class="tag s-claimed">@${esc(a)}</span>`).join(" ")}
+    ${i.prs.map((p) => `<a href="${p.url}" target="_blank">PR #${p.number}${p.draft ? " (draft)" : ""}</a>`).join(" ")}
     <p><b>Blocked by</b><br>${i.blockedBy.map(chip).join("") || '<span class="muted">nothing</span>'}</p>
     <p><b>Blocks</b><br>${blocking(n).map(chip).join("") || '<span class="muted">nothing</span>'}</p>
     <div class="body">${inline(question(i) || i.body)}</div>

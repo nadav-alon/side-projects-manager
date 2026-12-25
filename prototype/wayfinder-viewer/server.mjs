@@ -13,12 +13,27 @@ const DEFAULT_REPO = "nadav-alon/ltlf-external-knowledge";
 const DEFAULT_MAP = 412;
 const CACHE_MS = 30_000;
 
-const gh = (path) =>
+const gh = (...args) =>
   new Promise((resolve, reject) =>
-    execFile("gh", ["api", path], { maxBuffer: 32 << 20 }, (err, out, stderr) =>
+    execFile("gh", ["api", ...args], { maxBuffer: 32 << 20 }, (err, out, stderr) =>
       err ? reject(new Error(stderr || err.message)) : resolve(JSON.parse(out)),
     ),
   );
+
+const OPEN_PRS = `query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){
+  pullRequests(states:OPEN,first:100,after:$endCursor){pageInfo{hasNextPage endCursor}
+    nodes{number url isDraft closingIssuesReferences(first:20){nodes{number repository{nameWithOwner}}}}}}}`;
+
+/** The open pull requests by the ticket each one closes; a passing mention of a ticket does not count. */
+async function openPrs(repo) {
+  const [owner, name] = repo.split("/");
+  const pages = await gh("graphql", "--paginate", "--slurp", "-f", `query=${OPEN_PRS}`, "-f", `owner=${owner}`, "-f", `name=${name}`);
+  const out = {};
+  for (const pr of pages.flatMap((p) => p.data.repository.pullRequests.nodes))
+    for (const t of pr.closingIssuesReferences.nodes)
+      if (t.repository.nameWithOwner === repo) (out[t.number] ??= []).push({ number: pr.number, url: pr.url, draft: pr.isDraft });
+  return out;
+}
 
 const slim = (i, child) => ({
   number: i.number,
@@ -66,7 +81,7 @@ async function loadMap(repo, mapN) {
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.data;
 
   const r = `repos/${repo}`;
-  const [map, subs] = await Promise.all([gh(`${r}/issues/${mapN}`), gh(`${r}/issues/${mapN}/sub_issues?per_page=100`)]);
+  const [map, subs, prs] = await Promise.all([gh(`${r}/issues/${mapN}`), gh(`${r}/issues/${mapN}/sub_issues?per_page=100`), openPrs(repo)]);
   const issues = {};
   for (const s of subs) issues[s.number] = slim(s, true);
 
@@ -84,6 +99,8 @@ async function loadMap(repo, mapN) {
     for (const b of bs) issues[b.number] ??= slim(b, false);
   };
   await Promise.all(Object.keys(issues).map(Number).map(deps));
+
+  for (const i of Object.values(issues)) i.prs = prs[i.number] ?? [];
 
   const data = {
     repo,
