@@ -40,6 +40,10 @@
     {
       "repo": "nadav-alon/finance",
       "turbo": true
+    },
+    {
+      "repo": "nadav-alon/game-design",
+      "turbo": true
     }
   ]
 }
