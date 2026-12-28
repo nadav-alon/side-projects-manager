@@ -312,6 +312,14 @@ interface Ended {
    * the caller can report them. Never fails the run on its own.
    */
   discoveriesDropped?: number;
+  /**
+   * Present, naming why, when an apply-review or rebase run's post-run read
+   * of the repo host could not authenticate: the agent's outcome stands, but
+   * its push was not verified and the uniform-files revert check was skipped, so
+   * a push that touched a uniform file stays on the pull request's branch.
+   * `morning-run.ts` comments `reason` on the ticket, whatever the kind.
+   */
+  postRunCheckSkipped?: { reason: string };
 }
 
 /**

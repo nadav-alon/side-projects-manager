@@ -5666,6 +5666,24 @@ describe("morningLoop", () => {
       assert.equal(ports.sandbox.reviews.length, 0);
     });
 
+    it("comments the skipped post-run check on the ticket, whatever kind the run ended as", async () => {
+      const ports = fakePorts();
+      const ticket = queued(ports);
+      ports.sandbox.applyReviewResult = () => ({
+        kind: "budget-exhausted",
+        words: BUDGET_EXHAUSTED_JSON_RESULT,
+        tokensUsed: tokenCount(0),
+        postRunCheckSkipped: { reason: "The post-run check was skipped (no credential)." },
+      });
+
+      await morningLoop(ports);
+
+      assert.deepEqual(
+        ports.tracker.comments.filter((posted) => posted.comment.startsWith("The post-run check was skipped")),
+        [{ ticket, comment: "The post-run check was skipped (no credential)." }],
+      );
+    });
+
     it("closes a finished run's ticket and marks its pull request ready, opening nothing and queueing no review", async () => {
       const ports = fakePorts();
       const ticket = queued(ports, 2);
